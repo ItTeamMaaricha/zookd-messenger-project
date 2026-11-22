@@ -93,6 +93,14 @@ export class MessengerSocketManager {
   }
 
   // Helper convenience methods
+  joinConversation(conversationId: string): void {
+    this.emit('conversation:join', { conversationId });
+  }
+
+  leaveConversation(conversationId: string): void {
+    this.emit('conversation:leave', { conversationId });
+  }
+
   startTyping(conversationId: string): void {
     this.emit(SOCKET_EVENTS.TYPING_START, { conversationId });
   }

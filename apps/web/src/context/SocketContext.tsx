@@ -20,6 +20,7 @@ const SocketContext = createContext<SocketContextType | null>(null);
 
 export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, api, logout } = useAuth();
+  const [socket, setSocket] = useState<MessengerSocketManager | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [activeCall, setActiveCall] = useState<CallRecord | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallRecord | null>(null);
@@ -33,6 +34,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         socketRef.current.disconnect();
         socketRef.current = null;
       }
+      setSocket(null);
       setIsConnected(false);
       return;
     }
@@ -41,6 +43,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       url: SOCKET_URL,
       getAccessToken: () => api.getAccessToken(),
     });
+
+    socketRef.current = socketManager;
+    setSocket(socketManager);
 
     socketManager.connect().then((s) => {
       setIsConnected(s.connected);
@@ -72,8 +77,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     socketManager.on(SOCKET_EVENTS.CALL_END, () => {
       cleanupCall();
     });
-
-    socketRef.current = socketManager;
 
     return () => {
       socketManager.disconnect();
@@ -144,7 +147,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   return (
     <SocketContext.Provider
       value={{
-        socket: socketRef.current,
+        socket,
         isConnected,
         activeCall,
         incomingCall,

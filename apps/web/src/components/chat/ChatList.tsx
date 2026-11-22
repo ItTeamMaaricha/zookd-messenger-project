@@ -9,6 +9,7 @@ interface ChatListProps {
   openNewGroupModal: () => void;
   openFriendsModal: () => void;
   currentUserId?: string;
+  typingConversations?: Record<string, string>;
 }
 
 export const ChatList: React.FC<ChatListProps> = ({
@@ -18,6 +19,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   openNewGroupModal,
   openFriendsModal,
   currentUserId,
+  typingConversations = {},
 }) => {
   const [search, setSearch] = useState('');
 
@@ -132,7 +134,9 @@ export const ChatList: React.FC<ChatListProps> = ({
                   </div>
 
                   <div className="flex items-center text-xs text-slate-400 truncate">
-                    {lastMsg ? (
+                    {typingConversations[c.id] ? (
+                      <span className="text-yellow-400 font-semibold animate-pulse">typing...</span>
+                    ) : lastMsg ? (
                       <>
                         {lastMsg.senderId === currentUserId && (
                           <CheckCheck className="w-3.5 h-3.5 text-yellow-400 mr-1 shrink-0" />

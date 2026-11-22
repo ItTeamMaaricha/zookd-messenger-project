@@ -43,11 +43,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [typingUser, setTypingUser] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const isGroup = conversation?.type === ConversationType.GROUP;
   const otherParticipant = conversation?.participants.find((p) => p.userId !== user?.id);
   const title = isGroup ? conversation?.name : otherParticipant?.user?.profile?.displayName;
-  const subtitle = isGroup
+  const subtitle = isTyping
+    ? isGroup
+      ? `${typingUser || 'Someone'} is typing...`
+      : 'typing...'
+    : isGroup
     ? `${conversation?.participants.length} members`
     : otherParticipant?.user?.profile?.isOnline
     ? 'Online'
@@ -57,15 +63,23 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   useEffect(() => {
     if (!socket || !conversation) return;
 
-    const unTypingStart = socket.on('typing:start', ({ conversationId, userId }: any) => {
-      if (conversationId === conversation.id && userId !== user?.id) {
+    const unTypingStart = socket.on('typing:start', ({ conversationId, userId: remoteUserId }: any) => {
+      if (conversationId === conversation.id && remoteUserId !== user?.id) {
         setIsTyping(true);
         setTypingUser(otherParticipant?.user?.profile?.displayName || 'Someone');
+
+        // Safety fallback: auto-clear after 3.5s if stop event was dropped
+        if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
+        remoteTypingTimeoutRef.current = setTimeout(() => {
+          setIsTyping(false);
+          setTypingUser(null);
+        }, 3500);
       }
     });
 
-    const unTypingStop = socket.on('typing:stop', ({ conversationId }: any) => {
-      if (conversationId === conversation.id) {
+    const unTypingStop = socket.on('typing:stop', ({ conversationId, userId: remoteUserId }: any) => {
+      if (conversationId === conversation.id && (remoteUserId === undefined || remoteUserId !== user?.id)) {
+        if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
         setIsTyping(false);
         setTypingUser(null);
       }
@@ -74,8 +88,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     return () => {
       unTypingStart();
       unTypingStop();
+      if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
     };
-  }, [socket, conversation, user, otherParticipant]);
+  }, [socket, conversation?.id, user?.id, otherParticipant?.user?.profile?.displayName]);
+
+  // Cleanup local typing on conversation change or unmount
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      if (socket && conversation) {
+        socket.stopTyping(conversation.id);
+      }
+    };
+  }, [conversation?.id]);
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -83,18 +111,42 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [messages, isTyping]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputText(e.target.value);
+    const val = e.target.value;
+    setInputText(val);
+
     if (socket && conversation) {
-      socket.startTyping(conversation.id);
-      setTimeout(() => {
+      if (val.trim()) {
+        socket.startTyping(conversation.id);
+
+        if (typingTimeoutRef.current) {
+          clearTimeout(typingTimeoutRef.current);
+        }
+        typingTimeoutRef.current = setTimeout(() => {
+          socket.stopTyping(conversation.id);
+          typingTimeoutRef.current = null;
+        }, 2000);
+      } else {
+        if (typingTimeoutRef.current) {
+          clearTimeout(typingTimeoutRef.current);
+          typingTimeoutRef.current = null;
+        }
         socket.stopTyping(conversation.id);
-      }, 2000);
+      }
     }
   };
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     if (!inputText.trim()) return;
+
+    // Immediately stop typing
+    if (socket && conversation) {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      socket.stopTyping(conversation.id);
+    }
 
     if (editingMessage) {
       onEditMessage(editingMessage.id, inputText.trim());
@@ -168,7 +220,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           </div>
           <div>
             <h3 className="text-sm font-bold text-white">{title}</h3>
-            <p className="text-xs text-slate-400">{subtitle}</p>
+            <p className={`text-xs ${isTyping ? 'text-yellow-400 font-semibold animate-pulse' : 'text-slate-400'}`}>
+              {subtitle}
+            </p>
           </div>
         </div>
 
@@ -196,83 +250,98 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Messages Viewport */}
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {messages.map((m) => {
-          const isMe = m.senderId === user?.id;
-          const isDeleted = m.isDeletedForEveryone;
+        {messages.length === 0 ? (
+          <div className="h-full flex flex-col items-center justify-center text-center text-slate-500 py-12">
+            <div className="w-12 h-12 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center text-yellow-500 mb-3">
+              <CheckCheck className="w-6 h-6" />
+            </div>
+            <p className="text-sm font-semibold text-slate-300">No messages yet</p>
+            <p className="text-xs text-slate-500 mt-1 max-w-xs">
+              Say hello to start the conversation with {title}!
+            </p>
+          </div>
+        ) : (
+          messages.map((m) => {
+            const isMe = m.senderId === user?.id;
+            const isDeleted = m.isDeletedForEveryone;
 
-          return (
-            <div
-              key={m.id}
-              className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group`}
-            >
-              {/* Message Bubble Container */}
-              <div className="relative max-w-[75%] md:max-w-[60%]">
-                {/* Reply preview if replying */}
-                {m.replyTo && !isDeleted && (
-                  <div className="bg-slate-900/80 rounded-t-lg p-2 text-xs border-l-2 border-yellow-500 mb-1 text-slate-300">
-                    <span className="font-semibold text-yellow-400 block text-[10px]">
-                      {m.replyTo.sender?.profile?.displayName || 'Replied message'}
-                    </span>
-                    <span className="truncate block">{m.replyTo.content}</span>
-                  </div>
-                )}
-
-                <div
-                  className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed shadow-sm ${
-                    isMe
-                      ? 'bg-yellow-500 text-slate-950 font-medium rounded-br-none'
-                      : 'bg-slate-800 text-slate-100 rounded-bl-none'
-                  } ${isDeleted ? 'italic text-slate-400' : ''}`}
-                >
-                  {isGroup && !isMe && (
-                    <span className="text-[11px] font-bold text-yellow-400 block mb-0.5">
-                      {m.sender?.profile?.displayName}
-                    </span>
-                  )}
-
-                  {/* Attachment if any */}
-                  {m.attachments && m.attachments.length > 0 && !isDeleted && (
-                    <div className="mb-2">
-                      {m.attachments.map((att) => (
-                        <div key={att.id} className="rounded-lg overflow-hidden my-1">
-                          <img
-                            src={att.url}
-                            alt=""
-                            className="max-h-48 rounded-lg object-cover"
-                            onError={(e) => {
-                              // If image fails, render file link
-                              (e.target as HTMLElement).style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      ))}
+            return (
+              <div
+                key={m.id}
+                className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group`}
+              >
+                {/* Message Bubble Container */}
+                <div className="relative max-w-[75%] md:max-w-[60%]">
+                  {/* Reply preview if replying */}
+                  {m.replyTo && !isDeleted && (
+                    <div className="bg-slate-900/80 rounded-t-lg p-2 text-xs border-l-2 border-yellow-500 mb-1 text-slate-300">
+                      <span className="font-semibold text-yellow-400 block text-[10px]">
+                        {m.replyTo.sender?.profile?.displayName || 'Replied message'}
+                      </span>
+                      <span className="truncate block">{m.replyTo.content}</span>
                     </div>
                   )}
 
-                  <p className="break-words">{m.content}</p>
-
-                  {/* Timestamp & Receipts */}
-                  <div className="flex items-center justify-end gap-1 text-[10px] text-slate-900/70 mt-1">
-                    {m.isEdited && !isDeleted && <span className="italic mr-1">edited</span>}
-                    <span>
-                      {new Date(m.createdAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                    {isMe && !isDeleted && (
-                      <CheckCheck className="w-3.5 h-3.5 text-slate-900" />
-                    )}
-                  </div>
-                </div>
-
-                {/* Hover Quick Actions */}
-                {!isDeleted && (
                   <div
-                    className={`absolute top-0 ${
-                      isMe ? '-left-20' : '-right-20'
-                    } hidden group-hover:flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-1 text-slate-400 shadow-md`}
+                    className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed shadow-sm ${
+                      isMe
+                        ? 'bg-yellow-500 text-slate-950 font-medium rounded-br-none'
+                        : 'bg-slate-800 text-slate-100 rounded-bl-none'
+                    } ${isDeleted ? 'italic text-slate-400' : ''}`}
                   >
+                    {isGroup && !isMe && (
+                      <span className="text-[11px] font-bold text-yellow-400 block mb-0.5">
+                        {m.sender?.profile?.displayName}
+                      </span>
+                    )}
+
+                    {/* Attachment if any */}
+                    {m.attachments && m.attachments.length > 0 && !isDeleted && (
+                      <div className="mb-2">
+                        {m.attachments.map((att) => (
+                          <div key={att.id} className="rounded-lg overflow-hidden my-1">
+                            <img
+                              src={att.url}
+                              alt=""
+                              className="max-h-48 rounded-lg object-cover"
+                              onError={(e) => {
+                                // If image fails, render file link
+                                (e.target as HTMLElement).style.display = 'none';
+                              }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <p className="break-words">{m.content}</p>
+
+                    {/* Timestamp & Receipts */}
+                    <div
+                      className={`flex items-center justify-end gap-1 text-[10px] mt-1 ${
+                        isMe ? 'text-slate-900/70' : 'text-slate-400'
+                      }`}
+                    >
+                      {m.isEdited && !isDeleted && <span className="italic mr-1">edited</span>}
+                      <span>
+                        {new Date(m.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                      {isMe && !isDeleted && (
+                        <CheckCheck className="w-3.5 h-3.5 text-slate-900" />
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Hover Quick Actions */}
+                  {!isDeleted && (
+                    <div
+                      className={`absolute top-0 ${
+                        isMe ? '-left-20' : '-right-20'
+                      } hidden group-hover:flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg p-1 text-slate-400 shadow-md`}
+                    >
                     <button
                       onClick={() => setReplyingTo(m)}
                       title="Reply"
@@ -306,12 +375,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               </div>
             </div>
           );
-        })}
+        })
+      )}
 
         {/* Real-time typing bubble */}
         {isTyping && (
-          <div className="flex items-center gap-2 text-xs text-slate-400 bg-slate-900 px-3 py-1.5 rounded-full w-fit animate-pulse">
-            <span>{typingUser} is typing...</span>
+          <div className="flex items-center gap-2 text-xs text-yellow-400 bg-slate-900 border border-slate-800 px-3.5 py-2 rounded-2xl rounded-bl-none w-fit shadow-sm">
+            <span className="font-medium">{typingUser || 'Friend'} is typing</span>
+            <span className="flex items-center gap-1 ml-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-bounce [animation-delay:-0.3s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-bounce [animation-delay:-0.15s]" />
+              <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-bounce" />
+            </span>
           </div>
         )}
 

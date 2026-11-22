@@ -19,6 +19,7 @@ export const App: React.FC = () => {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [typingConversations, setTypingConversations] = useState<Record<string, string>>({});
 
   // Modals
   const [isFriendsModalOpen, setIsFriendsModalOpen] = useState(false);
@@ -62,11 +63,21 @@ export const App: React.FC = () => {
     }
   }, [activeConversationId]);
 
-  // Real-time message listener
+  // Join active conversation room for targeted real-time delivery
+  useEffect(() => {
+    if (socket && activeConversationId) {
+      socket.joinConversation(activeConversationId);
+      return () => {
+        socket.leaveConversation(activeConversationId);
+      };
+    }
+  }, [socket, activeConversationId]);
+
+  // Real-time message listener (new, edit, delete)
   useEffect(() => {
     if (!socket) return;
 
-    const unMessage = socket.on('message:new', (newMsg: Message) => {
+    const unNew = socket.on('message:new', (newMsg: Message) => {
       if (newMsg.conversationId === activeConversationId) {
         setMessages((prev) => {
           if (prev.some((m) => m.id === newMsg.id || m.clientGeneratedId === newMsg.clientGeneratedId)) {
@@ -78,10 +89,59 @@ export const App: React.FC = () => {
       loadConversations();
     });
 
+    const unEdit = socket.on('message:edited', (editedMsg: Message) => {
+      if (editedMsg.conversationId === activeConversationId) {
+        setMessages((prev) => prev.map((m) => (m.id === editedMsg.id ? editedMsg : m)));
+      }
+      loadConversations();
+    });
+
+    const unDelete = socket.on('message:deleted', ({ messageId, deleteForEveryone }: any) => {
+      setMessages((prev) => {
+        if (deleteForEveryone) {
+          return prev.map((m) =>
+            m.id === messageId
+              ? { ...m, isDeletedForEveryone: true, content: 'This message was deleted' }
+              : m
+          );
+        }
+        return prev.filter((m) => m.id !== messageId);
+      });
+      loadConversations();
+    });
+
     return () => {
-      unMessage();
+      unNew();
+      unEdit();
+      unDelete();
     };
   }, [socket, activeConversationId]);
+
+  // Global typing tracker for all conversations
+  useEffect(() => {
+    if (!socket) return;
+
+    const unTypingStart = socket.on('typing:start', ({ conversationId, userId: remoteUserId }: any) => {
+      if (remoteUserId !== user?.id) {
+        setTypingConversations((prev) => ({ ...prev, [conversationId]: 'typing' }));
+      }
+    });
+
+    const unTypingStop = socket.on('typing:stop', ({ conversationId, userId: remoteUserId }: any) => {
+      if (remoteUserId !== user?.id) {
+        setTypingConversations((prev) => {
+          const copy = { ...prev };
+          delete copy[conversationId];
+          return copy;
+        });
+      }
+    });
+
+    return () => {
+      unTypingStart();
+      unTypingStop();
+    };
+  }, [socket, user?.id]);
 
   const handleSendMessage = async (
     content: string,
@@ -206,6 +266,7 @@ export const App: React.FC = () => {
         openNewGroupModal={() => setIsNewGroupModalOpen(true)}
         openFriendsModal={() => setIsFriendsModalOpen(true)}
         currentUserId={user.id}
+        typingConversations={typingConversations}
       />
 
       {/* 3. Main Chat Viewport */}

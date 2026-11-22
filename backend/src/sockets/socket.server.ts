@@ -14,6 +14,7 @@ interface AuthenticatedSocket extends Socket {
 
 export class SocketServer {
   private io: Server;
+  private static instance: SocketServer | null = null;
 
   constructor(httpServer: HttpServer) {
     this.io = new Server(httpServer, {
@@ -25,8 +26,14 @@ export class SocketServer {
       pingInterval: 10000,
     });
 
+    SocketServer.instance = this;
+
     this.setupAuthMiddleware();
     this.setupEventHandlers();
+  }
+
+  public static getInstance(): SocketServer | null {
+    return SocketServer.instance;
   }
 
   private setupAuthMiddleware() {
@@ -92,6 +99,19 @@ export class SocketServer {
         socket.join(`conversation:${p.conversationId}`);
       });
 
+      // Dynamic conversation room subscription
+      socket.on('conversation:join', ({ conversationId }: { conversationId: string }) => {
+        if (conversationId) {
+          socket.join(`conversation:${conversationId}`);
+        }
+      });
+
+      socket.on('conversation:leave', ({ conversationId }: { conversationId: string }) => {
+        if (conversationId) {
+          socket.leave(`conversation:${conversationId}`);
+        }
+      });
+
       // --- MESSAGING EVENTS ---
 
       socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
@@ -149,18 +169,48 @@ export class SocketServer {
 
       // --- TYPING INDICATORS ---
 
-      socket.on(SOCKET_EVENTS.TYPING_START, ({ conversationId }) => {
+      socket.on(SOCKET_EVENTS.TYPING_START, async ({ conversationId }) => {
         socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_START, {
           conversationId,
           userId,
         });
+
+        try {
+          const participants = await prisma.conversationParticipant.findMany({
+            where: { conversationId },
+            select: { userId: true },
+          });
+          participants.forEach((p) => {
+            if (p.userId !== userId) {
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.TYPING_START, {
+                conversationId,
+                userId,
+              });
+            }
+          });
+        } catch {}
       });
 
-      socket.on(SOCKET_EVENTS.TYPING_STOP, ({ conversationId }) => {
+      socket.on(SOCKET_EVENTS.TYPING_STOP, async ({ conversationId }) => {
         socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_STOP, {
           conversationId,
           userId,
         });
+
+        try {
+          const participants = await prisma.conversationParticipant.findMany({
+            where: { conversationId },
+            select: { userId: true },
+          });
+          participants.forEach((p) => {
+            if (p.userId !== userId) {
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.TYPING_STOP, {
+                conversationId,
+                userId,
+              });
+            }
+          });
+        } catch {}
       });
 
       // --- WEBRTC AUDIO CALL SIGNALING ---
@@ -261,6 +311,33 @@ export class SocketServer {
       message: 'This account has been permanently deleted.',
     });
     this.io.in(`user:${userId}`).disconnectSockets(true);
+  }
+
+  // Broadcast message lifecycle events (new, edit, delete) to active conversation room and participant user rooms
+  public async broadcastMessageToConversation(
+    conversationId: string,
+    event: string,
+    payload: any,
+    excludeUserId?: string
+  ): Promise<void> {
+    try {
+      // 1. Emit to conversation room (for currently open chat windows)
+      this.io.to(`conversation:${conversationId}`).emit(event, payload);
+
+      // 2. Also emit to individual user rooms of all participants (for chat list preview & notifications)
+      const participants = await prisma.conversationParticipant.findMany({
+        where: { conversationId },
+        select: { userId: true },
+      });
+
+      participants.forEach((p) => {
+        if (!excludeUserId || p.userId !== excludeUserId) {
+          this.io.to(`user:${p.userId}`).emit(event, payload);
+        }
+      });
+    } catch (err) {
+      console.error('Error broadcasting message to conversation participants:', err);
+    }
   }
 
   public getIo(): Server {
