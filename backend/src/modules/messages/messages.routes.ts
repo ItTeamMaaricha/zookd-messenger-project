@@ -8,6 +8,10 @@ const router = Router();
 
 router.use(requireAuth);
 
+router.get('/:conversationId', (req, res, next) => {
+  messagesController.getMessages(req, res, next);
+});
+
 router.post('/', validateRequest(sendMessageSchema), (req, res, next) => {
   messagesController.sendMessage(req, res, next);
 });

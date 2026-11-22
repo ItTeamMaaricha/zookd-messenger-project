@@ -46,10 +46,12 @@ export const App: React.FC = () => {
   const loadMessages = async (convId: string) => {
     try {
       const res = await api.getMessages(convId);
-      if (res.success && res.data) {
-        setMessages(res.data.messages.reverse()); // chronological order
+      if (res.success && res.data && res.data.messages) {
+        setMessages(res.data.messages.slice().reverse()); // chronological order
       }
-    } catch {}
+    } catch (err) {
+      console.error('Error loading messages:', err);
+    }
   };
 
   useEffect(() => {
@@ -66,7 +68,12 @@ export const App: React.FC = () => {
 
     const unMessage = socket.on('message:new', (newMsg: Message) => {
       if (newMsg.conversationId === activeConversationId) {
-        setMessages((prev) => [...prev, newMsg]);
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === newMsg.id || m.clientGeneratedId === newMsg.clientGeneratedId)) {
+            return prev;
+          }
+          return [...prev, newMsg];
+        });
       }
       loadConversations();
     });
@@ -94,7 +101,12 @@ export const App: React.FC = () => {
       });
 
       if (res.success && res.data) {
-        setMessages((prev) => [...prev, res.data!]);
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
+            return prev;
+          }
+          return [...prev, res.data!];
+        });
         loadConversations();
       }
     } catch (err: any) {
