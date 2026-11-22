@@ -74,7 +74,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
       <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
           <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <Users className="w-5 h-5 text-emerald-400" />
+            <Users className="w-5 h-5 text-yellow-400" />
             Create Group
           </h2>
           <button onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg">
@@ -99,7 +99,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="e.g. Design Sync"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-yellow-500"
             />
           </div>
 
@@ -112,7 +112,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="What is this group about?"
-              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+              className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-yellow-500"
             />
           </div>
 
@@ -149,7 +149,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
                       <div
                         className={`w-5 h-5 rounded-md flex items-center justify-center border ${
                           isChecked
-                            ? 'bg-emerald-600 border-emerald-600 text-white'
+                            ? 'bg-yellow-500 border-yellow-500 text-slate-950 font-bold'
                             : 'border-slate-700'
                         }`}
                       >
@@ -165,7 +165,7 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
           <button
             type="submit"
             disabled={loading || selectedFriends.length === 0}
-            className="w-full py-3 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-medium text-sm transition-all shadow-lg shadow-emerald-600/20 disabled:opacity-50"
+            className="w-full py-3 bg-yellow-500 hover:bg-yellow-400 text-slate-950 rounded-xl font-bold text-sm transition-all shadow-lg shadow-yellow-500/20 disabled:opacity-50"
           >
             {loading ? 'Creating...' : 'Create Group'}
           </button>

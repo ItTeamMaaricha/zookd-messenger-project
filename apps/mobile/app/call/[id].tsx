@@ -33,7 +33,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   callingText: { color: '#ffffff', fontSize: 20, fontWeight: 'bold' },
-  statusText: { color: '#22c55e', fontSize: 14, marginTop: 8 },
+  statusText: { color: '#facc15', fontSize: 14, marginTop: 8 },
   actions: { flexDirection: 'row', gap: 24, marginTop: 48 },
   actionBtn: {
     backgroundColor: '#1e293b',

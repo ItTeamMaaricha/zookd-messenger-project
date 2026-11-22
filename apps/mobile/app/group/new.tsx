@@ -101,11 +101,11 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   itemSelected: {
-    backgroundColor: '#166534',
+    backgroundColor: '#854d0e',
   },
   itemName: { color: '#ffffff', fontSize: 14 },
   createBtn: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',

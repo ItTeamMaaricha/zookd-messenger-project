@@ -203,7 +203,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   capacityCount: {
-    color: '#22c55e',
+    color: '#facc15',
     fontSize: 12,
     fontWeight: 'bold',
   },
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
   },
   progressBarFill: {
     height: '100%',
-    backgroundColor: '#22c55e',
+    backgroundColor: '#facc15',
   },
   searchBar: {
     flexDirection: 'row',
@@ -234,7 +234,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   searchButton: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     paddingHorizontal: 16,
     justifyContent: 'center',
     borderRadius: 12,
@@ -280,7 +280,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   actionBtnSmall: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 8,
@@ -291,18 +291,18 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   badgeText: {
-    color: '#22c55e',
+    color: '#facc15',
     fontSize: 12,
     fontWeight: 'bold',
   },
   chatBtn: {
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+    backgroundColor: 'rgba(234, 179, 8, 0.15)',
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 8,
   },
   chatBtnText: {
-    color: '#4ade80',
+    color: '#fde047',
     fontSize: 12,
     fontWeight: 'bold',
   },

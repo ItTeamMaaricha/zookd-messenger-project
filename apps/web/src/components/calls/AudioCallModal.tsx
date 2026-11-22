@@ -34,7 +34,7 @@ export const AudioCallModal: React.FC = () => {
     return (
       <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl animate-bounce">
-          <div className="w-20 h-20 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center mx-auto mb-4 ring-4 ring-emerald-500/30">
+          <div className="w-20 h-20 rounded-full bg-yellow-500/20 text-yellow-400 flex items-center justify-center mx-auto mb-4 ring-4 ring-yellow-500/30">
             <Phone className="w-10 h-10 animate-pulse" />
           </div>
           <h3 className="text-xl font-bold text-white mb-1">{callerName}</h3>
@@ -49,7 +49,7 @@ export const AudioCallModal: React.FC = () => {
             </button>
             <button
               onClick={acceptCall}
-              className="w-14 h-14 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-lg shadow-emerald-600/30 transition-all"
+              className="w-14 h-14 rounded-full bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold flex items-center justify-center shadow-lg shadow-yellow-500/30 transition-all"
             >
               <Phone className="w-6 h-6" />
             </button>
@@ -65,12 +65,12 @@ export const AudioCallModal: React.FC = () => {
       activeCall.recipient?.profile?.displayName || activeCall.caller?.profile?.displayName || 'Friend';
 
     return (
-      <div className="fixed bottom-6 right-6 bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl z-50 w-80 text-center ring-1 ring-emerald-500/20">
-        <div className="w-16 h-16 rounded-full bg-emerald-600/20 text-emerald-400 flex items-center justify-center mx-auto mb-3">
+      <div className="fixed bottom-6 right-6 bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl z-50 w-80 text-center ring-1 ring-yellow-500/20">
+        <div className="w-16 h-16 rounded-full bg-yellow-500/20 text-yellow-400 flex items-center justify-center mx-auto mb-3">
           <Phone className="w-8 h-8" />
         </div>
         <h4 className="text-base font-bold text-white">{displayName}</h4>
-        <p className="text-xs text-emerald-400 font-mono mt-1">
+        <p className="text-xs text-yellow-400 font-mono mt-1">
           {isConnected ? formatDuration(duration) : 'Connecting WebRTC audio...'}
         </p>
 
@@ -95,7 +95,7 @@ export const AudioCallModal: React.FC = () => {
           <button
             onClick={() => setIsSpeakerOn(!isSpeakerOn)}
             className={`p-3 rounded-full ${
-              isSpeakerOn ? 'bg-emerald-600/20 text-emerald-400' : 'bg-slate-800 text-slate-300'
+              isSpeakerOn ? 'bg-yellow-500/20 text-yellow-400' : 'bg-slate-800 text-slate-300'
             }`}
           >
             {isSpeakerOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}

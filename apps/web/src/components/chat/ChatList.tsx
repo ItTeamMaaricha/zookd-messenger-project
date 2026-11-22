@@ -43,14 +43,14 @@ export const ChatList: React.FC<ChatListProps> = ({
           <button
             onClick={openNewGroupModal}
             title="Create Group"
-            className="p-2 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-all"
+            className="p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-lg transition-all"
           >
             <Users className="w-5 h-5" />
           </button>
           <button
             onClick={openFriendsModal}
             title="Add Friend & Start Chat"
-            className="p-2 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-lg transition-all"
+            className="p-2 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-lg transition-all"
           >
             <Plus className="w-5 h-5" />
           </button>
@@ -66,7 +66,7 @@ export const ChatList: React.FC<ChatListProps> = ({
             placeholder="Search conversations..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+            className="w-full pl-9 pr-3 py-2 bg-slate-950 border border-slate-800 rounded-xl text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
           />
         </div>
       </div>
@@ -78,7 +78,7 @@ export const ChatList: React.FC<ChatListProps> = ({
             <p className="text-sm">No conversations found</p>
             <button
               onClick={openFriendsModal}
-              className="mt-3 text-xs text-emerald-400 hover:underline"
+              className="mt-3 text-xs text-yellow-400 hover:underline"
             >
               Start chat with a friend
             </button>
@@ -99,7 +99,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                 onClick={() => onSelectConversation(c.id)}
                 className={`p-3.5 flex items-center gap-3 cursor-pointer transition-all ${
                   isSelected
-                    ? 'bg-slate-800/80 border-l-4 border-emerald-500'
+                    ? 'bg-slate-800/80 border-l-4 border-yellow-500'
                     : 'hover:bg-slate-800/40'
                 }`}
               >
@@ -113,7 +113,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     )}
                   </div>
                   {isOnline && (
-                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-emerald-500 ring-2 ring-slate-900" />
+                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-yellow-500 ring-2 ring-slate-900" />
                   )}
                 </div>
 
@@ -135,7 +135,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     {lastMsg ? (
                       <>
                         {lastMsg.senderId === currentUserId && (
-                          <CheckCheck className="w-3.5 h-3.5 text-emerald-400 mr-1 shrink-0" />
+                          <CheckCheck className="w-3.5 h-3.5 text-yellow-400 mr-1 shrink-0" />
                         )}
                         <span className="truncate">{lastMsg.content}</span>
                       </>

@@ -34,7 +34,7 @@ export default function ChatsScreen() {
       <FlatList
         data={conversations}
         keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#22c55e" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#facc15" />}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
             <Text style={styles.emptyTitle}>No active conversations</Text>
@@ -147,7 +147,7 @@ const styles = StyleSheet.create({
     marginBottom: 16,
   },
   actionBtn: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 10,
@@ -164,11 +164,11 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
-    shadowColor: '#16a34a',
+    shadowColor: '#eab308',
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
     shadowRadius: 8,

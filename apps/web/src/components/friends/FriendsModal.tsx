@@ -122,12 +122,12 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         <div className="p-4 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Users className="w-5 h-5 text-emerald-400" />
+              <Users className="w-5 h-5 text-yellow-400" />
               Friends Management
             </h2>
             <div className="flex items-center gap-2 mt-1">
               <span className="text-xs text-slate-400">Strict Capacity:</span>
-              <span className="text-xs font-bold text-emerald-400">
+              <span className="text-xs font-bold text-yellow-400">
                 {friendCount} / 100 Friends
               </span>
             </div>
@@ -141,7 +141,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         <div className="w-full bg-slate-950 h-2">
           <div
             className={`h-full transition-all ${
-              friendCount >= 100 ? 'bg-rose-500' : friendCount > 80 ? 'bg-amber-500' : 'bg-emerald-500'
+              friendCount >= 100 ? 'bg-rose-500' : friendCount > 80 ? 'bg-amber-500' : 'bg-yellow-500'
             }`}
             style={{ width: `${Math.min(friendCount, 100)}%` }}
           />
@@ -160,7 +160,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             onClick={() => setTab('LIST')}
             className={`flex-1 py-3 text-xs font-semibold tracking-wider uppercase transition-all ${
               tab === 'LIST'
-                ? 'text-emerald-400 border-b-2 border-emerald-500 bg-slate-900'
+                ? 'text-yellow-400 border-b-2 border-yellow-500 bg-slate-900'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -170,7 +170,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             onClick={() => setTab('ADD')}
             className={`flex-1 py-3 text-xs font-semibold tracking-wider uppercase transition-all ${
               tab === 'ADD'
-                ? 'text-emerald-400 border-b-2 border-emerald-500 bg-slate-900'
+                ? 'text-yellow-400 border-b-2 border-yellow-500 bg-slate-900'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -180,13 +180,13 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             onClick={() => setTab('REQUESTS')}
             className={`flex-1 py-3 text-xs font-semibold tracking-wider uppercase relative transition-all ${
               tab === 'REQUESTS'
-                ? 'text-emerald-400 border-b-2 border-emerald-500 bg-slate-900'
+                ? 'text-yellow-400 border-b-2 border-yellow-500 bg-slate-900'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             Requests ({incoming.length})
             {incoming.length > 0 && (
-              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[10px] font-bold">
+              <span className="ml-1 px-1.5 py-0.5 rounded-full bg-yellow-500 text-slate-950 text-[10px] font-bold">
                 {incoming.length}
               </span>
             )}
@@ -202,7 +202,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   <p>You have no friends yet.</p>
                   <button
                     onClick={() => setTab('ADD')}
-                    className="mt-2 text-xs text-emerald-400 hover:underline"
+                    className="mt-2 text-xs text-yellow-400 hover:underline"
                   >
                     Find and add friends to chat
                   </button>
@@ -240,7 +240,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                             onClose();
                           }}
                           title="Start Chat"
-                          className="p-2 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 rounded-lg text-xs flex items-center gap-1"
+                          className="p-2 bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 rounded-lg text-xs flex items-center gap-1"
                         >
                           <MessageSquare className="w-4 h-4" />
                           Chat
@@ -268,12 +268,12 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                   placeholder="Search by username or name..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:ring-1 focus:ring-yellow-500"
                 />
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-4 py-2.5 bg-emerald-600 text-white rounded-xl text-sm font-medium hover:bg-emerald-500 transition-all flex items-center gap-1"
+                  className="px-4 py-2.5 bg-yellow-500 text-slate-950 rounded-xl text-sm font-bold hover:bg-yellow-400 transition-all flex items-center gap-1"
                 >
                   <Search className="w-4 h-4" />
                   Search
@@ -300,14 +300,14 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                     </div>
 
                     {u.relationshipStatus === 'FRIENDS' ? (
-                      <span className="text-xs text-emerald-400 font-medium">Already Friends</span>
+                      <span className="text-xs text-yellow-400 font-medium">Already Friends</span>
                     ) : u.relationshipStatus === 'REQUEST_SENT' ? (
                       <span className="text-xs text-slate-400 italic">Request Sent</span>
                     ) : (
                       <button
                         onClick={() => handleSendRequest(u.id)}
                         disabled={friendCount >= 100}
-                        className="px-3 py-1.5 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+                        className="px-3 py-1.5 bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 rounded-lg text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
                       >
                         <UserPlus className="w-4 h-4" />
                         Add Friend
@@ -356,7 +356,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                           onClick={() => handleAcceptRequest(r.id)}
                           disabled={friendCount >= 100}
                           title="Accept"
-                          className="p-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-500 transition-all disabled:opacity-40"
+                          className="p-2 bg-yellow-500 text-slate-950 font-bold rounded-lg hover:bg-yellow-400 transition-all disabled:opacity-40"
                         >
                           <Check className="w-4 h-4" />
                         </button>

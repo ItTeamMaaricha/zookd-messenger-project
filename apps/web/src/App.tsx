@@ -162,7 +162,7 @@ export const App: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-emerald-400 font-bold">
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-yellow-400 font-bold">
         Loading Messenger...
       </div>
     );

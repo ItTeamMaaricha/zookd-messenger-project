@@ -13,7 +13,7 @@ export default function TabLayout() {
           paddingBottom: 8,
           paddingTop: 8,
         },
-        tabBarActiveTintColor: '#22c55e',
+        tabBarActiveTintColor: '#facc15',
         tabBarInactiveTintColor: '#64748b',
         headerStyle: { backgroundColor: '#0f172a' },
         headerTintColor: '#ffffff',

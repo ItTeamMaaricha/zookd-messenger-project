@@ -87,7 +87,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           {/* Header */}
           <div className="p-4 border-b border-slate-800 flex items-center justify-between">
             <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Settings className="w-5 h-5 text-emerald-400" />
+              <Settings className="w-5 h-5 text-yellow-400" />
               Settings & Privacy
             </h2>
             <button onClick={onClose} className="p-1 text-slate-400 hover:text-white rounded-lg">
@@ -99,12 +99,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             {/* Profile Info */}
             <form onSubmit={handleSaveProfile} className="space-y-4">
               <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                <User className="w-4 h-4 text-emerald-400" />
+                <User className="w-4 h-4 text-yellow-400" />
                 Profile Details
               </h3>
 
               <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-2xl bg-emerald-600 flex items-center justify-center font-bold text-xl text-white overflow-hidden shadow-lg shadow-emerald-600/20">
+                <div className="w-16 h-16 rounded-2xl bg-yellow-500 flex items-center justify-center font-bold text-xl text-white overflow-hidden shadow-lg shadow-yellow-500/20">
                   {user?.profile?.avatarUrl ? (
                     <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
                   ) : (
@@ -114,7 +114,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <div>
                   <h4 className="font-bold text-white">{user?.profile?.displayName}</h4>
                   <p className="text-xs text-slate-400">@{user?.profile?.username}</p>
-                  <p className="text-xs text-emerald-400 font-mono mt-0.5">{user?.phoneNumber}</p>
+                  <p className="text-xs text-yellow-400 font-mono mt-0.5">{user?.phoneNumber}</p>
                 </div>
               </div>
 
@@ -124,7 +124,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-yellow-500"
                 />
               </div>
 
@@ -134,7 +134,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   type="text"
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                  className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-800 rounded-xl text-sm text-white focus:outline-none focus:ring-1 focus:ring-yellow-500"
                 />
               </div>
 
@@ -150,7 +150,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             {/* Privacy & Limits */}
             <div className="pt-4 border-t border-slate-800 space-y-3">
               <h3 className="text-xs font-semibold text-slate-400 uppercase tracking-wider flex items-center gap-2">
-                <Shield className="w-4 h-4 text-emerald-400" />
+                <Shield className="w-4 h-4 text-yellow-400" />
                 Privacy & Friend Capacity
               </h3>
               <div className="bg-slate-950 p-4 rounded-xl border border-slate-800 flex justify-between items-center">
@@ -160,7 +160,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     Mandatory capacity: You have {user?.friendCount || 0} of {MAX_FRIENDS_LIMIT} allowed friends.
                   </span>
                 </div>
-                <span className="text-xs font-bold text-emerald-400 px-2 py-1 bg-emerald-500/10 rounded-lg">
+                <span className="text-xs font-bold text-yellow-400 px-2 py-1 bg-yellow-500/10 rounded-lg">
                   {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT}
                 </span>
               </div>
@@ -261,12 +261,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 </p>
 
                 {devOtp && (
-                  <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-400 text-xs flex justify-between items-center">
+                  <div className="p-2 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-400 text-xs flex justify-between items-center">
                     <span>Dev OTP: <strong>{devOtp}</strong></span>
                     <button
                       type="button"
                       onClick={() => setDeletionOtp(devOtp)}
-                      className="px-2 py-0.5 bg-emerald-600 text-white rounded text-[10px]"
+                      className="px-2 py-0.5 bg-yellow-500 text-slate-950 font-bold rounded text-[10px]"
                     >
                       Fill
                     </button>

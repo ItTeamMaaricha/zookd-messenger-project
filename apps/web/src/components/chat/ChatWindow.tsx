@@ -128,7 +128,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   if (!conversation) {
     return (
       <div className="flex-1 bg-slate-950 flex flex-col items-center justify-center p-8 text-center text-slate-500">
-        <div className="w-16 h-16 rounded-full bg-slate-900 flex items-center justify-center mb-4 text-emerald-500">
+        <div className="w-16 h-16 rounded-full bg-slate-900 flex items-center justify-center mb-4 text-yellow-500">
           <PhoneCall className="w-8 h-8" />
         </div>
         <h3 className="text-xl font-bold text-slate-300">Welcome to Messenger</h3>
@@ -163,7 +163,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               )}
             </div>
             {!isGroup && otherParticipant?.user?.profile?.isOnline && (
-              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-slate-900" />
+              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-yellow-500 ring-2 ring-slate-900" />
             )}
           </div>
           <div>
@@ -178,7 +178,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             <button
               onClick={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
               title="Start Audio Call (WebRTC)"
-              className="p-2.5 bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-400 rounded-xl transition-all"
+              className="p-2.5 bg-yellow-500/20 hover:bg-yellow-500/30 text-yellow-400 rounded-xl transition-all"
             >
               <PhoneCall className="w-4 h-4" />
             </button>
@@ -209,8 +209,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <div className="relative max-w-[75%] md:max-w-[60%]">
                 {/* Reply preview if replying */}
                 {m.replyTo && !isDeleted && (
-                  <div className="bg-slate-900/80 rounded-t-lg p-2 text-xs border-l-2 border-emerald-500 mb-1 text-slate-300">
-                    <span className="font-semibold text-emerald-400 block text-[10px]">
+                  <div className="bg-slate-900/80 rounded-t-lg p-2 text-xs border-l-2 border-yellow-500 mb-1 text-slate-300">
+                    <span className="font-semibold text-yellow-400 block text-[10px]">
                       {m.replyTo.sender?.profile?.displayName || 'Replied message'}
                     </span>
                     <span className="truncate block">{m.replyTo.content}</span>
@@ -220,12 +220,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 <div
                   className={`px-4 py-2.5 rounded-2xl text-sm leading-relaxed shadow-sm ${
                     isMe
-                      ? 'bg-emerald-600 text-white rounded-br-none'
+                      ? 'bg-yellow-500 text-slate-950 font-medium rounded-br-none'
                       : 'bg-slate-800 text-slate-100 rounded-bl-none'
                   } ${isDeleted ? 'italic text-slate-400' : ''}`}
                 >
                   {isGroup && !isMe && (
-                    <span className="text-[11px] font-bold text-emerald-400 block mb-0.5">
+                    <span className="text-[11px] font-bold text-yellow-400 block mb-0.5">
                       {m.sender?.profile?.displayName}
                     </span>
                   )}
@@ -252,7 +252,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   <p className="break-words">{m.content}</p>
 
                   {/* Timestamp & Receipts */}
-                  <div className="flex items-center justify-end gap-1 text-[10px] text-emerald-200/70 mt-1">
+                  <div className="flex items-center justify-end gap-1 text-[10px] text-slate-900/70 mt-1">
                     {m.isEdited && !isDeleted && <span className="italic mr-1">edited</span>}
                     <span>
                       {new Date(m.createdAt).toLocaleTimeString([], {
@@ -261,7 +261,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       })}
                     </span>
                     {isMe && !isDeleted && (
-                      <CheckCheck className="w-3.5 h-3.5 text-emerald-200" />
+                      <CheckCheck className="w-3.5 h-3.5 text-slate-900" />
                     )}
                   </div>
                 </div>
@@ -276,7 +276,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     <button
                       onClick={() => setReplyingTo(m)}
                       title="Reply"
-                      className="p-1 hover:text-emerald-400 rounded"
+                      className="p-1 hover:text-yellow-400 rounded"
                     >
                       <CornerUpLeft className="w-3.5 h-3.5" />
                     </button>
@@ -288,7 +288,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                             setInputText(m.content);
                           }}
                           title="Edit"
-                          className="p-1 hover:text-emerald-400 rounded"
+                          className="p-1 hover:text-yellow-400 rounded"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -321,8 +321,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       {/* Reply Banner */}
       {replyingTo && (
         <div className="bg-slate-900 px-4 py-2 border-t border-slate-800 flex items-center justify-between text-xs text-slate-300">
-          <div className="border-l-2 border-emerald-500 pl-2">
-            <span className="font-semibold text-emerald-400">
+          <div className="border-l-2 border-yellow-500 pl-2">
+            <span className="font-semibold text-yellow-400">
               Replying to {replyingTo.sender?.profile?.displayName}
             </span>
             <p className="truncate text-slate-400 max-w-md">{replyingTo.content}</p>
@@ -359,7 +359,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           title="Attach media or document"
-          className="p-2.5 text-slate-400 hover:text-emerald-400 hover:bg-slate-800 rounded-xl transition-all shrink-0"
+          className="p-2.5 text-slate-400 hover:text-yellow-400 hover:bg-slate-800 rounded-xl transition-all shrink-0"
         >
           <Paperclip className="w-5 h-5" />
         </button>
@@ -369,13 +369,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           value={inputText}
           onChange={handleInputChange}
           placeholder="Type a message..."
-          className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+          className="flex-1 bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-yellow-500"
         />
 
         <button
           type="submit"
           disabled={!inputText.trim()}
-          className="p-2.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl transition-all shadow-md shadow-emerald-600/30 disabled:opacity-40 shrink-0"
+          className="p-2.5 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold rounded-xl transition-all shadow-md shadow-yellow-500/30 disabled:opacity-40 shrink-0"
         >
           <Send className="w-5 h-5" />
         </button>

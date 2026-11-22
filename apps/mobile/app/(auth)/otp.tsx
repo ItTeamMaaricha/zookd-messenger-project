@@ -91,15 +91,15 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   devBanner: {
-    backgroundColor: 'rgba(34, 197, 94, 0.1)',
-    borderColor: 'rgba(34, 197, 94, 0.3)',
+    backgroundColor: 'rgba(234, 179, 8, 0.1)',
+    borderColor: 'rgba(234, 179, 8, 0.3)',
     borderWidth: 1,
     borderRadius: 8,
     padding: 8,
     marginBottom: 16,
   },
   devBannerText: {
-    color: '#4ade80',
+    color: '#fde047',
     fontSize: 12,
     textAlign: 'center',
     fontWeight: 'bold',
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   button: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',

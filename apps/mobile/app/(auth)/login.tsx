@@ -83,7 +83,7 @@ const styles = StyleSheet.create({
     width: 60,
     height: 60,
     borderRadius: 16,
-    backgroundColor: 'rgba(34, 197, 94, 0.15)',
+    backgroundColor: 'rgba(234, 179, 8, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
     alignSelf: 'center',
@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   button: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',

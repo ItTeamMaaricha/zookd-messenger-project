@@ -45,9 +45,9 @@ export const AuthScreen: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl shadow-emerald-950/20">
+      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl shadow-yellow-950/20">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-emerald-500/10 text-emerald-400 mb-4 ring-1 ring-emerald-500/20">
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-yellow-500/10 text-yellow-400 mb-4 ring-1 ring-yellow-500/20">
             <MessageSquare className="w-8 h-8" />
           </div>
           <h1 className="text-2xl font-bold text-white tracking-tight">Messenger</h1>
@@ -74,7 +74,7 @@ export const AuthScreen: React.FC = () => {
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="+1234567890"
-                  className="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all font-mono text-sm"
+                  className="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-yellow-500/40 focus:border-yellow-500 transition-all font-mono text-sm"
                 />
               </div>
               <p className="text-xs text-slate-500 mt-2">
@@ -85,7 +85,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-600/20 disabled:opacity-50"
+              className="w-full py-3.5 px-4 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-yellow-500/20 disabled:opacity-50"
             >
               {loading ? 'Sending code...' : 'Continue with Phone'}
               <ArrowRight className="w-4 h-4" />
@@ -106,7 +106,7 @@ export const AuthScreen: React.FC = () => {
                   value={otp}
                   onChange={(e) => setOtp(e.target.value)}
                   placeholder="123456"
-                  className="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/40 focus:border-emerald-500 transition-all font-mono text-center tracking-widest text-lg font-bold"
+                  className="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-yellow-500/40 focus:border-yellow-500 transition-all font-mono text-center tracking-widest text-lg font-bold"
                 />
               </div>
               <div className="flex justify-between items-center mt-2 text-xs text-slate-400">
@@ -114,19 +114,19 @@ export const AuthScreen: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setStep('PHONE')}
-                  className="text-emerald-400 hover:underline"
+                  className="text-yellow-400 hover:underline"
                 >
                   Edit Number
                 </button>
               </div>
 
               {devOtpHint && (
-                <div className="mt-3 p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-lg text-emerald-400 text-xs flex items-center justify-between">
+                <div className="mt-3 p-2.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-400 text-xs flex items-center justify-between">
                   <span>Dev Mode OTP Code: <strong>{devOtpHint}</strong></span>
                   <button
                     type="button"
                     onClick={() => setOtp(devOtpHint)}
-                    className="text-xs bg-emerald-600 text-white px-2 py-1 rounded"
+                    className="text-xs bg-yellow-500 text-slate-950 px-2 py-1 font-bold rounded"
                   >
                     Auto Fill
                   </button>
@@ -137,7 +137,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || otp.length !== 6}
-              className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-medium rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-emerald-600/20 disabled:opacity-50"
+              className="w-full py-3.5 px-4 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-yellow-500/20 disabled:opacity-50"
             >
               {loading ? 'Verifying...' : 'Verify & Enter'}
               <ArrowRight className="w-4 h-4" />

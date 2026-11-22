@@ -158,7 +158,7 @@ const styles = StyleSheet.create({
   },
   name: { color: '#ffffff', fontSize: 18, fontWeight: 'bold' },
   username: { color: '#94a3b8', fontSize: 13, marginTop: 2 },
-  phone: { color: '#22c55e', fontSize: 13, fontFamily: 'monospace', marginTop: 4 },
+  phone: { color: '#facc15', fontSize: 13, fontFamily: 'monospace', marginTop: 4 },
   cardTitle: { color: '#64748b', fontSize: 11, fontWeight: 'bold', letterSpacing: 1 },
   cardValue: { color: '#ffffff', fontSize: 15, fontWeight: '600', marginTop: 4 },
   logoutBtn: {
@@ -202,12 +202,12 @@ const styles = StyleSheet.create({
   modalTitle: { color: '#ffffff', fontSize: 18, fontWeight: 'bold', textAlign: 'center' },
   modalSubtitle: { color: '#94a3b8', fontSize: 12, textAlign: 'center', marginVertical: 8 },
   devOtpBanner: {
-    backgroundColor: 'rgba(34, 197, 94, 0.1)',
+    backgroundColor: 'rgba(234, 179, 8, 0.1)',
     padding: 8,
     borderRadius: 8,
     marginBottom: 10,
   },
-  devOtpText: { color: '#4ade80', fontSize: 12, textAlign: 'center', fontWeight: 'bold' },
+  devOtpText: { color: '#fde047', fontSize: 12, textAlign: 'center', fontWeight: 'bold' },
   modalInput: {
     backgroundColor: '#020617',
     borderWidth: 1,

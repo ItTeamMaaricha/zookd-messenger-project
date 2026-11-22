@@ -84,7 +84,7 @@ const styles = StyleSheet.create({
     marginVertical: 4,
   },
   bubbleMe: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     alignSelf: 'flex-end',
     borderBottomRightRadius: 2,
   },
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     color: '#ffffff',
   },
   sendBtn: {
-    backgroundColor: '#16a34a',
+    backgroundColor: '#eab308',
     width: 44,
     height: 44,
     borderRadius: 12,
