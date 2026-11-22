@@ -1,0 +1,37 @@
+import { Request, Response, NextFunction } from 'express';
+import { conversationsService } from './conversations.service.js';
+
+export class ConversationsController {
+  async getConversations(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const includeArchived = req.query.archived === 'true';
+      const data = await conversationsService.getConversations(req.user!.id, includeArchived);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async getConversation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const data = await conversationsService.getConversation(req.user!.id, id);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async createPrivateConversation(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { recipientId } = req.body;
+      const data = await conversationsService.createPrivateConversation(req.user!.id, recipientId);
+      res.status(201).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+}
+
+export const conversationsController = new ConversationsController();
+

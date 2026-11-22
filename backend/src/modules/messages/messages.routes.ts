@@ -1,0 +1,24 @@
+import { Router } from 'express';
+import { messagesController } from './messages.controller.js';
+import { requireAuth } from '../../middleware/auth.middleware.js';
+import { validateRequest } from '../../middleware/validation.middleware.js';
+import { sendMessageSchema, editMessageSchema } from '@messenger/shared';
+
+const router = Router();
+
+router.use(requireAuth);
+
+router.post('/', validateRequest(sendMessageSchema), (req, res, next) => {
+  messagesController.sendMessage(req, res, next);
+});
+
+router.patch('/:id', validateRequest(editMessageSchema), (req, res, next) => {
+  messagesController.editMessage(req, res, next);
+});
+
+router.delete('/:id', (req, res, next) => {
+  messagesController.deleteMessage(req, res, next);
+});
+
+export const messageRoutes = router;
+

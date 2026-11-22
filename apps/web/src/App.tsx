@@ -1,0 +1,234 @@
+import React, { useState, useEffect } from 'react';
+import { useAuth } from './context/AuthContext';
+import { useSocket } from './context/SocketContext';
+import { AuthScreen } from './components/auth/AuthScreen';
+import { SidebarRail } from './components/layout/SidebarRail';
+import { ChatList } from './components/chat/ChatList';
+import { ChatWindow } from './components/chat/ChatWindow';
+import { FriendsModal } from './components/friends/FriendsModal';
+import { NewGroupModal } from './components/groups/NewGroupModal';
+import { SettingsModal } from './components/settings/SettingsModal';
+import { AudioCallModal } from './components/calls/AudioCallModal';
+import { Conversation, Message, MessageType } from '@messenger/shared';
+
+export const App: React.FC = () => {
+  const { user, isLoading, api } = useAuth();
+  const { socket } = useSocket();
+
+  const [currentTab, setCurrentTab] = useState<'CHATS' | 'FRIENDS' | 'ARCHIVED'>('CHATS');
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+
+  // Modals
+  const [isFriendsModalOpen, setIsFriendsModalOpen] = useState(false);
+  const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
+  const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+
+  // Load conversations
+  const loadConversations = async () => {
+    try {
+      const isArchived = currentTab === 'ARCHIVED';
+      const res = await api.getConversations(isArchived);
+      if (res.success && res.data) {
+        setConversations(res.data);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (user) {
+      loadConversations();
+    }
+  }, [user, currentTab]);
+
+  // Load active conversation messages
+  const loadMessages = async (convId: string) => {
+    try {
+      const res = await api.getMessages(convId);
+      if (res.success && res.data) {
+        setMessages(res.data.messages.reverse()); // chronological order
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (activeConversationId) {
+      loadMessages(activeConversationId);
+    } else {
+      setMessages([]);
+    }
+  }, [activeConversationId]);
+
+  // Real-time message listener
+  useEffect(() => {
+    if (!socket) return;
+
+    const unMessage = socket.on('message:new', (newMsg: Message) => {
+      if (newMsg.conversationId === activeConversationId) {
+        setMessages((prev) => [...prev, newMsg]);
+      }
+      loadConversations();
+    });
+
+    return () => {
+      unMessage();
+    };
+  }, [socket, activeConversationId]);
+
+  const handleSendMessage = async (
+    content: string,
+    replyToId?: string | null,
+    mediaUrl?: string | null
+  ) => {
+    if (!activeConversationId) return;
+    const clientGeneratedId = `web_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+
+    try {
+      const res = await api.sendMessage({
+        conversationId: activeConversationId,
+        content,
+        clientGeneratedId,
+        replyToId,
+        type: mediaUrl ? MessageType.IMAGE : MessageType.TEXT,
+      });
+
+      if (res.success && res.data) {
+        setMessages((prev) => [...prev, res.data!]);
+        loadConversations();
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to send message');
+    }
+  };
+
+  const handleEditMessage = async (messageId: string, content: string) => {
+    try {
+      const res = await api.editMessage(messageId, content);
+      if (res.success && res.data) {
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? res.data! : m)));
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to edit message');
+    }
+  };
+
+  const handleDeleteMessage = async (messageId: string, deleteForEveryone: boolean) => {
+    try {
+      await api.deleteMessage(messageId, deleteForEveryone);
+      if (deleteForEveryone) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId
+              ? { ...m, isDeletedForEveryone: true, content: 'This message was deleted' }
+              : m
+          )
+        );
+      } else {
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to delete message');
+    }
+  };
+
+  const handleArchiveToggle = async (conversationId: string, isArchived: boolean) => {
+    try {
+      if (isArchived) {
+        await api.unarchiveConversation(conversationId);
+      } else {
+        await api.archiveConversation(conversationId);
+      }
+      await loadConversations();
+      if (activeConversationId === conversationId) {
+        setActiveConversationId(null);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to toggle archive');
+    }
+  };
+
+  const handleStartChatWithFriend = async (friendId: string) => {
+    try {
+      const res = await api.createPrivateConversation(friendId);
+      if (res.success && res.data) {
+        await loadConversations();
+        setActiveConversationId(res.data.id);
+      }
+    } catch (err: any) {
+      alert(err.message || 'Failed to start chat with friend');
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-emerald-400 font-bold">
+        Loading Messenger...
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
+
+  const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-slate-950 select-none">
+      {/* 1. Sidebar Rail */}
+      <SidebarRail
+        currentTab={currentTab}
+        setCurrentTab={setCurrentTab}
+        openFriendsModal={() => setIsFriendsModalOpen(true)}
+        openNewGroupModal={() => setIsNewGroupModalOpen(true)}
+        openSettingsModal={() => setIsSettingsModalOpen(true)}
+        unreadCount={0}
+      />
+
+      {/* 2. Chat List Column */}
+      <ChatList
+        conversations={conversations}
+        activeConversationId={activeConversationId}
+        onSelectConversation={(id) => setActiveConversationId(id)}
+        openNewGroupModal={() => setIsNewGroupModalOpen(true)}
+        openFriendsModal={() => setIsFriendsModalOpen(true)}
+        currentUserId={user.id}
+      />
+
+      {/* 3. Main Chat Viewport */}
+      <ChatWindow
+        conversation={activeConversation}
+        messages={messages}
+        onSendMessage={handleSendMessage}
+        onEditMessage={handleEditMessage}
+        onDeleteMessage={handleDeleteMessage}
+        onArchiveToggle={handleArchiveToggle}
+      />
+
+      {/* Modals & Audio Call Overlay */}
+      <FriendsModal
+        isOpen={isFriendsModalOpen}
+        onClose={() => setIsFriendsModalOpen(false)}
+        onStartChat={handleStartChatWithFriend}
+      />
+
+      <NewGroupModal
+        isOpen={isNewGroupModalOpen}
+        onClose={() => setIsNewGroupModalOpen(false)}
+        onGroupCreated={(group) => {
+          loadConversations();
+          setActiveConversationId(group.id);
+        }}
+      />
+
+      <SettingsModal
+        isOpen={isSettingsModalOpen}
+        onClose={() => setIsSettingsModalOpen(false)}
+      />
+
+      <AudioCallModal />
+    </div>
+  );
+};
+

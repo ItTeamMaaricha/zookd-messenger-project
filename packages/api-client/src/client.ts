@@ -1,0 +1,345 @@
+import axios, { AxiosInstance } from 'axios';
+import {
+  ApiResponse,
+  AuthTokens,
+  User,
+  UserProfile,
+  Friendship,
+  FriendRequest,
+  Conversation,
+  Message,
+  CallRecord,
+  AccountDeletionStatus,
+} from '@messenger/shared';
+
+export interface StorageAdapter {
+  getItem: (key: string) => Promise<string | null> | string | null;
+  setItem: (key: string, value: string) => Promise<void> | void;
+  removeItem: (key: string) => Promise<void> | void;
+}
+
+// In-memory fallback storage
+class MemoryStorageAdapter implements StorageAdapter {
+  private store = new Map<string, string>();
+  getItem(key: string) {
+    return this.store.get(key) || null;
+  }
+  setItem(key: string, value: string) {
+    this.store.set(key, value);
+  }
+  removeItem(key: string) {
+    this.store.delete(key);
+  }
+}
+
+export class MessengerApiClient {
+  public http: AxiosInstance;
+  private storage: StorageAdapter;
+  private isRefreshing = false;
+  private refreshSubscribers: ((token: string) => void)[] = [];
+
+  constructor(
+    private baseURL: string,
+    storageAdapter?: StorageAdapter
+  ) {
+    this.storage = storageAdapter || (typeof window !== 'undefined' && window.localStorage ? window.localStorage : new MemoryStorageAdapter());
+
+    this.http = axios.create({
+      baseURL,
+      headers: {
+        'Content-Type': 'application/json',
+      },
+    });
+
+    this.setupInterceptors();
+  }
+
+  private setupInterceptors() {
+    // Request interceptor to inject JWT bearer token
+    this.http.interceptors.request.use(async (config) => {
+      const token = await this.getAccessToken();
+      if (token && config.headers) {
+        config.headers.Authorization = `Bearer ${token}`;
+      }
+      return config;
+    });
+
+    // Response interceptor to handle 401s and automatic token refresh
+    this.http.interceptors.response.use(
+      (response) => response,
+      async (error) => {
+        const originalRequest = error.config;
+        if (error.response?.status === 401 && !originalRequest._retry) {
+          if (this.isRefreshing) {
+            return new Promise((resolve) => {
+              this.refreshSubscribers.push((token: string) => {
+                originalRequest.headers.Authorization = `Bearer ${token}`;
+                resolve(this.http(originalRequest));
+              });
+            });
+          }
+
+          originalRequest._retry = true;
+          this.isRefreshing = true;
+
+          try {
+            const refreshToken = await this.getRefreshToken();
+            if (!refreshToken) {
+              await this.clearTokens();
+              return Promise.reject(error);
+            }
+
+            const res = await axios.post<ApiResponse<AuthTokens>>(`${this.baseURL}/auth/refresh`, {
+              refreshToken,
+            });
+
+            if (res.data.success && res.data.data) {
+              const newTokens = res.data.data;
+              await this.setTokens(newTokens.accessToken, newTokens.refreshToken);
+              this.onRefreshed(newTokens.accessToken);
+              originalRequest.headers.Authorization = `Bearer ${newTokens.accessToken}`;
+              return this.http(originalRequest);
+            } else {
+              await this.clearTokens();
+              return Promise.reject(error);
+            }
+          } catch (refreshErr) {
+            await this.clearTokens();
+            return Promise.reject(refreshErr);
+          } finally {
+            this.isRefreshing = false;
+            this.refreshSubscribers = [];
+          }
+        }
+        return Promise.reject(error);
+      }
+    );
+  }
+
+  private onRefreshed(token: string) {
+    this.refreshSubscribers.forEach((callback) => callback(token));
+  }
+
+  // Token management
+  async getAccessToken(): Promise<string | null> {
+    return this.storage.getItem('messenger_access_token');
+  }
+
+  async getRefreshToken(): Promise<string | null> {
+    return this.storage.getItem('messenger_refresh_token');
+  }
+
+  async setTokens(accessToken: string, refreshToken: string): Promise<void> {
+    await this.storage.setItem('messenger_access_token', accessToken);
+    await this.storage.setItem('messenger_refresh_token', refreshToken);
+  }
+
+  async clearTokens(): Promise<void> {
+    await this.storage.removeItem('messenger_access_token');
+    await this.storage.removeItem('messenger_refresh_token');
+  }
+
+  // Auth endpoints
+  async sendOtp(phoneNumber: string): Promise<ApiResponse<{ message: string; cooldownSeconds: number; devOtp?: string }>> {
+    const res = await this.http.post('/auth/send-otp', { phoneNumber });
+    return res.data;
+  }
+
+  async verifyOtp(
+    phoneNumber: string,
+    otp: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: 'android' | 'ios' | 'web' }
+  ): Promise<ApiResponse<AuthTokens>> {
+    const res = await this.http.post('/auth/verify-otp', { phoneNumber, otp, deviceInfo });
+    if (res.data.success && res.data.data) {
+      await this.setTokens(res.data.data.accessToken, res.data.data.refreshToken);
+    }
+    return res.data;
+  }
+
+  async logout(): Promise<ApiResponse<void>> {
+    const refreshToken = await this.getRefreshToken();
+    try {
+      const res = await this.http.post('/auth/logout', { refreshToken });
+      return res.data;
+    } finally {
+      await this.clearTokens();
+    }
+  }
+
+  // User & Profile endpoints
+  async getMe(): Promise<ApiResponse<User>> {
+    const res = await this.http.get('/users/me');
+    return res.data;
+  }
+
+  async updateProfile(profile: Partial<UserProfile>): Promise<ApiResponse<UserProfile>> {
+    const res = await this.http.patch('/users/me/profile', profile);
+    return res.data;
+  }
+
+  async searchUsers(query: string): Promise<ApiResponse<User[]>> {
+    const res = await this.http.get('/users/search', { params: { query } });
+    return res.data;
+  }
+
+  // Friends & Relationship endpoints
+  async getFriends(): Promise<ApiResponse<{ friends: Friendship[]; count: number; maxLimit: number }>> {
+    const res = await this.http.get('/friends');
+    return res.data;
+  }
+
+  async sendFriendRequest(recipientId: string): Promise<ApiResponse<FriendRequest>> {
+    const res = await this.http.post('/friends/requests', { recipientId });
+    return res.data;
+  }
+
+  async getIncomingFriendRequests(): Promise<ApiResponse<FriendRequest[]>> {
+    const res = await this.http.get('/friends/requests/incoming');
+    return res.data;
+  }
+
+  async getOutgoingFriendRequests(): Promise<ApiResponse<FriendRequest[]>> {
+    const res = await this.http.get('/friends/requests/outgoing');
+    return res.data;
+  }
+
+  async acceptFriendRequest(requestId: string): Promise<ApiResponse<Friendship>> {
+    const res = await this.http.post(`/friends/requests/${requestId}/accept`);
+    return res.data;
+  }
+
+  async rejectFriendRequest(requestId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/friends/requests/${requestId}/reject`);
+    return res.data;
+  }
+
+  async cancelFriendRequest(requestId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/friends/requests/${requestId}`);
+    return res.data;
+  }
+
+  async removeFriend(friendId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/friends/${friendId}`);
+    return res.data;
+  }
+
+  // Conversations & Messages
+  async getConversations(includeArchived = false): Promise<ApiResponse<Conversation[]>> {
+    const res = await this.http.get('/conversations', { params: { archived: includeArchived } });
+    return res.data;
+  }
+
+  async getConversation(id: string): Promise<ApiResponse<Conversation>> {
+    const res = await this.http.get(`/conversations/${id}`);
+    return res.data;
+  }
+
+  async createPrivateConversation(recipientId: string): Promise<ApiResponse<Conversation>> {
+    const res = await this.http.post('/conversations/private', { recipientId });
+    return res.data;
+  }
+
+  async getMessages(conversationId: string, cursor?: string, limit = 30): Promise<ApiResponse<{ messages: Message[]; nextCursor?: string }>> {
+    const res = await this.http.get(`/conversations/${conversationId}/messages`, {
+      params: { cursor, limit },
+    });
+    return res.data;
+  }
+
+  async sendMessage(data: {
+    conversationId: string;
+    content: string;
+    type?: string;
+    clientGeneratedId: string;
+    replyToId?: string | null;
+  }): Promise<ApiResponse<Message>> {
+    const res = await this.http.post('/messages', data);
+    return res.data;
+  }
+
+  async editMessage(messageId: string, content: string): Promise<ApiResponse<Message>> {
+    const res = await this.http.patch(`/messages/${messageId}`, { content });
+    return res.data;
+  }
+
+  async deleteMessage(messageId: string, deleteForEveryone = false): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/messages/${messageId}`, {
+      params: { deleteForEveryone },
+    });
+    return res.data;
+  }
+
+  // Groups
+  async createGroup(data: { name: string; description?: string | null; avatarUrl?: string | null; memberIds: string[] }): Promise<ApiResponse<Conversation>> {
+    const res = await this.http.post('/groups', data);
+    return res.data;
+  }
+
+  async addGroupMember(groupId: string, memberId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/groups/${groupId}/members`, { memberId });
+    return res.data;
+  }
+
+  async removeGroupMember(groupId: string, memberId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/groups/${groupId}/members/${memberId}`);
+    return res.data;
+  }
+
+  async leaveGroup(groupId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/groups/${groupId}/leave`);
+    return res.data;
+  }
+
+  // Archive
+  async archiveConversation(conversationId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/archive/${conversationId}`);
+    return res.data;
+  }
+
+  async unarchiveConversation(conversationId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/archive/${conversationId}`);
+    return res.data;
+  }
+
+  async getArchivedConversations(): Promise<ApiResponse<Conversation[]>> {
+    const res = await this.http.get('/archive');
+    return res.data;
+  }
+
+  // Calls
+  async initiateCall(recipientId: string, conversationId?: string): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post('/calls', { recipientId, conversationId });
+    return res.data;
+  }
+
+  async getCallHistory(): Promise<ApiResponse<CallRecord[]>> {
+    const res = await this.http.get('/calls/history');
+    return res.data;
+  }
+
+  async updateCallState(callId: string, status: string, durationSeconds?: number): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.patch(`/calls/${callId}/state`, { status, durationSeconds });
+    return res.data;
+  }
+
+  // MASTER PERMANENT ACCOUNT DELETION
+  async requestAccountDeletion(): Promise<ApiResponse<{ message: string; cooldownSeconds: number; devOtp?: string }>> {
+    const res = await this.http.post('/account-deletion/request');
+    return res.data;
+  }
+
+  async confirmAccountDeletion(otp: string, confirmationPhrase: string): Promise<ApiResponse<AccountDeletionStatus>> {
+    const res = await this.http.post('/account-deletion/confirm', { otp, confirmationPhrase });
+    if (res.data.success) {
+      await this.clearTokens();
+    }
+    return res.data;
+  }
+
+  async getAccountDeletionStatus(jobId: string): Promise<ApiResponse<AccountDeletionStatus>> {
+    const res = await this.http.get(`/account-deletion/status/${jobId}`);
+    return res.data;
+  }
+}
+

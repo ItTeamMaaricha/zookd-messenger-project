@@ -1,0 +1,66 @@
+import dotenv from 'dotenv';
+import { z } from 'zod';
+
+dotenv.config();
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().default(4000),
+  HOST: z.string().default('0.0.0.0'),
+  API_PREFIX: z.string().default('/api/v1'),
+  CORS_ORIGINS: z.string().default('http://localhost:3000,http://localhost:8081,http://localhost:5173'),
+
+  // Database
+  DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+
+  // Redis
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+  REDIS_ENABLED: z.coerce.boolean().default(false),
+
+  // JWT
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
+  JWT_ACCESS_EXPIRY: z.string().default('15m'),
+  JWT_REFRESH_EXPIRY: z.string().default('30d'),
+
+  // SMS & OTP
+  SMS_PROVIDER: z.enum(['mock', 'twilio', 'aws_sns']).default('mock'),
+  TWILIO_ACCOUNT_SID: z.string().optional(),
+  TWILIO_AUTH_TOKEN: z.string().optional(),
+  TWILIO_PHONE_NUMBER: z.string().optional(),
+  ALLOW_DEV_MOCK_OTP: z.coerce.boolean().default(true),
+  OTP_EXPIRY_SECONDS: z.coerce.number().default(300),
+  OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().default(60),
+  MAX_OTP_ATTEMPTS: z.coerce.number().default(5),
+
+  // Limits
+  MAX_FRIENDS_LIMIT: z.coerce.number().default(100),
+  MAX_GROUP_MEMBERS_LIMIT: z.coerce.number().default(200),
+  MESSAGE_EDIT_WINDOW_MINUTES: z.coerce.number().default(15),
+  MESSAGE_DELETE_EVERYONE_WINDOW_HOURS: z.coerce.number().default(24),
+
+  // WebRTC & TURN
+  STUN_SERVERS: z.string().default('stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302'),
+  TURN_SERVER_URL: z.string().optional(),
+  TURN_SERVER_USERNAME: z.string().optional(),
+  TURN_SERVER_CREDENTIAL: z.string().optional(),
+
+  // Storage
+  STORAGE_DRIVER: z.enum(['local', 's3', 'minio', 'r2']).default('local'),
+  STORAGE_LOCAL_DIR: z.string().default('./uploads'),
+  S3_ENDPOINT: z.string().optional(),
+  S3_BUCKET: z.string().default('messenger-media'),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+});
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  console.error('❌ Invalid environment variables:', parsed.error.format());
+  throw new Error('Environment variable configuration error');
+}
+
+export const env = parsed.data;
+

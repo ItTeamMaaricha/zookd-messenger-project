@@ -1,0 +1,32 @@
+{
+  "name": "messenger-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Production-ready cross-platform messaging application for Android, iOS, and Web",
+  "packageManager": "pnpm@12.19.0",
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "dev:backend": "pnpm --filter @messenger/backend dev",
+    "dev:web": "pnpm --filter @messenger/web dev",
+    "dev:mobile": "pnpm --filter @messenger/mobile start",
+    "build": "turbo run build",
+    "build:backend": "pnpm --filter @messenger/backend build",
+    "build:web": "pnpm --filter @messenger/web build",
+    "build:shared": "pnpm --filter @messenger/shared build",
+    "build:api-client": "pnpm --filter @messenger/api-client build",
+    "test": "turbo run test",
+    "test:backend": "pnpm --filter @messenger/backend test",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "db:migrate": "pnpm --filter @messenger/backend db:migrate",
+    "db:seed": "pnpm --filter @messenger/backend db:seed",
+    "db:studio": "pnpm --filter @messenger/backend db:studio",
+    "docker:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f infrastructure/docker/docker-compose.yml down"
+  },
+  "devDependencies": {
+    "turbo": "^2.4.4",
+    "typescript": "^5.8.2"
+  }
+}
+

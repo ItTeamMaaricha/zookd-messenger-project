@@ -1,0 +1,103 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { MessengerApiClient } from '@messenger/api-client';
+import { User, UserProfile } from '@messenger/shared';
+
+interface AuthContextType {
+  user: User | null;
+  isLoading: boolean;
+  api: MessengerApiClient;
+  sendOtp: (phone: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
+  verifyOtp: (phone: string, otp: string) => Promise<void>;
+  updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+}
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api/v1';
+const apiClient = new MessengerApiClient(API_BASE_URL);
+
+const AuthContext = createContext<AuthContextType | null>(null);
+
+export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  const refreshUser = async () => {
+    try {
+      const res = await apiClient.getMe();
+      if (res.success && res.data) {
+        setUser(res.data);
+      } else {
+        setUser(null);
+      }
+    } catch {
+      setUser(null);
+    }
+  };
+
+  useEffect(() => {
+    const initAuth = async () => {
+      const token = await apiClient.getAccessToken();
+      if (token) {
+        await refreshUser();
+      }
+      setIsLoading(false);
+    };
+    initAuth();
+  }, []);
+
+  const sendOtp = async (phoneNumber: string) => {
+    const res = await apiClient.sendOtp(phoneNumber);
+    if (!res.success || !res.data) {
+      throw new Error(res.message || 'Failed to send OTP');
+    }
+    return res.data;
+  };
+
+  const verifyOtp = async (phoneNumber: string, otp: string) => {
+    const res = await apiClient.verifyOtp(phoneNumber, otp, { platform: 'web' });
+    if (!res.success || !res.data) {
+      throw new Error(res.message || 'Failed to verify OTP');
+    }
+    setUser(res.data.user);
+  };
+
+  const updateProfile = async (profileData: Partial<UserProfile>) => {
+    const res = await apiClient.updateProfile(profileData);
+    if (!res.success) {
+      throw new Error(res.message || 'Failed to update profile');
+    }
+    await refreshUser();
+  };
+
+  const logout = async () => {
+    try {
+      await apiClient.logout();
+    } catch {}
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        isLoading,
+        api: apiClient,
+        sendOtp,
+        verifyOtp,
+        updateProfile,
+        logout,
+        refreshUser,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+};
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used within AuthProvider');
+  return context;
+};
+

@@ -1,0 +1,111 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import path from 'path';
+import swaggerUi from 'swagger-ui-express';
+import { env } from './config/env.js';
+import { generalLimiter } from './middleware/rate-limiter.middleware.js';
+import { errorHandler } from './middleware/error.middleware.js';
+
+// Route imports
+import { authRoutes } from './modules/auth/auth.routes.js';
+import { userRoutes } from './modules/users/users.routes.js';
+import { friendRoutes } from './modules/friends/friends.routes.js';
+import { conversationRoutes } from './modules/conversations/conversations.routes.js';
+import { messageRoutes } from './modules/messages/messages.routes.js';
+import { groupRoutes } from './modules/groups/groups.routes.js';
+import { archiveRoutes } from './modules/archive/archive.routes.js';
+import { callRoutes } from './modules/calls/calls.routes.js';
+import { accountDeletionRoutes } from './modules/account-deletion/account-deletion.routes.js';
+import { mediaRoutes } from './modules/media/media.routes.js';
+
+export const createApp = (): express.Application => {
+  const app = express();
+
+  // Security Middleware
+  app.use(
+    helmet({
+      contentSecurityPolicy: false, // Allows media loading in cross-origin development
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
+
+  app.use(
+    cors({
+      origin: env.CORS_ORIGINS.split(','),
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    })
+  );
+
+  app.use(express.json({ limit: '10mb' }));
+  app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+  // Static uploads directory
+  const uploadsDir = path.resolve(process.cwd(), env.STORAGE_LOCAL_DIR);
+  app.use('/uploads', express.static(uploadsDir));
+
+  // Health check
+  app.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'healthy', timestamp: new Date().toISOString() });
+  });
+
+  // Swagger Documentation
+  const swaggerDocument = {
+    openapi: '3.0.0',
+    info: {
+      title: 'Messenger Cross-Platform API',
+      version: '1.0.0',
+      description:
+        'Production-grade RESTful API for Messenger with mandatory 100-friend limit and irreversible permanent account deletion.',
+    },
+    servers: [{ url: `${env.API_PREFIX}` }],
+    paths: {
+      '/auth/send-otp': {
+        post: { summary: 'Send verification OTP to phone number' },
+      },
+      '/auth/verify-otp': {
+        post: { summary: 'Verify OTP and authenticate or register' },
+      },
+      '/users/me': {
+        get: { summary: 'Get current user profile and friend count' },
+      },
+      '/friends': {
+        get: { summary: 'Get friends list (strictly max 100)' },
+      },
+      '/account-deletion/confirm': {
+        post: {
+          summary: 'MASTER PERMANENT ACCOUNT DELETION - Irreversibly erase all personal data',
+        },
+      },
+    },
+  };
+  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+
+  // Apply general rate limiter to API routes
+  app.use(env.API_PREFIX, generalLimiter);
+
+  // Mount Feature Modules
+  app.use(`${env.API_PREFIX}/auth`, authRoutes);
+  app.use(`${env.API_PREFIX}/users`, userRoutes);
+  app.use(`${env.API_PREFIX}/friends`, friendRoutes);
+  app.use(`${env.API_PREFIX}/conversations`, conversationRoutes);
+  app.use(`${env.API_PREFIX}/messages`, messageRoutes);
+  app.use(`${env.API_PREFIX}/groups`, groupRoutes);
+  app.use(`${env.API_PREFIX}/archive`, archiveRoutes);
+  app.use(`${env.API_PREFIX}/calls`, callRoutes);
+  app.use(`${env.API_PREFIX}/account-deletion`, accountDeletionRoutes);
+  app.use(`${env.API_PREFIX}/media`, mediaRoutes);
+
+  // 404 Handler
+  app.use((_req, res) => {
+    res.status(404).json({ success: false, message: 'Resource not found' });
+  });
+
+  // Central Error Handler
+  app.use(errorHandler);
+
+  return app;
+};
+

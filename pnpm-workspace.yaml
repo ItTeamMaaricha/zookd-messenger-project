@@ -1,0 +1,14 @@
+packages:
+  - 'packages/*'
+  - 'backend'
+  - 'apps/*'
+
+onlyBuiltDependencies:
+  - '@prisma/client'
+  - '@prisma/engines'
+  - '@scarf/scarf'
+  - 'argon2'
+  - 'esbuild'
+  - 'prisma'
+
+verifyDepsBeforeRun: false

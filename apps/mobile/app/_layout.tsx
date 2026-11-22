@@ -1,0 +1,107 @@
+import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Stack, useRouter, useSegments } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { MessengerApiClient } from '@messenger/api-client';
+import { User } from '@messenger/shared';
+
+const API_BASE_URL = 'http://localhost:4000/api/v1';
+export const apiClient = new MessengerApiClient(API_BASE_URL);
+
+interface AuthContextType {
+  user: User | null;
+  isLoading: boolean;
+  sendOtp: (phone: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
+  verifyOtp: (phone: string, otp: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+}
+
+export const AuthContext = createContext<AuthContextType | null>(null);
+
+export default function RootLayout() {
+  const [user, setUser] = useState<User | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const router = useRouter();
+  const segments = useSegments();
+
+  const refreshUser = async () => {
+    try {
+      const res = await apiClient.getMe();
+      if (res.success && res.data) {
+        setUser(res.data);
+      } else {
+        setUser(null);
+      }
+    } catch {
+      setUser(null);
+    }
+  };
+
+  useEffect(() => {
+    const init = async () => {
+      const token = await apiClient.getAccessToken();
+      if (token) {
+        await refreshUser();
+      }
+      setIsLoading(false);
+    };
+    init();
+  }, []);
+
+  // Navigation protection based on auth status
+  useEffect(() => {
+    if (isLoading) return;
+    const inAuthGroup = segments[0] === '(auth)';
+
+    if (!user && !inAuthGroup) {
+      router.replace('/(auth)/login');
+    } else if (user && inAuthGroup) {
+      router.replace('/(tabs)');
+    }
+  }, [user, segments, isLoading]);
+
+  const sendOtp = async (phoneNumber: string) => {
+    const res = await apiClient.sendOtp(phoneNumber);
+    if (!res.success || !res.data) throw new Error(res.message || 'Failed to send OTP');
+    return res.data;
+  };
+
+  const verifyOtp = async (phoneNumber: string, otp: string) => {
+    const res = await apiClient.verifyOtp(phoneNumber, otp, { platform: 'android' });
+    if (!res.success || !res.data) throw new Error(res.message || 'Invalid code');
+    setUser(res.data.user);
+  };
+
+  const logout = async () => {
+    try {
+      await apiClient.logout();
+    } catch {}
+    setUser(null);
+  };
+
+  return (
+    <AuthContext.Provider value={{ user, isLoading, sendOtp, verifyOtp, logout, refreshUser }}>
+      <StatusBar style="light" />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: '#0f172a' },
+          headerTintColor: '#ffffff',
+          contentStyle: { backgroundColor: '#020617' },
+        }}
+      >
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
+        <Stack.Screen name="call/[id]" options={{ title: 'Audio Call', headerShown: false }} />
+        <Stack.Screen name="group/new" options={{ title: 'New Group' }} />
+      </Stack>
+    </AuthContext.Provider>
+  );
+}
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error('useAuth must be used within RootLayout');
+  return context;
+};
+

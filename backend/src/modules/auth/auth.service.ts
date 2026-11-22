@@ -1,0 +1,253 @@
+import crypto from 'crypto';
+import jwt from 'jsonwebtoken';
+import argon2 from 'argon2';
+import { prisma } from '../../database/prisma.js';
+import { env } from '../../config/env.js';
+import { smsService } from '../../services/sms.service.js';
+import { AuthTokens, User } from '@messenger/shared';
+
+export class AuthService {
+  async sendOtp(phoneNumber: string, purpose = 'AUTH'): Promise<{ message: string; cooldownSeconds: number; devOtp?: string }> {
+    // Check cooldown
+    const latestOtp = await prisma.otpVerification.findFirst({
+      where: { phoneNumber, purpose },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (latestOtp) {
+      const elapsedSeconds = Math.floor((Date.now() - latestOtp.createdAt.getTime()) / 1000);
+      if (elapsedSeconds < env.OTP_RESEND_COOLDOWN_SECONDS) {
+        const remaining = env.OTP_RESEND_COOLDOWN_SECONDS - elapsedSeconds;
+        throw new Error(`Please wait ${remaining} seconds before requesting a new code`);
+      }
+    }
+
+    // Generate secure 6-digit OTP
+    const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpHash = await argon2.hash(rawOtp);
+    const expiresAt = new Date(Date.now() + env.OTP_EXPIRY_SECONDS * 1000);
+
+    // Save to database
+    await prisma.otpVerification.create({
+      data: {
+        phoneNumber,
+        otpHash,
+        purpose,
+        expiresAt,
+      },
+    });
+
+    // Send via SMS
+    const sendResult = await smsService.sendOtp(phoneNumber, rawOtp);
+    if (!sendResult.success) {
+      throw new Error(sendResult.error || 'Failed to dispatch SMS verification code');
+    }
+
+    return {
+      message: 'Verification code sent successfully',
+      cooldownSeconds: env.OTP_RESEND_COOLDOWN_SECONDS,
+      devOtp: sendResult.devOtp,
+    };
+  }
+
+  async verifyOtp(
+    phoneNumber: string,
+    otp: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string },
+    purpose = 'AUTH'
+  ): Promise<AuthTokens> {
+    const latestOtp = await prisma.otpVerification.findFirst({
+      where: { phoneNumber, purpose },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    if (!latestOtp) {
+      throw new Error('No active verification code found for this number');
+    }
+
+    if (new Date() > latestOtp.expiresAt) {
+      throw new Error('Verification code has expired. Please request a new one');
+    }
+
+    if (latestOtp.attempts >= env.MAX_OTP_ATTEMPTS) {
+      throw new Error('Maximum verification attempts exceeded. Please request a new code');
+    }
+
+    // Verify code
+    let isValid = false;
+    // Allow development test OTP if configured
+    if (env.ALLOW_DEV_MOCK_OTP && otp === '123456') {
+      isValid = true;
+    } else {
+      isValid = await argon2.verify(latestOtp.otpHash, otp);
+    }
+
+    if (!isValid) {
+      await prisma.otpVerification.update({
+        where: { id: latestOtp.id },
+        data: { attempts: { increment: 1 } },
+      });
+      throw new Error('Invalid verification code');
+    }
+
+    // Clean up OTP after successful verification
+    await prisma.otpVerification.delete({ where: { id: latestOtp.id } }).catch(() => {});
+
+    // Find or create user
+    let user = await prisma.user.findUnique({
+      where: { phoneNumber },
+      include: { profile: true },
+    });
+
+    if (!user) {
+      // New user registration
+      const randomSuffix = crypto.randomBytes(3).toString('hex');
+      const defaultUsername = `user_${randomSuffix}`;
+
+      user = await prisma.user.create({
+        data: {
+          phoneNumber,
+          profile: {
+            create: {
+              displayName: `User ${randomSuffix.toUpperCase()}`,
+              username: defaultUsername,
+              bio: 'Hey there! I am using Messenger.',
+            },
+          },
+        },
+        include: { profile: true },
+      });
+    }
+
+    // Generate tokens and session
+    const sessionId = crypto.randomUUID();
+    const accessToken = this.generateAccessToken(user.id, user.phoneNumber, sessionId);
+    const refreshToken = this.generateRefreshToken(user.id, sessionId);
+    const refreshTokenHash = await argon2.hash(refreshToken);
+
+    const refreshExpiryDays = 30;
+    const expiresAt = new Date(Date.now() + refreshExpiryDays * 24 * 60 * 60 * 1000);
+
+    await prisma.userSession.create({
+      data: {
+        id: sessionId,
+        userId: user.id,
+        refreshTokenHash,
+        deviceId: deviceInfo?.deviceId,
+        deviceName: deviceInfo?.deviceName,
+        platform: deviceInfo?.platform,
+        expiresAt,
+      },
+    });
+
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: 900, // 15 minutes
+      user: {
+        id: user.id,
+        phoneNumber: user.phoneNumber,
+        createdAt: user.createdAt.toISOString(),
+        updatedAt: user.updatedAt.toISOString(),
+        profile: user.profile
+          ? {
+              ...user.profile,
+              lastSeenAt: user.profile.lastSeenAt?.toISOString() || null,
+              lastSeenPrivacy: user.profile.lastSeenPrivacy as any,
+            }
+          : null,
+      },
+    };
+  }
+
+  async refreshTokens(refreshToken: string): Promise<AuthTokens> {
+    try {
+      const decoded = jwt.verify(refreshToken, env.JWT_REFRESH_SECRET) as {
+        sub: string;
+        sessionId: string;
+      };
+
+      const session = await prisma.userSession.findUnique({
+        where: { id: decoded.sessionId },
+        include: {
+          user: {
+            include: { profile: true },
+          },
+        },
+      });
+
+      if (!session || new Date() > session.expiresAt) {
+        throw new Error('Session expired or revoked');
+      }
+
+      const isValid = await argon2.verify(session.refreshTokenHash, refreshToken);
+      if (!isValid) {
+        await prisma.userSession.delete({ where: { id: session.id } });
+        throw new Error('Invalid refresh token');
+      }
+
+      // Rotate tokens
+      const newAccessToken = this.generateAccessToken(session.userId, session.user.phoneNumber, session.id);
+      const newRefreshToken = this.generateRefreshToken(session.userId, session.id);
+      const newRefreshTokenHash = await argon2.hash(newRefreshToken);
+
+      await prisma.userSession.update({
+        where: { id: session.id },
+        data: {
+          refreshTokenHash: newRefreshTokenHash,
+          expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        },
+      });
+
+      return {
+        accessToken: newAccessToken,
+        refreshToken: newRefreshToken,
+        expiresIn: 900,
+        user: {
+          id: session.user.id,
+          phoneNumber: session.user.phoneNumber,
+          createdAt: session.user.createdAt.toISOString(),
+          updatedAt: session.user.updatedAt.toISOString(),
+          profile: session.user.profile
+            ? {
+                ...session.user.profile,
+                lastSeenAt: session.user.profile.lastSeenAt?.toISOString() || null,
+                lastSeenPrivacy: session.user.profile.lastSeenPrivacy as any,
+              }
+            : null,
+        },
+      };
+    } catch (err: any) {
+      throw new Error('Invalid or expired refresh token');
+    }
+  }
+
+  async logout(sessionId?: string): Promise<void> {
+    if (sessionId) {
+      await prisma.userSession.delete({ where: { id: sessionId } }).catch(() => {});
+    }
+  }
+
+  async logoutAll(userId: string): Promise<void> {
+    await prisma.userSession.deleteMany({ where: { userId } });
+  }
+
+  private generateAccessToken(userId: string, phoneNumber: string, sessionId: string): string {
+    return jwt.sign(
+      { sub: userId, phoneNumber, sessionId },
+      env.JWT_ACCESS_SECRET,
+      { expiresIn: env.JWT_ACCESS_EXPIRY as any }
+    );
+  }
+
+  private generateRefreshToken(userId: string, sessionId: string): string {
+    return jwt.sign(
+      { sub: userId, sessionId },
+      env.JWT_REFRESH_SECRET,
+      { expiresIn: env.JWT_REFRESH_EXPIRY as any }
+    );
+  }
+}
+
+export const authService = new AuthService();
+

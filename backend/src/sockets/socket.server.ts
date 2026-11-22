@@ -1,0 +1,270 @@
+import { Server as HttpServer } from 'http';
+import { Server, Socket } from 'socket.io';
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env.js';
+import { prisma } from '../database/prisma.js';
+import { SOCKET_EVENTS, CallStatus } from '@messenger/shared';
+import { messagesService } from '../modules/messages/messages.service.js';
+import { callsService } from '../modules/calls/calls.service.js';
+
+interface AuthenticatedSocket extends Socket {
+  userId?: string;
+  phoneNumber?: string;
+}
+
+export class SocketServer {
+  private io: Server;
+
+  constructor(httpServer: HttpServer) {
+    this.io = new Server(httpServer, {
+      cors: {
+        origin: env.CORS_ORIGINS.split(','),
+        credentials: true,
+      },
+      pingTimeout: 30000,
+      pingInterval: 10000,
+    });
+
+    this.setupAuthMiddleware();
+    this.setupEventHandlers();
+  }
+
+  private setupAuthMiddleware() {
+    this.io.use(async (socket: AuthenticatedSocket, next) => {
+      try {
+        const token =
+          socket.handshake.auth?.token ||
+          socket.handshake.headers?.authorization?.replace('Bearer ', '');
+
+        if (!token) {
+          return next(new Error('Authentication token required'));
+        }
+
+        const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as {
+          sub: string;
+          phoneNumber: string;
+        };
+
+        const user = await prisma.user.findUnique({
+          where: { id: decoded.sub },
+          select: { id: true, phoneNumber: true },
+        });
+
+        if (!user) {
+          return next(new Error('User does not exist or has been permanently deleted'));
+        }
+
+        socket.userId = user.id;
+        socket.phoneNumber = user.phoneNumber;
+        next();
+      } catch (err) {
+        next(new Error('Invalid or expired socket token'));
+      }
+    });
+  }
+
+  private setupEventHandlers() {
+    this.io.on('connection', async (socket: AuthenticatedSocket) => {
+      const userId = socket.userId!;
+      console.log(`🔌 Client connected: ${socket.id} (User: ${userId})`);
+
+      // Join user's personal notification room
+      socket.join(`user:${userId}`);
+
+      // Update online status in database
+      await prisma.userProfile.updateMany({
+        where: { userId },
+        data: { isOnline: true },
+      });
+
+      // Broadcast user online to their friends
+      this.broadcastToFriends(userId, SOCKET_EVENTS.USER_ONLINE, {
+        userId,
+        timestamp: new Date().toISOString(),
+      });
+
+      // Join active conversations rooms
+      const userConversations = await prisma.conversationParticipant.findMany({
+        where: { userId },
+        select: { conversationId: true },
+      });
+      userConversations.forEach((p) => {
+        socket.join(`conversation:${p.conversationId}`);
+      });
+
+      // --- MESSAGING EVENTS ---
+
+      socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
+        try {
+          const message = await messagesService.sendMessage(userId, data);
+
+          // Broadcast to conversation room
+          this.io.to(`conversation:${data.conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
+
+          // Also deliver to individual user rooms of participants for unread counts
+          const participants = await prisma.conversationParticipant.findMany({
+            where: { conversationId: data.conversationId },
+            select: { userId: true },
+          });
+
+          participants.forEach((p) => {
+            if (p.userId !== userId) {
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
+            }
+          });
+
+          if (typeof callback === 'function') {
+            callback({ success: true, data: message });
+          }
+        } catch (err: any) {
+          if (typeof callback === 'function') {
+            callback({ success: false, error: err.message });
+          }
+        }
+      });
+
+      socket.on(SOCKET_EVENTS.MESSAGE_DELIVERED, async ({ messageId, conversationId }) => {
+        try {
+          await messagesService.markDelivered(userId, messageId);
+          this.io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_DELIVERED, {
+            messageId,
+            userId,
+            status: 'DELIVERED',
+            timestamp: new Date().toISOString(),
+          });
+        } catch (err) {}
+      });
+
+      socket.on(SOCKET_EVENTS.MESSAGE_READ, async ({ messageId, conversationId }) => {
+        try {
+          await messagesService.markRead(userId, messageId, conversationId);
+          this.io.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.MESSAGE_READ, {
+            messageId,
+            userId,
+            status: 'READ',
+            timestamp: new Date().toISOString(),
+          });
+        } catch (err) {}
+      });
+
+      // --- TYPING INDICATORS ---
+
+      socket.on(SOCKET_EVENTS.TYPING_START, ({ conversationId }) => {
+        socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_START, {
+          conversationId,
+          userId,
+        });
+      });
+
+      socket.on(SOCKET_EVENTS.TYPING_STOP, ({ conversationId }) => {
+        socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_STOP, {
+          conversationId,
+          userId,
+        });
+      });
+
+      // --- WEBRTC AUDIO CALL SIGNALING ---
+
+      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId }, callback) => {
+        try {
+          const call = await callsService.initiateCall(userId, recipientId, conversationId);
+          this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, call);
+          if (typeof callback === 'function') callback({ success: true, data: call });
+        } catch (err: any) {
+          if (typeof callback === 'function') callback({ success: false, error: err.message });
+        }
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_OFFER, ({ callId, targetUserId, payload }) => {
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_OFFER, {
+          callId,
+          callerId: userId,
+          payload,
+        });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_ANSWER, ({ callId, targetUserId, payload }) => {
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_ANSWER, {
+          callId,
+          responderId: userId,
+          payload,
+        });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_ICE_CANDIDATE, ({ callId, targetUserId, payload }) => {
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_ICE_CANDIDATE, {
+          callId,
+          senderId: userId,
+          payload,
+        });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_ACCEPT, async ({ callId, targetUserId }) => {
+        await callsService.updateCallState(userId, callId, CallStatus.CONNECTED).catch(() => {});
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_ACCEPT, { callId, userId });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_REJECT, async ({ callId, targetUserId }) => {
+        await callsService.updateCallState(userId, callId, CallStatus.REJECTED).catch(() => {});
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_REJECT, { callId, userId });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {
+        await callsService.updateCallState(userId, callId, CallStatus.ENDED, durationSeconds).catch(() => {});
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_END, { callId, userId });
+      });
+
+      // --- DISCONNECT ---
+
+      socket.on('disconnect', async () => {
+        console.log(`🔌 Client disconnected: ${socket.id} (User: ${userId})`);
+
+        // Check if user has other active socket connections
+        const activeSockets = await this.io.in(`user:${userId}`).fetchSockets();
+        if (activeSockets.length === 0) {
+          const now = new Date();
+          await prisma.userProfile.updateMany({
+            where: { userId },
+            data: {
+              isOnline: false,
+              lastSeenAt: now,
+            },
+          });
+
+          this.broadcastToFriends(userId, SOCKET_EVENTS.USER_OFFLINE, {
+            userId,
+            lastSeenAt: now.toISOString(),
+          });
+        }
+      });
+    });
+  }
+
+  private async broadcastToFriends(userId: string, event: string, payload: any) {
+    try {
+      const friendships = await prisma.friendship.findMany({
+        where: { userId },
+        select: { friendId: true },
+      });
+
+      friendships.forEach((f) => {
+        this.io.to(`user:${f.friendId}`).emit(event, payload);
+      });
+    } catch (err) {
+      console.error('Error broadcasting presence to friends:', err);
+    }
+  }
+
+  // Force disconnect a permanently deleted user across all instances
+  public evictUser(userId: string) {
+    this.io.to(`user:${userId}`).emit(SOCKET_EVENTS.ACCOUNT_DELETED, {
+      message: 'This account has been permanently deleted.',
+    });
+    this.io.in(`user:${userId}`).disconnectSockets(true);
+  }
+
+  public getIo(): Server {
+    return this.io;
+  }
+}
+
