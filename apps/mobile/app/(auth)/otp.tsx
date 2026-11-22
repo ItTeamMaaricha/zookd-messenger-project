@@ -137,7 +137,7 @@ const styles = StyleSheet.create({
     opacity: 0.5,
   },
   buttonText: {
-    color: '#ffffff',
+    color: '#0f172a',
     fontWeight: 'bold',
     fontSize: 15,
   },

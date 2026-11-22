@@ -27,15 +27,15 @@ Built with a unified TypeScript monorepo, **React Native (Expo)**, **React 18 (V
 
 ## 🛠️ Technology Stack
 
-| Layer | Technologies |
-|---|---|
-| **Mobile App** | React Native, Expo SDK 52, Expo Router, TypeScript |
-| **Web App** | React 18, Vite, TailwindCSS, Lucide Icons, TypeScript |
-| **Backend** | Node.js, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod |
-| **Database** | PostgreSQL 16 (with UUIDs, cascades, compound unique indexes) |
-| **Caching & PubSub** | Redis 7 (with graceful in-memory fallback) |
-| **Real-Time & Audio** | Socket.IO, WebRTC (STUN / Coturn TURN server) |
-| **Monorepo Tooling** | pnpm workspaces, Turborepo, Vitest |
+| Layer                 | Technologies                                                  |
+| --------------------- | ------------------------------------------------------------- |
+| **Mobile App**        | React Native, Expo SDK 52, Expo Router, TypeScript            |
+| **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, TypeScript         |
+| **Backend**           | Node.js, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod     |
+| **Database**          | PostgreSQL 16 (with UUIDs, cascades, compound unique indexes) |
+| **Caching & PubSub**  | Redis 7 (with graceful in-memory fallback)                    |
+| **Real-Time & Audio** | Socket.IO, WebRTC (STUN / Coturn TURN server)                 |
+| **Monorepo Tooling**  | pnpm workspaces, Turborepo, Vitest                            |
 
 ---
 
@@ -102,34 +102,43 @@ messenger/
 ## 🚀 Getting Started
 
 ### 1. Prerequisites
+
 - **Node.js**: v18.0.0 or higher (v20+ recommended)
 - **pnpm**: v9.0.0 or higher
 - **PostgreSQL**: 15+ (or Docker)
-- **Redis** *(Optional)*: Redis 7 (includes in-memory fallback for local development)
+- **Redis** _(Optional)_: Redis 7 (includes in-memory fallback for local development)
 
 ### 2. Environment Configuration
+
 Copy `.env.example` to `.env`:
+
 ```bash
 cp .env.example .env
 ```
+
 Ensure `DATABASE_URL` points to your PostgreSQL instance:
+
 ```env
 DATABASE_URL=postgresql://messenger:messenger_password@localhost:5432/messenger_db?schema=public
 ALLOW_DEV_MOCK_OTP=true
 ```
 
 ### 3. Start Infrastructure (Docker Compose)
+
 ```bash
 docker compose -f infrastructure/docker/docker-compose.yml up -d
 ```
-*Starts PostgreSQL on port 5432, Redis on 6379, MinIO on 9000/9001, and Coturn on 3478.*
+
+_Starts PostgreSQL on port 5432, Redis on 6379, MinIO on 9000/9001, and Coturn on 3478._
 
 ### 4. Install Dependencies
+
 ```bash
 pnpm install
 ```
 
 ### 5. Database Migrations & Seeding
+
 ```bash
 # Push schema to database
 pnpm --filter @messenger/backend db:migrate
@@ -139,12 +148,14 @@ pnpm db:seed
 ```
 
 ### 6. Run the Entire Project
+
 ```bash
 # Run all services concurrently (backend, web, mobile)
 pnpm dev
 ```
 
 Alternatively, run services individually:
+
 ```bash
 # Start Backend API & WebSocket Server (Port 4000)
 pnpm dev:backend
@@ -161,9 +172,11 @@ pnpm dev:mobile
 ## 📱 Running on Native Platforms
 
 ### Web Browser
+
 Open [http://localhost:5173](http://localhost:5173).
 
 ### Android (Expo)
+
 ```bash
 cd apps/mobile
 npx expo run:android
@@ -171,6 +184,7 @@ npx expo run:android
 ```
 
 ### iOS (Expo)
+
 ```bash
 cd apps/mobile
 npx expo run:ios
@@ -182,6 +196,7 @@ npx expo run:ios
 ## 🧪 Automated Testing
 
 Execute the automated test suite verifying:
+
 - Mandatory strict 100-friend limit atomic enforcement
 - Rejection of messaging between strangers (friendship prerequisite)
 - Master Account Deletion cascade and zero-PII audit record
@@ -196,6 +211,7 @@ pnpm test
 ## 📖 In-Depth Documentation
 
 Detailed architectural and operational documentation is available in the [`docs/`](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs) folder:
+
 - [System Architecture](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/architecture/SYSTEM_ARCHITECTURE.md)
 - [Database Schema & ERD](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/database/DATABASE_SCHEMA.md)
 - [Phone OTP Authentication](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/authentication/PHONE_OTP_FLOW.md)
@@ -213,8 +229,8 @@ Detailed architectural and operational documentation is available in the [`docs/
 ## 🔒 Master Permanent Account Deletion Guarantee
 
 The application operator guarantees that once a user executes **Permanently Delete My Account** with phone OTP re-verification and the exact phrase `DELETE MY ACCOUNT PERMANENTLY`:
+
 1. All database records (profile, friendships, requests, receipts, calls) are hard-deleted via PostgreSQL cascade.
 2. Physical avatar and attachment files are unlinked from disk/S3.
 3. Active WebSocket connections and Redis presence keys are purged.
 4. **No personal data is retained or recoverable.**
-

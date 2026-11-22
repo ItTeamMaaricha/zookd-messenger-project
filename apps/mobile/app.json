@@ -4,7 +4,6 @@
     "slug": "messenger",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
     "scheme": "messenger",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
@@ -27,8 +26,7 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "static",
-      "favicon": "./assets/favicon.png"
+      "output": "static"
     },
     "plugins": [
       "expo-router"

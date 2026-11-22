@@ -12,14 +12,27 @@ echo "    Launching Messenger Full-Stack Development System"
 echo "=========================================================="
 echo ""
 
-# 1. Ensure root and backend .env files exist
+# 1. Auto-detect and configure Android SDK
+if [ -z "$ANDROID_HOME" ]; then
+  if [ -d "$HOME/Android/Sdk" ]; then
+    export ANDROID_HOME="$HOME/Android/Sdk"
+  elif [ -d "$HOME/Android/sdk" ]; then
+    export ANDROID_HOME="$HOME/Android/sdk"
+  fi
+fi
+if [ -n "$ANDROID_HOME" ]; then
+  export ANDROID_SDK_ROOT="$ANDROID_HOME"
+  export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+fi
+
+# 2. Ensure root and backend .env files exist
 if [ ! -f .env ]; then
   echo "📄 Creating .env from .env.example..."
   cp .env.example .env
 fi
 cp -f .env backend/.env
 
-# 2. Check and start local PostgreSQL service if not already running
+# 3. Check and start local PostgreSQL service if not already running
 if ! pg_isready -h localhost -p 5433 > /dev/null 2>&1; then
   echo "🐘 Starting local PostgreSQL on port 5433..."
   if [ ! -d "infrastructure/postgres/data" ]; then
