@@ -15,6 +15,10 @@ router.post('/verify-otp', validateRequest(verifyOtpSchema), (req, res, next) =>
   authController.verifyOtp(req, res, next);
 });
 
+router.post('/firebase-verify', (req, res, next) => {
+  authController.verifyFirebaseToken(req, res, next);
+});
+
 router.post('/refresh', validateRequest(refreshTokenSchema), (req, res, next) => {
   authController.refresh(req, res, next);
 });

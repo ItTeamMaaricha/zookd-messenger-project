@@ -32,4 +32,11 @@ describe('Production SMS Service & Phone Number Formatting', () => {
     expect(res.success).toBe(true);
     fetchSpy.mockRestore();
   });
+
+  it('rejects firebase verification if required tokens are missing', async () => {
+    const { authService } = await import('../src/modules/auth/auth.service.js');
+    await expect(authService.verifyFirebaseToken('', '+1234567890')).rejects.toThrow(
+      'Firebase ID token and phone number are required'
+    );
+  });
 });

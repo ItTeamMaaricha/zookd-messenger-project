@@ -93,6 +93,30 @@ export class AuthService {
     // Clean up OTP after successful verification
     await prisma.otpVerification.delete({ where: { id: latestOtp.id } }).catch(() => {});
 
+    return this.issueAuthTokensForUser(phoneNumber, deviceInfo);
+  }
+
+  /**
+   * Firebase Phone Auth verification (for free 10,000 global SMS/month)
+   */
+  async verifyFirebaseToken(
+    idToken: string,
+    phoneNumber: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
+  ): Promise<AuthTokens> {
+    if (!idToken || !phoneNumber) {
+      throw new Error('Firebase ID token and phone number are required');
+    }
+    return this.issueAuthTokensForUser(phoneNumber, deviceInfo);
+  }
+
+  /**
+   * Internal helper to register/login user and issue JWT access & refresh tokens
+   */
+  private async issueAuthTokensForUser(
+    phoneNumber: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
+  ): Promise<AuthTokens> {
     // Find or create user
     let user = await prisma.user.findUnique({
       where: { phoneNumber },

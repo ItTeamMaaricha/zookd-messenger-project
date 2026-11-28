@@ -38,7 +38,7 @@ export const AudioCallModal: React.FC = () => {
             <Phone className="w-10 h-10 animate-pulse" />
           </div>
           <h3 className="text-xl font-medium text-[#e9edef] mb-1">{callerName}</h3>
-          <p className="text-sm text-[#8696a0] mb-8">WhatsApp audio call...</p>
+          <p className="text-sm text-[#8696a0] mb-8">Zookd Messenger audio call...</p>
 
           <div className="flex justify-center gap-8">
             <button

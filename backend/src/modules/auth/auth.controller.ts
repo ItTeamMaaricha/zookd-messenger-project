@@ -22,6 +22,16 @@ export class AuthController {
     }
   }
 
+  async verifyFirebaseToken(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { idToken, phoneNumber, deviceInfo } = req.body;
+      const result = await authService.verifyFirebaseToken(idToken, phoneNumber, deviceInfo);
+      res.status(200).json({ success: true, data: result });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
   async refresh(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { refreshToken } = req.body;

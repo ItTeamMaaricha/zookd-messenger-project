@@ -1,15 +1,50 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { PhoneOff, Mic, MicOff, Volume2 } from 'lucide-react-native';
+import { socketManager } from '../_layout';
+import { SOCKET_EVENTS } from '@messenger/shared';
 
 export default function CallScreen() {
   const { id, recipientId, name } = useLocalSearchParams<{ id: string; recipientId?: string; name?: string }>();
   const [muted, setMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
+  const [callDuration, setCallDuration] = useState(0);
   const router = useRouter();
 
   const displayName = name || 'Audio Call';
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setCallDuration((prev) => prev + 1);
+    }, 1000);
+
+    const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, () => {
+      router.back();
+    });
+
+    return () => {
+      clearInterval(timer);
+      unEnd();
+    };
+  }, []);
+
+  const handleEndCall = () => {
+    if (recipientId) {
+      socketManager.emit(SOCKET_EVENTS.CALL_END, {
+        callId: id,
+        targetUserId: recipientId,
+        durationSeconds: callDuration,
+      });
+    }
+    router.back();
+  };
+
+  const formatDuration = (secs: number) => {
+    const m = Math.floor(secs / 60);
+    const s = secs % 60;
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
 
   return (
     <View style={styles.container}>
@@ -18,7 +53,7 @@ export default function CallScreen() {
           <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
         </View>
         <Text style={styles.callingText}>{displayName}</Text>
-        <Text style={styles.statusText}>WhatsApp audio call...</Text>
+        <Text style={styles.statusText}>Zookd audio call • {formatDuration(callDuration)}</Text>
         <Text style={styles.subText}>End-to-end encrypted WebRTC audio</Text>
       </View>
 
@@ -37,7 +72,7 @@ export default function CallScreen() {
           <Volume2 color="#ffffff" size={24} />
         </TouchableOpacity>
 
-        <TouchableOpacity style={styles.endBtn} onPress={() => router.back()}>
+        <TouchableOpacity style={styles.endBtn} onPress={handleEndCall}>
           <PhoneOff color="#ffffff" size={24} />
         </TouchableOpacity>
       </View>
