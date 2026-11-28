@@ -1,5 +1,6 @@
 # Multi-stage production Dockerfile for Zookd Messenger Backend (Monorepo Root)
 FROM node:20-alpine AS base
+RUN apk add --no-cache openssl libc6-compat
 RUN npm install -g pnpm@12.19.0
 WORKDIR /app
 
@@ -15,6 +16,7 @@ RUN pnpm install
 
 # Build Stage
 FROM dependencies AS builder
+COPY tsconfig.base.json ./
 COPY packages/shared ./packages/shared
 COPY packages/api-client ./packages/api-client
 COPY backend ./backend
@@ -25,6 +27,7 @@ RUN pnpm --filter @messenger/backend build
 
 # Production Runner Stage
 FROM node:20-alpine AS runner
+RUN apk add --no-cache openssl libc6-compat
 WORKDIR /app
 ENV NODE_ENV=production
 RUN npm install -g pnpm@12.19.0
