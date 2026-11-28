@@ -26,7 +26,6 @@ export const AuthScreen: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
-  const [devOtpHint, setDevOtpHint] = useState<string | null>(null);
 
   // Country selector modal state
   const [isCountryModalOpen, setIsCountryModalOpen] = useState(false);
@@ -63,9 +62,6 @@ export const AuthScreen: React.FC = () => {
       const res = await sendOtp(fullPhoneNumber);
       setStep('OTP');
       setCooldown(res.cooldownSeconds);
-      if (res.devOtp) {
-        setDevOtpHint(res.devOtp);
-      }
     } catch (err: any) {
       setError(err.message || 'Failed to send verification code');
     } finally {
@@ -190,18 +186,11 @@ export const AuthScreen: React.FC = () => {
                 maxLength={6}
                 value={otp}
                 onChange={(e) => setOtp(e.target.value.replace(/[^\d]/g, ''))}
-                placeholder="123456"
+                placeholder="------"
                 required
                 autoFocus
                 className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-4 py-3 text-center text-2xl tracking-[0.4em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
               />
-              {devOtpHint && (
-                <div className="mt-2.5 text-center">
-                  <span className="text-xs text-[#00a884] bg-[#00a884]/10 border border-[#00a884]/20 px-3 py-1 rounded-full inline-block">
-                    Dev Code: <strong>{devOtpHint}</strong>
-                  </span>
-                </div>
-              )}
             </div>
 
             <button

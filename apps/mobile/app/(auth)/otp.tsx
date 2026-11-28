@@ -5,8 +5,8 @@ import { useAuth } from '../_layout';
 import { BrandLogo } from '../../components/BrandLogo';
 
 export default function OtpScreen() {
-  const { phoneNumber, devOtp } = useLocalSearchParams<{ phoneNumber: string; devOtp?: string }>();
-  const [otp, setOtp] = useState(devOtp || '');
+  const { phoneNumber } = useLocalSearchParams<{ phoneNumber: string }>();
+  const [otp, setOtp] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { verifyOtp } = useAuth();
@@ -34,17 +34,11 @@ export default function OtpScreen() {
 
         {error && <Text style={styles.errorText}>{error}</Text>}
 
-        {devOtp ? (
-          <View style={styles.devBanner}>
-            <Text style={styles.devBannerText}>Dev Mode OTP: {devOtp}</Text>
-          </View>
-        ) : null}
-
         <TextInput
           style={styles.otpInput}
           value={otp}
           onChangeText={setOtp}
-          placeholder="123456"
+          placeholder="------"
           placeholderTextColor="#8696a0"
           keyboardType="number-pad"
           maxLength={6}

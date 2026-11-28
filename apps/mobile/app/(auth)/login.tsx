@@ -58,10 +58,10 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const res = await sendOtp(fullPhoneNumber);
+      await sendOtp(fullPhoneNumber);
       router.push({
         pathname: '/(auth)/otp',
-        params: { phoneNumber: fullPhoneNumber, devOtp: res.devOtp || '' },
+        params: { phoneNumber: fullPhoneNumber },
       });
     } catch (err: any) {
       setError(err.message || 'Failed to send OTP');
