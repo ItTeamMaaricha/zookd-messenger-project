@@ -105,57 +105,92 @@ npx eas-cli build --platform ios --profile production
 - **Health Check Endpoint**: `GET /health` returns `200 OK` with timestamp.
 - **API Documentation**: Interactive Swagger available at `GET /api-docs`.
 - **Graceful Shutdown**: Node.js catches `SIGINT` and `SIGTERM`, drains active WebSocket connections, and closes PostgreSQL connections cleanly without data loss.
-  ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
-  █ ▄▄▄▄▄ █ ██▀▀▀▀▄▀█ ▄▄▄▄▄ █
-  █ █ █ █ ▀█ ▀█ ▄█ █ █ █
-  █ █▄▄▄█ █▀ █▄ ▀▄██ █▄▄▄█ █
-  █▄▄▄▄▄▄▄█▄█ ▀▄█ █▄█▄▄▄▄▄▄▄█
-  █▄ ▀▀ ▄▄███▄█▄█▄ █▀█ ▀▄▄ ▄█
-  ██ ▀▄▄ ▄ ▄ ▄█▀▄█▄▀▄▄▀ ▀██
-  █▀ █ █▄▄▄▀█▀▄▀█▄▀▄▀▄ ▀▄ ▀██
-  ███ █▄█ █▀ ▄██ █▀██ ▀███
-  █▄▄▄███▄▄ █▀█▄▀▄ ▄▄▄ ▀ ▄▄█
-  █ ▄▄▄▄▄ █▀▄▄█▀██▀ █▄█ ▀▀▀██
-  █ █ █ █▄ █▄ █▄▀▄▄ ▄▄▀ ▀▀█
-  █ █▄▄▄█ █▀▄█▄███▄▄▄ ▀█▀▀ ██
-  █▄▄▄▄▄▄▄█▄▄▄███▄████▄▄▄▄▄▄█
 
-› Metro waiting on exp://10.97.183.181:8082
-› Scan the QR code above with Expo Go (Android) or the Camera app (iOS)
+---
 
-› Web is waiting on http://localhost:8082
+## 6. Cloud Platform Hosting Options (Step-by-Step)
 
-› Using Expo Go
-› Press s │ switch to development build
+### Option A: Railway.app (Recommended for Fast Cloud Deployment)
+Railway natively supports multi-container Docker, PostgreSQL, Redis, and WebSockets out of the box with zero DevOps:
+1. Create an account at [Railway.app](https://railway.app).
+2. Click **New Project** $\rightarrow$ **Provision PostgreSQL**.
+3. Click **Add Service** $\rightarrow$ **Provision Redis**.
+4. Click **Add Service** $\rightarrow$ **GitHub Repo** $\rightarrow$ Select `ItTeamMaaricha/zookd-messenger-project`.
+5. Under service settings:
+   - **Root Directory**: leave as `/`
+   - **Dockerfile Path**: `backend/Dockerfile`
+   - **Variables**: Reference `${{Postgres.DATABASE_URL}}` for `DATABASE_URL` and `${{Redis.REDIS_URL}}` for `REDIS_URL`. Set `NODE_ENV=production`, `ALLOW_DEV_MOCK_OTP=false`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`.
+6. Click **Generate Domain** (e.g. `zookd-api-production.up.railway.app`). Railway provisions SSL certificates and supports WebSockets automatically.
 
-› Press a │ open Android
-› Press w │ open web
+---
 
-› Press j │ open debugger
-› Press r │ reload app
-› Press m │ toggle menu
-› shift+m │ more tools
-› Press o │ open project code in your editor
+### Option B: DigitalOcean Droplet or Ubuntu VPS ($6 - $12/month)
+For maximum control, cost-effectiveness, and built-in WebRTC STUN/TURN:
 
-› Press ? │ show all commands
+1. **Provision a VPS**:
+   - Ubuntu 22.04 LTS or 24.04 LTS (minimum 2 vCPU, 2GB RAM).
+2. **Install Docker & Docker Compose**:
+   ```bash
+   sudo apt update && sudo apt install -y docker.io docker-compose-plugin git ufw
+   sudo systemctl enable --now docker
+   ```
+3. **Clone the Repository**:
+   ```bash
+   git clone git@github.com:ItTeamMaaricha/zookd-messenger-project.git /opt/zookd
+   cd /opt/zookd
+   ```
+4. **Configure Production Environment**:
+   ```bash
+   cp .env.example .env.production
+   nano .env.production
+   ```
+   *Fill in your strong JWT secrets (`openssl rand -hex 32`), database password, and your production domain.*
+5. **Start Services with Docker Compose**:
+   ```bash
+   docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.production up -d --build
+   ```
+6. **Set up Domain & SSL with Certbot / Nginx**:
+   ```bash
+   sudo apt install -y nginx certbot python3-certbot-nginx
+   sudo certbot --nginx -d api.yourdomain.com -d app.yourdomain.com
+   ```
+   Configure Nginx reverse proxy to forward traffic:
+   - `api.yourdomain.com` $\rightarrow$ `http://localhost:4000` (with `Upgrade` and `Connection` headers for WebSockets)
+   - `app.yourdomain.com` $\rightarrow$ `http://localhost:80` (Web SPA)
 
-› Opening on Android...
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-[ADB] Couldn't reverse port 8082: adb: device offline
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-› Opening exp://10.97.183.181:8082 on Pixel_8
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Failed to resolve the Android SDK path. Default install location not found: /home/moon/Android/sdk. Use ANDROID_HOME to set the Android SDK location.
-Error: adb: device offline => fix the adb issue
+---
+
+### Option C: Render.com
+1. Create a **Web Service** on Render pointing to your GitHub repository.
+2. Select **Docker** environment and specify `backend/Dockerfile`.
+3. Add a **PostgreSQL** instance in the Render dashboard and link the `DATABASE_URL`.
+4. Set environment variables (`NODE_ENV=production`, `PORT=4000`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`).
+5. Render assigns an HTTPS/WSS URL (`https://zookd-backend.onrender.com`).
+
+---
+
+## 7. Connecting Frontend & Mobile Apps to the Live Backend
+
+Once your backend is hosted (e.g., at `https://api.yourdomain.com`):
+
+### 1. Web Application (`apps/web`)
+Create or edit `apps/web/.env.production`:
+```env
+VITE_API_URL=https://api.yourdomain.com/api/v1
+VITE_SOCKET_URL=https://api.yourdomain.com
+```
+Rebuild and deploy:
+```bash
+npm run build
+```
+
+### 2. Mobile Application (`apps/mobile`)
+Edit `apps/mobile/app.json` or `apps/mobile/.env`:
+```env
+EXPO_PUBLIC_API_URL=https://api.yourdomain.com/api/v1
+EXPO_PUBLIC_SOCKET_URL=https://api.yourdomain.com
+```
+Generate your production Android/iOS builds:
+```bash
+npx eas-cli build --platform android --profile production
+```
