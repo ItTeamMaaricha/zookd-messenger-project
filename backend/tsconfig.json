@@ -9,7 +9,8 @@
     "declaration": false,
     "declarationMap": false,
     "noUnusedParameters": false,
-    "noUnusedLocals": false
+    "noUnusedLocals": false,
+    "noImplicitAny": false
   },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "tests/**/*", "prisma/**/*"]
