@@ -6,6 +6,9 @@ interface AuthContextType {
   user: User | null;
   isLoading: boolean;
   api: MessengerApiClient;
+  loginWithPassword: (phone: string, password: string) => Promise<void>;
+  registerWithPassword: (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => Promise<void>;
+  resetPassword: (phoneNumber: string, otp: string, newPassword: string) => Promise<void>;
   sendOtp: (phone: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
   verifyOtp: (phone: string, otp: string) => Promise<void>;
   updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
@@ -46,6 +49,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     initAuth();
   }, []);
 
+  const loginWithPassword = async (phoneNumber: string, password: string) => {
+    const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: 'web' });
+    if (!res.success || !res.data) {
+      throw new Error(res.message || 'Login failed');
+    }
+    setUser(res.data.user);
+  };
+
+  const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
+    const res = await apiClient.registerWithPassword({
+      ...data,
+      deviceInfo: { platform: 'web' },
+    });
+    if (!res.success || !res.data) {
+      throw new Error(res.message || 'Registration failed');
+    }
+    setUser(res.data.user);
+  };
+
+  const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {
+    const res = await apiClient.resetPassword({ phoneNumber, otp, newPassword });
+    if (!res.success) {
+      throw new Error(res.message || 'Password reset failed');
+    }
+  };
+
   const sendOtp = async (phoneNumber: string) => {
     const res = await apiClient.sendOtp(phoneNumber);
     if (!res.success || !res.data) {
@@ -83,6 +112,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         isLoading,
         api: apiClient,
+        loginWithPassword,
+        registerWithPassword,
+        resetPassword,
         sendOtp,
         verifyOtp,
         updateProfile,

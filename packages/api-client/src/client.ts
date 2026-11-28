@@ -140,6 +140,54 @@ export class MessengerApiClient {
   }
 
   // Auth endpoints
+  async loginWithPassword(
+    phoneNumber: string,
+    password: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: 'android' | 'ios' | 'web' }
+  ): Promise<ApiResponse<AuthTokens>> {
+    const res = await this.http.post('/auth/login', { phoneNumber, password, deviceInfo });
+    if (res.data.success && res.data.data) {
+      await this.setTokens(res.data.data.accessToken, res.data.data.refreshToken);
+    }
+    return res.data;
+  }
+
+  async registerWithPassword(data: {
+    phoneNumber: string;
+    otp: string;
+    password: string;
+    displayName?: string;
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: 'android' | 'ios' | 'web' };
+  }): Promise<ApiResponse<AuthTokens>> {
+    const res = await this.http.post('/auth/register', data);
+    if (res.data.success && res.data.data) {
+      await this.setTokens(res.data.data.accessToken, res.data.data.refreshToken);
+    }
+    return res.data;
+  }
+
+  async resetPassword(data: {
+    phoneNumber: string;
+    otp: string;
+    newPassword: string;
+  }): Promise<ApiResponse<{ message: string }>> {
+    const res = await this.http.post('/auth/reset-password', data);
+    return res.data;
+  }
+
+  async verifyFirebaseToken(
+    idToken: string,
+    phoneNumber: string,
+    password?: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: 'android' | 'ios' | 'web' }
+  ): Promise<ApiResponse<AuthTokens>> {
+    const res = await this.http.post('/auth/firebase-verify', { idToken, phoneNumber, password, deviceInfo });
+    if (res.data.success && res.data.data) {
+      await this.setTokens(res.data.data.accessToken, res.data.data.refreshToken);
+    }
+    return res.data;
+  }
+
   async sendOtp(phoneNumber: string): Promise<ApiResponse<{ message: string; cooldownSeconds: number; devOtp?: string }>> {
     const res = await this.http.post('/auth/send-otp', { phoneNumber });
     return res.data;

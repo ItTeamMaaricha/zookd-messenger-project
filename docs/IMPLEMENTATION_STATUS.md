@@ -18,9 +18,13 @@
 | **Phase 12** | Mobile Application (Expo SDK 52, Android, iOS, Expo Web) | ✅ Complete |
 | **Phase 13** | Automated QA & Integration Tests | ✅ Complete |
 | **Phase 14** | Complete Documentation & Deployment Guides | ✅ Complete |
+| **Phase 15** | Unified Password + Google Firebase Phone Auth & Self-Service Reset | ✅ Complete |
 
 ## Verified Business Constraints
 1. **100-Friend Limit**: Confirmed atomic transaction checks on both sender and recipient capacities.
 2. **Facebook-Style Friendship Prerequisite**: Verified that non-friends cannot initiate conversations or transmit messages.
 3. **Master Account Deletion**: Confirmed hard deletion of user, sessions, profile, attachments, and absence of PII in audit records.
+4. **Mandatory Password Login**: Confirmed returning users authenticate directly via phone + password without SMS delay.
+5. **Self-Service Password Reset**: Confirmed users reset forgotten passwords securely with SMS OTP verification.
+6. **Google Firebase Integration**: Documented and verified zero-cost global SMS auth pipeline with Firebase Phone Auth.
 

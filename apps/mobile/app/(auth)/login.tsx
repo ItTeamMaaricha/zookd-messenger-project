@@ -9,6 +9,9 @@ import {
   Modal,
   FlatList,
   SafeAreaView,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../_layout';
@@ -19,17 +22,22 @@ import {
   DEFAULT_COUNTRY,
   formatToE164,
 } from '@messenger/shared';
-import { ChevronDown, Search, X } from 'lucide-react-native';
+import { ChevronDown, Search, X, Eye, EyeOff, Lock, LogIn, UserPlus } from 'lucide-react-native';
+
+type MobileAuthMode = 'LOGIN' | 'SIGNUP' | 'FORGOT';
 
 export default function LoginScreen() {
+  const [mode, setMode] = useState<MobileAuthMode>('LOGIN');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [nationalNumber, setNationalNumber] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showCountryModal, setShowCountryModal] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const { sendOtp } = useAuth();
+  const { loginWithPassword, sendOtp } = useAuth();
   const router = useRouter();
 
   // Filter countries by search query
@@ -48,7 +56,37 @@ export default function LoginScreen() {
     return formatToE164(selectedCountry.dialCode, nationalNumber);
   }, [selectedCountry.dialCode, nationalNumber]);
 
-  const handleSendOtp = async () => {
+  const handleModeChange = (newMode: MobileAuthMode) => {
+    setError(null);
+    setPassword('');
+    setMode(newMode);
+  };
+
+  // 1. Password Login
+  const handleLogin = async () => {
+    setError(null);
+    const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
+    if (cleanDigits.length < 4) {
+      setError('Please enter a valid phone number');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await loginWithPassword(fullPhoneNumber, password);
+    } catch (err: any) {
+      setError(err.message || 'Invalid phone number or password');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 2. Request OTP for Signup
+  const handleSendSignupOtp = async () => {
     setError(null);
     const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
     if (cleanDigits.length < 4) {
@@ -58,10 +96,14 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      await sendOtp(fullPhoneNumber);
+      const res = await sendOtp(fullPhoneNumber);
       router.push({
         pathname: '/(auth)/otp',
-        params: { phoneNumber: fullPhoneNumber },
+        params: {
+          phoneNumber: fullPhoneNumber,
+          mode: 'SIGNUP',
+          devOtp: res.devOtp || '',
+        },
       });
     } catch (err: any) {
       setError(err.message || 'Failed to send OTP');
@@ -70,77 +112,234 @@ export default function LoginScreen() {
     }
   };
 
+  // 3. Request OTP for Forgot Password
+  const handleSendForgotOtp = async () => {
+    setError(null);
+    const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
+    if (cleanDigits.length < 4) {
+      setError('Please enter a valid phone number');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await sendOtp(fullPhoneNumber);
+      router.push({
+        pathname: '/(auth)/otp',
+        params: {
+          phoneNumber: fullPhoneNumber,
+          mode: 'RESET',
+          devOtp: res.devOtp || '',
+        },
+      });
+    } catch (err: any) {
+      setError(err.message || 'Failed to send reset code');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.card}>
-        <View style={styles.brandWrapper}>
-          <BrandLogo variant="stacked" size={56} showTagline={true} />
-        </View>
-
-        <Text style={styles.subtitle}>
-          Sign up or log in to Zookd Messenger with your phone number via SMS OTP
-        </Text>
-
-        {error && <Text style={styles.errorText}>{error}</Text>}
-
-        {/* 1. Country Selection Button */}
-        <Text style={styles.label}>CHOOSE A COUNTRY</Text>
-        <TouchableOpacity
-          style={styles.countryBtn}
-          onPress={() => {
-            setSearchQuery('');
-            setShowCountryModal(true);
-          }}
-          activeOpacity={0.7}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContainer}
+          keyboardShouldPersistTaps="handled"
         >
-          <View style={styles.countryLeft}>
-            <Text style={styles.flagEmoji}>{selectedCountry.flag}</Text>
-            <Text style={styles.countryName} numberOfLines={1}>
-              {selectedCountry.name}
-            </Text>
-          </View>
-          <View style={styles.countryRight}>
-            <Text style={styles.countryDialCode}>{selectedCountry.dialCode}</Text>
-            <ChevronDown color="#00a884" size={18} />
-          </View>
-        </TouchableOpacity>
+          <View style={styles.card}>
+            <View style={styles.brandWrapper}>
+              <BrandLogo variant="stacked" size={56} showTagline={true} />
+            </View>
 
-        {/* 2. Phone Number Input with Dial Code Prefix */}
-        <Text style={styles.label}>PHONE NUMBER</Text>
-        <View style={styles.phoneInputRow}>
-          <View style={styles.dialCodeBox}>
-            <Text style={styles.dialCodeText}>{selectedCountry.dialCode}</Text>
+            {mode === 'LOGIN' && (
+              <Text style={styles.subtitle}>
+                Sign in to your Zookd Messenger account with phone number and password
+              </Text>
+            )}
+            {mode === 'SIGNUP' && (
+              <Text style={styles.subtitle}>
+                Create a new Zookd Messenger account with SMS verification
+              </Text>
+            )}
+            {mode === 'FORGOT' && (
+              <Text style={styles.subtitle}>
+                Reset your password with an SMS verification code sent to your number
+              </Text>
+            )}
+
+            {error && <Text style={styles.errorText}>{error}</Text>}
+
+            {/* 1. Country Selection Button */}
+            <Text style={styles.label}>CHOOSE A COUNTRY</Text>
+            <TouchableOpacity
+              style={styles.countryBtn}
+              onPress={() => {
+                setSearchQuery('');
+                setShowCountryModal(true);
+              }}
+              activeOpacity={0.7}
+            >
+              <View style={styles.countryLeft}>
+                <Text style={styles.flagEmoji}>{selectedCountry.flag}</Text>
+                <Text style={styles.countryName} numberOfLines={1}>
+                  {selectedCountry.name}
+                </Text>
+              </View>
+              <View style={styles.countryRight}>
+                <Text style={styles.countryDialCode}>{selectedCountry.dialCode}</Text>
+                <ChevronDown color="#00a884" size={18} />
+              </View>
+            </TouchableOpacity>
+
+            {/* 2. Phone Number Input with Dial Code Prefix */}
+            <Text style={styles.label}>PHONE NUMBER</Text>
+            <View style={styles.phoneInputRow}>
+              <View style={styles.dialCodeBox}>
+                <Text style={styles.dialCodeText}>{selectedCountry.dialCode}</Text>
+              </View>
+              <TextInput
+                style={styles.input}
+                value={nationalNumber}
+                onChangeText={setNationalNumber}
+                placeholder={selectedCountry.format || '9876543210'}
+                placeholderTextColor="#8696a0"
+                keyboardType="phone-pad"
+                autoFocus
+              />
+            </View>
+
+            {/* 3. Password Input (Only in LOGIN mode) */}
+            {mode === 'LOGIN' && (
+              <>
+                <View style={styles.passwordHeaderRow}>
+                  <Text style={styles.label}>PASSWORD</Text>
+                  <TouchableOpacity
+                    onPress={() => handleModeChange('FORGOT')}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Text style={styles.forgotText}>Forgot password?</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.passwordInputRow}>
+                  <TextInput
+                    style={styles.input}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Enter your password"
+                    placeholderTextColor="#8696a0"
+                    secureTextEntry={!showPassword}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    style={styles.eyeBtn}
+                  >
+                    {showPassword ? (
+                      <EyeOff color="#8696a0" size={20} />
+                    ) : (
+                      <Eye color="#8696a0" size={20} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+
+            {/* 4. Action Buttons */}
+            {mode === 'LOGIN' && (
+              <>
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    (loading || nationalNumber.trim().length < 4 || !password) &&
+                      styles.buttonDisabled,
+                  ]}
+                  onPress={handleLogin}
+                  disabled={loading || nationalNumber.trim().length < 4 || !password}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <View style={styles.btnInner}>
+                      <LogIn color="#fff" size={18} />
+                      <Text style={styles.buttonText}>Sign In</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                <View style={styles.toggleRow}>
+                  <Text style={styles.toggleText}>Don't have an account?</Text>
+                  <TouchableOpacity onPress={() => handleModeChange('SIGNUP')}>
+                    <Text style={styles.toggleLink}>Sign Up</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+
+            {mode === 'SIGNUP' && (
+              <>
+                <Text style={styles.hint}>
+                  Zookd will send an SMS verification code to this phone number.
+                </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    (loading || nationalNumber.trim().length < 4) && styles.buttonDisabled,
+                  ]}
+                  onPress={handleSendSignupOtp}
+                  disabled={loading || nationalNumber.trim().length < 4}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <View style={styles.btnInner}>
+                      <UserPlus color="#fff" size={18} />
+                      <Text style={styles.buttonText}>Send Verification Code</Text>
+                    </View>
+                  )}
+                </TouchableOpacity>
+
+                <View style={styles.toggleRow}>
+                  <Text style={styles.toggleText}>Already have an account?</Text>
+                  <TouchableOpacity onPress={() => handleModeChange('LOGIN')}>
+                    <Text style={styles.toggleLink}>Sign In</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
+
+            {mode === 'FORGOT' && (
+              <>
+                <Text style={styles.hint}>
+                  Enter your registered phone number to receive a password reset code.
+                </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.button,
+                    (loading || nationalNumber.trim().length < 4) && styles.buttonDisabled,
+                  ]}
+                  onPress={handleSendForgotOtp}
+                  disabled={loading || nationalNumber.trim().length < 4}
+                >
+                  {loading ? (
+                    <ActivityIndicator color="#fff" />
+                  ) : (
+                    <Text style={styles.buttonText}>Send Reset Code</Text>
+                  )}
+                </TouchableOpacity>
+
+                <View style={styles.toggleRow}>
+                  <Text style={styles.toggleText}>Remember your password?</Text>
+                  <TouchableOpacity onPress={() => handleModeChange('LOGIN')}>
+                    <Text style={styles.toggleLink}>Sign In</Text>
+                  </TouchableOpacity>
+                </View>
+              </>
+            )}
           </View>
-          <TextInput
-            style={styles.input}
-            value={nationalNumber}
-            onChangeText={setNationalNumber}
-            placeholder={selectedCountry.format || '9876543210'}
-            placeholderTextColor="#8696a0"
-            keyboardType="phone-pad"
-            autoFocus
-          />
-        </View>
-
-        <Text style={styles.hint}>
-          Zookd will send an SMS to verify your number. Carrier SMS rates may apply.
-        </Text>
-
-        <TouchableOpacity
-          style={[
-            styles.button,
-            (loading || nationalNumber.trim().length < 4) && styles.buttonDisabled,
-          ]}
-          onPress={handleSendOtp}
-          disabled={loading || nationalNumber.trim().length < 4}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Next</Text>
-          )}
-        </TouchableOpacity>
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Country Selection Modal */}
       <Modal
@@ -151,7 +350,6 @@ export default function LoginScreen() {
       >
         <View style={styles.modalOverlay}>
           <SafeAreaView style={styles.modalContent}>
-            {/* Modal Header */}
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Choose a country</Text>
               <TouchableOpacity
@@ -162,7 +360,6 @@ export default function LoginScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Search Input */}
             <View style={styles.searchRow}>
               <Search color="#8696a0" size={18} style={{ marginRight: 8 }} />
               <TextInput
@@ -180,7 +377,6 @@ export default function LoginScreen() {
               )}
             </View>
 
-            {/* Country List */}
             <FlatList
               data={filteredCountries}
               keyExtractor={(item) => item.code}
@@ -222,6 +418,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#111b21',
+  },
+  scrollContainer: {
+    flexGrow: 1,
     justifyContent: 'center',
     padding: 16,
   },
@@ -250,6 +449,17 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     letterSpacing: 0.5,
   },
+  passwordHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 14,
+  },
+  forgotText: {
+    color: '#00a884',
+    fontSize: 12,
+    fontWeight: '500',
+  },
   countryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -260,7 +470,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 13,
-    marginBottom: 18,
+    marginBottom: 16,
   },
   countryLeft: {
     flexDirection: 'row',
@@ -297,7 +507,15 @@ const styles = StyleSheet.create({
     borderColor: '#222e35',
     borderRadius: 12,
     overflow: 'hidden',
-    marginBottom: 6,
+  },
+  passwordInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#111b21',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
+    borderRadius: 12,
+    overflow: 'hidden',
   },
   dialCodeBox: {
     paddingHorizontal: 12,
@@ -316,13 +534,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 12,
     color: '#e9edef',
-    fontSize: 16,
+    fontSize: 15,
+  },
+  eyeBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   hint: {
     fontSize: 11,
     color: '#8696a0',
-    marginTop: 4,
-    marginBottom: 20,
+    marginTop: 10,
+    marginBottom: 16,
     lineHeight: 16,
   },
   errorText: {
@@ -339,6 +561,12 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 24,
     alignItems: 'center',
+    marginTop: 20,
+  },
+  btnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   buttonDisabled: {
     opacity: 0.45,
@@ -347,6 +575,22 @@ const styles = StyleSheet.create({
     color: '#ffffff',
     fontWeight: 'bold',
     fontSize: 15,
+  },
+  toggleRow: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 18,
+    gap: 6,
+  },
+  toggleText: {
+    color: '#8696a0',
+    fontSize: 13,
+  },
+  toggleLink: {
+    color: '#00a884',
+    fontSize: 13,
+    fontWeight: '600',
   },
 
   // Modal Styles

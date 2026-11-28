@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { BrandLogo, APP_NAME } from '../brand/BrandLogo';
+import { BrandLogo } from '../brand/BrandLogo';
 import {
   COUNTRIES,
   Country,
@@ -15,17 +15,33 @@ import {
   Search,
   X,
   Smartphone,
+  Eye,
+  EyeOff,
+  KeyRound,
+  UserPlus,
+  LogIn,
+  CheckCircle2,
 } from 'lucide-react';
 
+type AuthMode = 'LOGIN' | 'SIGNUP_PHONE' | 'SIGNUP_OTP' | 'FORGOT_PHONE' | 'FORGOT_OTP';
+
 export const AuthScreen: React.FC = () => {
-  const { sendOtp, verifyOtp } = useAuth();
+  const { loginWithPassword, registerWithPassword, resetPassword, sendOtp } = useAuth();
+
+  const [mode, setMode] = useState<AuthMode>('LOGIN');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [nationalNumber, setNationalNumber] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'PHONE' | 'OTP'>('PHONE');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [cooldown, setCooldown] = useState(0);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [devOtp, setDevOtp] = useState<string | null>(null);
 
   // Country selector modal state
   const [isCountryModalOpen, setIsCountryModalOpen] = useState(false);
@@ -47,7 +63,47 @@ export const AuthScreen: React.FC = () => {
     return formatToE164(selectedCountry.dialCode, nationalNumber);
   }, [selectedCountry.dialCode, nationalNumber]);
 
-  const handleSendOtp = async (e: React.FormEvent) => {
+  const clearForm = () => {
+    setError(null);
+    setSuccessMessage(null);
+    setPassword('');
+    setConfirmPassword('');
+    setOtp('');
+    setDevOtp(null);
+  };
+
+  const handleModeChange = (newMode: AuthMode) => {
+    clearForm();
+    setMode(newMode);
+  };
+
+  // 1. Password Login Handler
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
+    if (cleanDigits.length < 4) {
+      setError('Please enter a valid phone number');
+      return;
+    }
+    if (!password) {
+      setError('Please enter your password');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await loginWithPassword(fullPhoneNumber, password);
+    } catch (err: any) {
+      setError(err.message || 'Invalid phone number or password');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 2. Request OTP for Signup
+  const handleSendSignupOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
@@ -60,8 +116,10 @@ export const AuthScreen: React.FC = () => {
     setLoading(true);
     try {
       const res = await sendOtp(fullPhoneNumber);
-      setStep('OTP');
-      setCooldown(res.cooldownSeconds);
+      if (res.devOtp) {
+        setDevOtp(res.devOtp);
+      }
+      setMode('SIGNUP_OTP');
     } catch (err: any) {
       setError(err.message || 'Failed to send verification code');
     } finally {
@@ -69,14 +127,89 @@ export const AuthScreen: React.FC = () => {
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent) => {
+  // 3. Complete Signup with OTP and Password
+  const handleSignupSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (otp.trim().length !== 6) {
+      setError('Please enter the 6-digit verification code');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+
     setLoading(true);
     try {
-      await verifyOtp(fullPhoneNumber, otp.trim());
+      await registerWithPassword({
+        phoneNumber: fullPhoneNumber,
+        otp: otp.trim(),
+        password,
+        displayName: displayName.trim() || undefined,
+      });
     } catch (err: any) {
-      setError(err.message || 'Invalid verification code');
+      setError(err.message || 'Registration failed');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 4. Request OTP for Forgot Password
+  const handleSendForgotOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
+    if (cleanDigits.length < 4) {
+      setError('Please enter a valid phone number');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await sendOtp(fullPhoneNumber);
+      if (res.devOtp) {
+        setDevOtp(res.devOtp);
+      }
+      setMode('FORGOT_OTP');
+    } catch (err: any) {
+      setError(err.message || 'Failed to send reset code');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // 5. Submit Password Reset & Automatically Log In
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (otp.trim().length !== 6) {
+      setError('Please enter the 6-digit verification code');
+      return;
+    }
+    if (password.length < 6) {
+      setError('Password must be at least 6 characters');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('Passwords do not match');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      await resetPassword(fullPhoneNumber, otp.trim(), password);
+      // Auto-login with new password
+      await loginWithPassword(fullPhoneNumber, password);
+    } catch (err: any) {
+      setError(err.message || 'Password reset failed');
     } finally {
       setLoading(false);
     }
@@ -84,23 +217,45 @@ export const AuthScreen: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center p-4 select-none relative overflow-hidden">
-      {/* Background WhatsApp Doodle Accent */}
+      {/* Background WhatsApp Accent Glow */}
       <div className="w-full max-w-md bg-[#202c33] border border-[#222e35] rounded-2xl p-8 shadow-2xl relative z-10">
-        <div className="text-center mb-8">
-          <BrandLogo variant="stacked" size={60} showTagline={true} />
+        <div className="text-center mb-6">
+          <BrandLogo variant="stacked" size={56} showTagline={true} />
         </div>
 
+        {/* Global Notifications */}
         {error && (
-          <div className="mb-6 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-sm text-center">
+          <div className="mb-5 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-sm text-center">
             {error}
           </div>
         )}
 
-        {step === 'PHONE' ? (
-          <form onSubmit={handleSendOtp} className="space-y-5">
-            {/* 1. Country Selection Button */}
+        {successMessage && (
+          <div className="mb-5 p-3 bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 rounded-lg text-sm text-center flex items-center justify-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{successMessage}</span>
+          </div>
+        )}
+
+        {devOtp && (
+          <div className="mb-5 p-2.5 bg-[#00a884]/15 border border-[#00a884]/30 rounded-lg text-center">
+            <span className="text-xs text-[#00a884] font-medium">
+              Demo/Dev SMS OTP: <strong className="font-mono text-sm tracking-wider text-white">{devOtp}</strong>
+            </span>
+          </div>
+        )}
+
+        {/* ===================== MODE 1: LOGIN ===================== */}
+        {mode === 'LOGIN' && (
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div className="text-center mb-2">
+              <h2 className="text-base font-semibold text-[#e9edef]">Sign In to Your Account</h2>
+              <p className="text-xs text-[#8696a0] mt-0.5">Enter your phone number and password</p>
+            </div>
+
+            {/* Country Selector */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-2">
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
                 Country / Region
               </label>
               <button
@@ -109,30 +264,28 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-4 py-3 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="text-xl shrink-0">{selectedCountry.flag}</span>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-lg shrink-0">{selectedCountry.flag}</span>
                   <span className="text-[#e9edef] text-sm font-medium truncate">
                     {selectedCountry.name}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
-                  <span className="text-sm font-mono text-[#00a884]">
-                    {selectedCountry.dialCode}
-                  </span>
+                <div className="flex items-center gap-1.5 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
+                  <span className="text-sm font-mono text-[#00a884]">{selectedCountry.dialCode}</span>
                   <ChevronDown className="w-4 h-4" />
                 </div>
               </button>
             </div>
 
-            {/* 2. National Phone Number Input */}
+            {/* Phone Number */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-2">
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
               <div className="flex items-center bg-[#2a3942] border border-[#222e35] focus-within:border-[#00a884] rounded-lg overflow-hidden transition-colors">
-                <div className="px-3.5 py-3 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
+                <div className="px-3 py-2.5 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>
                 <input
@@ -142,12 +295,133 @@ export const AuthScreen: React.FC = () => {
                   placeholder={selectedCountry.format || '1234567890'}
                   required
                   autoFocus
-                  className="w-full bg-transparent px-4 py-3 text-[#e9edef] placeholder-[#8696a0] text-base focus:outline-none font-mono"
+                  className="w-full bg-transparent px-3.5 py-2.5 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Password */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => handleModeChange('FORGOT_PHONE')}
+                  className="text-xs text-[#00a884] hover:underline"
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  required
+                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3.5 py-2.5 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Submit Button */}
+            <button
+              type="submit"
+              disabled={loading || nationalNumber.trim().length < 4 || !password}
+              className="w-full py-3 mt-2 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+            >
+              {loading ? (
+                'Signing in...'
+              ) : (
+                <>
+                  <LogIn className="w-4 h-4" />
+                  <span>Sign In</span>
+                </>
+              )}
+            </button>
+
+            {/* Switch to Signup */}
+            <div className="pt-3 text-center">
+              <p className="text-xs text-[#8696a0]">
+                Don't have an account?{' '}
+                <button
+                  type="button"
+                  onClick={() => handleModeChange('SIGNUP_PHONE')}
+                  className="text-[#00a884] hover:underline font-medium inline-flex items-center gap-1 ml-1"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  Sign up
+                </button>
+              </p>
+            </div>
+          </form>
+        )}
+
+        {/* ===================== MODE 2: SIGNUP PHONE ===================== */}
+        {mode === 'SIGNUP_PHONE' && (
+          <form onSubmit={handleSendSignupOtp} className="space-y-4">
+            <div className="text-center mb-2">
+              <h2 className="text-base font-semibold text-[#e9edef]">Create an Account</h2>
+              <p className="text-xs text-[#8696a0] mt-0.5">We will send a verification code to your number</p>
+            </div>
+
+            {/* Country Selector */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+                Country / Region
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setCountrySearch('');
+                  setIsCountryModalOpen(true);
+                }}
+                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-lg shrink-0">{selectedCountry.flag}</span>
+                  <span className="text-[#e9edef] text-sm font-medium truncate">
+                    {selectedCountry.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
+                  <span className="text-sm font-mono text-[#00a884]">{selectedCountry.dialCode}</span>
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              </button>
+            </div>
+
+            {/* Phone Number */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+                Phone Number
+              </label>
+              <div className="flex items-center bg-[#2a3942] border border-[#222e35] focus-within:border-[#00a884] rounded-lg overflow-hidden transition-colors">
+                <div className="px-3 py-2.5 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
+                  {selectedCountry.dialCode}
+                </div>
+                <input
+                  type="tel"
+                  value={nationalNumber}
+                  onChange={(e) => setNationalNumber(e.target.value)}
+                  placeholder={selectedCountry.format || '1234567890'}
+                  required
+                  autoFocus
+                  className="w-full bg-transparent px-3.5 py-2.5 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none font-mono"
                 />
               </div>
               <p className="text-xs text-[#8696a0] mt-1.5 flex items-center gap-1">
                 <Smartphone className="w-3.5 h-3.5" />
-                <span>Sign up or log in with your phone number via SMS OTP</span>
+                <span>You'll receive an SMS code to verify your phone number</span>
               </p>
             </div>
 
@@ -160,26 +434,36 @@ export const AuthScreen: React.FC = () => {
                 'Sending code...'
               ) : (
                 <>
-                  <span>Next</span>
+                  <span>Send Verification Code</span>
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
             </button>
-          </form>
-        ) : (
-          <form onSubmit={handleVerifyOtp} className="space-y-5">
-            <div>
-              <div className="text-center mb-4">
-                <p className="text-sm text-[#e9edef] font-medium">
-                  We've sent a 6-digit verification code to
-                </p>
-                <p className="text-base font-bold font-mono text-[#00a884] mt-0.5">
-                  {fullPhoneNumber}
-                </p>
-              </div>
 
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-2 text-center">
-                Enter 6-Digit Code
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={() => handleModeChange('LOGIN')}
+                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+              >
+                Already have an account? <strong className="text-[#00a884]">Sign In</strong>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* ===================== MODE 3: SIGNUP OTP & PASSWORD ===================== */}
+        {mode === 'SIGNUP_OTP' && (
+          <form onSubmit={handleSignupSubmit} className="space-y-4">
+            <div className="text-center mb-2">
+              <p className="text-xs text-[#8696a0]">Verifying phone number</p>
+              <p className="text-sm font-bold font-mono text-[#00a884] mt-0.5">{fullPhoneNumber}</p>
+            </div>
+
+            {/* 6-Digit OTP */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1 text-center">
+                6-Digit Verification Code
               </label>
               <input
                 type="text"
@@ -189,39 +473,285 @@ export const AuthScreen: React.FC = () => {
                 placeholder="------"
                 required
                 autoFocus
-                className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-4 py-3 text-center text-2xl tracking-[0.4em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
+                className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-3 py-2 text-center text-xl tracking-[0.3em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
               />
+            </div>
+
+            {/* Display Name */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+                Your Name <span className="text-[#8696a0] font-normal normal-case">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="e.g. Alex Carter"
+                className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+              />
+            </div>
+
+            {/* Password */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+                Create Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  required
+                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Confirm Password */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+                Confirm Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  required
+                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             <button
               type="submit"
-              disabled={loading || otp.length !== 6}
+              disabled={loading || otp.length !== 6 || password.length < 6 || !confirmPassword}
               className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
-                'Verifying...'
+                'Creating Account...'
               ) : (
                 <>
-                  <ShieldCheck className="w-5 h-5" />
-                  <span>Verify & Continue</span>
+                  <ShieldCheck className="w-4 h-4" />
+                  <span>Create Account & Sign In</span>
                 </>
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setStep('PHONE');
-                setOtp('');
-              }}
-              className="w-full text-xs text-[#8696a0] hover:text-[#00a884] text-center transition-colors"
-            >
-              Wrong number? Edit Phone Number
-            </button>
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => setMode('SIGNUP_PHONE')}
+                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+              >
+                Wrong number? Change phone number
+              </button>
+            </div>
           </form>
         )}
 
-        <div className="mt-8 pt-6 border-t border-[#222e35] text-center flex items-center justify-center gap-2 text-xs text-[#8696a0]">
+        {/* ===================== MODE 4: FORGOT PASSWORD PHONE ===================== */}
+        {mode === 'FORGOT_PHONE' && (
+          <form onSubmit={handleSendForgotOtp} className="space-y-4">
+            <div className="text-center mb-2">
+              <h2 className="text-base font-semibold text-[#e9edef]">Reset Your Password</h2>
+              <p className="text-xs text-[#8696a0] mt-0.5">Enter your phone number to receive a reset code</p>
+            </div>
+
+            {/* Country Selector */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+                Country / Region
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setCountrySearch('');
+                  setIsCountryModalOpen(true);
+                }}
+                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="text-lg shrink-0">{selectedCountry.flag}</span>
+                  <span className="text-[#e9edef] text-sm font-medium truncate">
+                    {selectedCountry.name}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
+                  <span className="text-sm font-mono text-[#00a884]">{selectedCountry.dialCode}</span>
+                  <ChevronDown className="w-4 h-4" />
+                </div>
+              </button>
+            </div>
+
+            {/* Phone Number */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+                Phone Number
+              </label>
+              <div className="flex items-center bg-[#2a3942] border border-[#222e35] focus-within:border-[#00a884] rounded-lg overflow-hidden transition-colors">
+                <div className="px-3 py-2.5 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
+                  {selectedCountry.dialCode}
+                </div>
+                <input
+                  type="tel"
+                  value={nationalNumber}
+                  onChange={(e) => setNationalNumber(e.target.value)}
+                  placeholder={selectedCountry.format || '1234567890'}
+                  required
+                  autoFocus
+                  className="w-full bg-transparent px-3.5 py-2.5 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none font-mono"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || nationalNumber.trim().length < 4}
+              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+            >
+              {loading ? (
+                'Sending code...'
+              ) : (
+                <>
+                  <span>Send Reset Code</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={() => handleModeChange('LOGIN')}
+                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+              >
+                Remember your password? <strong className="text-[#00a884]">Sign In</strong>
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* ===================== MODE 5: FORGOT OTP & NEW PASSWORD ===================== */}
+        {mode === 'FORGOT_OTP' && (
+          <form onSubmit={handleResetSubmit} className="space-y-4">
+            <div className="text-center mb-2">
+              <h2 className="text-base font-semibold text-[#e9edef]">Set New Password</h2>
+              <p className="text-xs text-[#8696a0] mt-0.5">
+                Verification code sent to <span className="font-mono text-[#00a884]">{fullPhoneNumber}</span>
+              </p>
+            </div>
+
+            {/* 6-Digit OTP */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1 text-center">
+                6-Digit Verification Code
+              </label>
+              <input
+                type="text"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value.replace(/[^\d]/g, ''))}
+                placeholder="------"
+                required
+                autoFocus
+                className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-3 py-2 text-center text-xl tracking-[0.3em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
+              />
+            </div>
+
+            {/* New Password */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+                New Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  required
+                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            {/* Confirm New Password */}
+            <div>
+              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+                Confirm New Password
+              </label>
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  required
+                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                >
+                  {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || otp.length !== 6 || password.length < 6 || !confirmPassword}
+              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+            >
+              {loading ? (
+                'Resetting...'
+              ) : (
+                <>
+                  <KeyRound className="w-4 h-4" />
+                  <span>Reset Password & Sign In</span>
+                </>
+              )}
+            </button>
+
+            <div className="text-center pt-1">
+              <button
+                type="button"
+                onClick={() => setMode('FORGOT_PHONE')}
+                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+              >
+                Change phone number
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Security Footer */}
+        <div className="mt-6 pt-5 border-t border-[#222e35] text-center flex items-center justify-center gap-2 text-xs text-[#8696a0]">
           <Lock className="w-3.5 h-3.5 text-[#8696a0]" />
           <span>End-to-end encrypted messaging</span>
         </div>

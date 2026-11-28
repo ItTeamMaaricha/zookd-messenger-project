@@ -23,6 +23,9 @@ export const socketManager = new MessengerSocketManager({
 interface AuthContextType {
   user: User | null;
   isLoading: boolean;
+  loginWithPassword: (phone: string, password: string) => Promise<void>;
+  registerWithPassword: (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => Promise<void>;
+  resetPassword: (phoneNumber: string, otp: string, newPassword: string) => Promise<void>;
   sendOtp: (phone: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
   verifyOtp: (phone: string, otp: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -73,6 +76,26 @@ export default function RootLayout() {
     }
   }, [user, segments, isLoading]);
 
+  const loginWithPassword = async (phoneNumber: string, password: string) => {
+    const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: 'android' });
+    if (!res.success || !res.data) throw new Error(res.message || 'Login failed');
+    setUser(res.data.user);
+  };
+
+  const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
+    const res = await apiClient.registerWithPassword({
+      ...data,
+      deviceInfo: { platform: 'android' },
+    });
+    if (!res.success || !res.data) throw new Error(res.message || 'Registration failed');
+    setUser(res.data.user);
+  };
+
+  const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {
+    const res = await apiClient.resetPassword({ phoneNumber, otp, newPassword });
+    if (!res.success) throw new Error(res.message || 'Password reset failed');
+  };
+
   const sendOtp = async (phoneNumber: string) => {
     const res = await apiClient.sendOtp(phoneNumber);
     if (!res.success || !res.data) throw new Error(res.message || 'Failed to send OTP');
@@ -93,7 +116,7 @@ export default function RootLayout() {
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, sendOtp, verifyOtp, logout, refreshUser }}>
+    <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, sendOtp, verifyOtp, logout, refreshUser }}>
       <StatusBar style="light" />
       <Stack
         screenOptions={{

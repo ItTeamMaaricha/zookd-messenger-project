@@ -12,10 +12,11 @@ generator client {
 // -----------------------------------------------------------------------------
 
 model User {
-  id          String   @id @default(uuid()) @db.Uuid
-  phoneNumber String   @unique @db.VarChar(32)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String   @id @default(uuid()) @db.Uuid
+  phoneNumber  String   @unique @db.VarChar(32)
+  passwordHash String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   profile             UserProfile?
   sessions            UserSession[]

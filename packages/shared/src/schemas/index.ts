@@ -42,6 +42,97 @@ export const verifyOtpSchema = z.object({
     .optional(),
 });
 
+// Phone + Password Login Schema
+export const loginPasswordSchema = z.object({
+  phoneNumber: z
+    .string()
+    .trim()
+    .regex(E164_PHONE_REGEX, {
+      message: 'Phone number must be in E.164 format (e.g. +1234567890)',
+    }),
+  password: z
+    .string()
+    .min(6, { message: 'Password must be at least 6 characters' })
+    .max(100, { message: 'Password cannot exceed 100 characters' }),
+  deviceInfo: z
+    .object({
+      deviceId: z.string().optional(),
+      deviceName: z.string().optional(),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    })
+    .optional(),
+});
+
+// Signup with Phone + OTP + Password Schema
+export const signupWithPasswordSchema = z.object({
+  phoneNumber: z
+    .string()
+    .trim()
+    .regex(E164_PHONE_REGEX, {
+      message: 'Phone number must be in E.164 format',
+    }),
+  otp: z
+    .string()
+    .trim()
+    .length(6, { message: 'OTP must be exactly 6 digits' })
+    .regex(/^\d+$/, { message: 'OTP must contain only digits' }),
+  password: z
+    .string()
+    .min(6, { message: 'Password must be at least 6 characters' })
+    .max(100, { message: 'Password cannot exceed 100 characters' }),
+  displayName: z
+    .string()
+    .trim()
+    .min(1)
+    .max(50)
+    .optional(),
+  deviceInfo: z
+    .object({
+      deviceId: z.string().optional(),
+      deviceName: z.string().optional(),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    })
+    .optional(),
+});
+
+// Reset Password with OTP Schema
+export const resetPasswordSchema = z.object({
+  phoneNumber: z
+    .string()
+    .trim()
+    .regex(E164_PHONE_REGEX, {
+      message: 'Phone number must be in E.164 format',
+    }),
+  otp: z
+    .string()
+    .trim()
+    .length(6, { message: 'OTP must be exactly 6 digits' })
+    .regex(/^\d+$/, { message: 'OTP must contain only digits' }),
+  newPassword: z
+    .string()
+    .min(6, { message: 'New password must be at least 6 characters' })
+    .max(100, { message: 'New password cannot exceed 100 characters' }),
+});
+
+// Firebase Token Verification Schema
+export const firebaseVerifySchema = z.object({
+  idToken: z.string().min(1, 'Firebase ID token is required'),
+  phoneNumber: z
+    .string()
+    .trim()
+    .regex(E164_PHONE_REGEX, {
+      message: 'Phone number must be in E.164 format',
+    }),
+  password: z.string().min(6).max(100).optional(),
+  deviceInfo: z
+    .object({
+      deviceId: z.string().optional(),
+      deviceName: z.string().optional(),
+      platform: z.enum(['android', 'ios', 'web']).optional(),
+    })
+    .optional(),
+});
+
 export const refreshTokenSchema = z.object({
   refreshToken: z.string().min(1, 'Refresh token is required'),
 });

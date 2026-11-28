@@ -22,6 +22,36 @@ export class AuthController {
     }
   }
 
+  async loginWithPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { phoneNumber, password, deviceInfo } = req.body;
+      const result = await authService.loginWithPassword(phoneNumber, password, deviceInfo);
+      res.status(200).json({ success: true, data: result });
+    } catch (err: any) {
+      res.status(401).json({ success: false, message: err.message });
+    }
+  }
+
+  async registerWithPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { phoneNumber, otp, password, displayName, deviceInfo } = req.body;
+      const result = await authService.registerWithPassword(phoneNumber, otp, password, displayName, deviceInfo);
+      res.status(201).json({ success: true, data: result });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async resetPassword(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { phoneNumber, otp, newPassword } = req.body;
+      const result = await authService.resetPassword(phoneNumber, otp, newPassword);
+      res.status(200).json({ success: true, data: result });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
   async verifyFirebaseToken(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { idToken, phoneNumber, deviceInfo } = req.body;

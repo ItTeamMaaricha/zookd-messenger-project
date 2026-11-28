@@ -1,63 +1,250 @@
 import React, { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  ActivityIndicator,
+  ScrollView,
+  KeyboardAvoidingView,
+  Platform,
+} from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../_layout';
 import { BrandLogo } from '../../components/BrandLogo';
+import { Eye, EyeOff, ShieldCheck, KeyRound, ArrowLeft } from 'lucide-react-native';
 
 export default function OtpScreen() {
-  const { phoneNumber } = useLocalSearchParams<{ phoneNumber: string }>();
+  const { phoneNumber, mode = 'SIGNUP', devOtp } = useLocalSearchParams<{
+    phoneNumber: string;
+    mode?: string;
+    devOtp?: string;
+  }>();
+
   const [otp, setOtp] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { verifyOtp } = useAuth();
 
-  const handleVerify = async () => {
+  const { registerWithPassword, resetPassword, loginWithPassword, verifyOtp } = useAuth();
+  const router = useRouter();
+
+  const isSignup = mode === 'SIGNUP';
+  const isReset = mode === 'RESET';
+
+  const handleSubmit = async () => {
     setError(null);
+
+    if (otp.trim().length !== 6) {
+      setError('Please enter the 6-digit verification code');
+      return;
+    }
+
+    if (isSignup || isReset) {
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters');
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match');
+        return;
+      }
+    }
+
     setLoading(true);
     try {
-      await verifyOtp(phoneNumber, otp.trim());
+      if (isSignup) {
+        await registerWithPassword({
+          phoneNumber,
+          otp: otp.trim(),
+          password,
+          displayName: displayName.trim() || undefined,
+        });
+      } else if (isReset) {
+        await resetPassword(phoneNumber, otp.trim(), password);
+        await loginWithPassword(phoneNumber, password);
+      } else {
+        await verifyOtp(phoneNumber, otp.trim());
+      }
     } catch (err: any) {
-      setError(err.message || 'Invalid verification code');
+      setError(err.message || 'Operation failed. Please verify the code and try again');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.card}>
-        <View style={{ alignItems: 'center', marginBottom: 16 }}>
-          <BrandLogo variant="icon" size={48} />
-        </View>
-        <Text style={styles.title}>Verifying your number</Text>
-        <Text style={styles.subtitle}>Enter the 6-digit code sent to {phoneNumber}</Text>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <ScrollView
+        contentContainerStyle={styles.scrollContainer}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.card}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => router.back()}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <ArrowLeft color="#8696a0" size={20} />
+            <Text style={styles.backBtnText}>Back</Text>
+          </TouchableOpacity>
 
-        {error && <Text style={styles.errorText}>{error}</Text>}
+          <View style={styles.brandWrapper}>
+            <BrandLogo variant="stacked" size={48} showTagline={false} />
+          </View>
 
-        <TextInput
-          style={styles.otpInput}
-          value={otp}
-          onChangeText={setOtp}
-          placeholder="------"
-          placeholderTextColor="#8696a0"
-          keyboardType="number-pad"
-          maxLength={6}
-          autoFocus
-        />
+          <Text style={styles.title}>
+            {isSignup
+              ? 'Complete Registration'
+              : isReset
+              ? 'Reset Password'
+              : 'Verifying your number'}
+          </Text>
+          <Text style={styles.subtitle}>
+            Enter the 6-digit code sent to{' '}
+            <Text style={styles.phoneNumberHighlight}>{phoneNumber}</Text>
+          </Text>
 
-        <TouchableOpacity
-          style={[styles.button, (loading || otp.length !== 6) && styles.buttonDisabled]}
-          onPress={handleVerify}
-          disabled={loading || otp.length !== 6}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Verify</Text>
+          {devOtp ? (
+            <View style={styles.devBanner}>
+              <Text style={styles.devBannerText}>
+                Demo OTP Code: <Text style={{ color: '#ffffff', fontWeight: 'bold' }}>{devOtp}</Text>
+              </Text>
+            </View>
+          ) : null}
+
+          {error && <Text style={styles.errorText}>{error}</Text>}
+
+          {/* 6-Digit OTP */}
+          <Text style={styles.inputLabel}>VERIFICATION CODE</Text>
+          <TextInput
+            style={styles.otpInput}
+            value={otp}
+            onChangeText={(text) => setOtp(text.replace(/[^\d]/g, ''))}
+            placeholder="------"
+            placeholderTextColor="#8696a0"
+            keyboardType="number-pad"
+            maxLength={6}
+            autoFocus
+          />
+
+          {/* Optional Display Name for Sign Up */}
+          {isSignup && (
+            <View style={styles.fieldWrapper}>
+              <Text style={styles.inputLabel}>
+                YOUR NAME <Text style={styles.optionalText}>(OPTIONAL)</Text>
+              </Text>
+              <TextInput
+                style={styles.textInput}
+                value={displayName}
+                onChangeText={setDisplayName}
+                placeholder="e.g. Alex Carter"
+                placeholderTextColor="#8696a0"
+              />
+            </View>
           )}
-        </TouchableOpacity>
-      </View>
-    </View>
+
+          {/* Password fields for Sign Up or Reset */}
+          {(isSignup || isReset) && (
+            <>
+              <View style={styles.fieldWrapper}>
+                <Text style={styles.inputLabel}>
+                  {isReset ? 'NEW PASSWORD' : 'CREATE PASSWORD'}
+                </Text>
+                <View style={styles.passwordRow}>
+                  <TextInput
+                    style={styles.passwordInput}
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="At least 6 characters"
+                    placeholderTextColor="#8696a0"
+                    secureTextEntry={!showPassword}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword(!showPassword)}
+                    style={styles.eyeBtn}
+                  >
+                    {showPassword ? (
+                      <EyeOff color="#8696a0" size={20} />
+                    ) : (
+                      <Eye color="#8696a0" size={20} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.fieldWrapper}>
+                <Text style={styles.inputLabel}>CONFIRM PASSWORD</Text>
+                <View style={styles.passwordRow}>
+                  <TextInput
+                    style={styles.passwordInput}
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    placeholder="Re-enter password"
+                    placeholderTextColor="#8696a0"
+                    secureTextEntry={!showConfirmPassword}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowConfirmPassword(!showConfirmPassword)}
+                    style={styles.eyeBtn}
+                  >
+                    {showConfirmPassword ? (
+                      <EyeOff color="#8696a0" size={20} />
+                    ) : (
+                      <Eye color="#8696a0" size={20} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </>
+          )}
+
+          <TouchableOpacity
+            style={[
+              styles.button,
+              (loading ||
+                otp.length !== 6 ||
+                ((isSignup || isReset) && (password.length < 6 || !confirmPassword))) &&
+                styles.buttonDisabled,
+            ]}
+            onPress={handleSubmit}
+            disabled={
+              loading ||
+              otp.length !== 6 ||
+              ((isSignup || isReset) && (password.length < 6 || !confirmPassword))
+            }
+          >
+            {loading ? (
+              <ActivityIndicator color="#fff" />
+            ) : (
+              <View style={styles.btnInner}>
+                {isReset ? (
+                  <KeyRound color="#fff" size={18} />
+                ) : (
+                  <ShieldCheck color="#fff" size={18} />
+                )}
+                <Text style={styles.buttonText}>
+                  {isSignup
+                    ? 'Create Account & Sign In'
+                    : isReset
+                    ? 'Reset Password & Sign In'
+                    : 'Verify & Continue'}
+                </Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        </View>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
@@ -65,8 +252,11 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: '#111b21',
+  },
+  scrollContainer: {
+    flexGrow: 1,
     justifyContent: 'center',
-    padding: 20,
+    padding: 16,
   },
   card: {
     backgroundColor: '#1f2c34',
@@ -75,8 +265,22 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: '#222e35',
   },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 16,
+    gap: 4,
+  },
+  backBtnText: {
+    color: '#8696a0',
+    fontSize: 14,
+  },
+  brandWrapper: {
+    alignItems: 'center',
+    marginBottom: 12,
+  },
   title: {
-    fontSize: 22,
+    fontSize: 20,
     fontWeight: 'bold',
     color: '#e9edef',
     textAlign: 'center',
@@ -86,35 +290,85 @@ const styles = StyleSheet.create({
     color: '#8696a0',
     textAlign: 'center',
     marginTop: 6,
-    marginBottom: 20,
+    marginBottom: 16,
+    lineHeight: 18,
+  },
+  phoneNumberHighlight: {
+    color: '#00a884',
+    fontWeight: '600',
   },
   devBanner: {
     backgroundColor: 'rgba(0, 168, 132, 0.1)',
     borderColor: 'rgba(0, 168, 132, 0.3)',
     borderWidth: 1,
     borderRadius: 8,
-    padding: 8,
+    padding: 10,
     marginBottom: 16,
   },
   devBannerText: {
     color: '#00a884',
     fontSize: 12,
     textAlign: 'center',
+    fontWeight: '500',
+  },
+  inputLabel: {
+    fontSize: 11,
     fontWeight: 'bold',
+    color: '#8696a0',
+    marginBottom: 6,
+    letterSpacing: 0.5,
+  },
+  optionalText: {
+    fontWeight: 'normal',
+    color: '#8696a0',
   },
   otpInput: {
     backgroundColor: '#111b21',
     borderWidth: 0.5,
     borderColor: '#222e35',
     borderRadius: 12,
-    padding: 16,
+    paddingVertical: 12,
+    paddingHorizontal: 16,
     color: '#e9edef',
-    fontSize: 24,
+    fontSize: 22,
     textAlign: 'center',
     letterSpacing: 8,
     fontFamily: 'monospace',
     fontWeight: 'bold',
-    marginBottom: 20,
+    marginBottom: 16,
+  },
+  fieldWrapper: {
+    marginBottom: 14,
+  },
+  textInput: {
+    backgroundColor: '#111b21',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#e9edef',
+    fontSize: 15,
+  },
+  passwordRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#111b21',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  passwordInput: {
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: '#e9edef',
+    fontSize: 15,
+  },
+  eyeBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
   },
   errorText: {
     color: '#f43f5e',
@@ -130,9 +384,15 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: 24,
     alignItems: 'center',
+    marginTop: 16,
+  },
+  btnInner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   buttonDisabled: {
-    opacity: 0.5,
+    opacity: 0.45,
   },
   buttonText: {
     color: '#ffffff',

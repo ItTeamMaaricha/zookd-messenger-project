@@ -1,12 +1,34 @@
 import { Router } from 'express';
 import { authController } from './auth.controller.js';
 import { validateRequest } from '../../middleware/validation.middleware.js';
-import { phoneAuthSchema, verifyOtpSchema, refreshTokenSchema } from '@messenger/shared';
+import {
+  phoneAuthSchema,
+  verifyOtpSchema,
+  refreshTokenSchema,
+  loginPasswordSchema,
+  signupWithPasswordSchema,
+  resetPasswordSchema,
+  firebaseVerifySchema,
+} from '@messenger/shared';
 import { otpLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 
 const router = Router();
 
+// Password-based authentication
+router.post('/login', validateRequest(loginPasswordSchema), (req, res, next) => {
+  authController.loginWithPassword(req, res, next);
+});
+
+router.post('/register', validateRequest(signupWithPasswordSchema), (req, res, next) => {
+  authController.registerWithPassword(req, res, next);
+});
+
+router.post('/reset-password', validateRequest(resetPasswordSchema), (req, res, next) => {
+  authController.resetPassword(req, res, next);
+});
+
+// OTP verification and dispatch
 router.post('/send-otp', otpLimiter, validateRequest(phoneAuthSchema), (req, res, next) => {
   authController.sendOtp(req, res, next);
 });
@@ -15,7 +37,7 @@ router.post('/verify-otp', validateRequest(verifyOtpSchema), (req, res, next) =>
   authController.verifyOtp(req, res, next);
 });
 
-router.post('/firebase-verify', (req, res, next) => {
+router.post('/firebase-verify', validateRequest(firebaseVerifySchema), (req, res, next) => {
   authController.verifyFirebaseToken(req, res, next);
 });
 

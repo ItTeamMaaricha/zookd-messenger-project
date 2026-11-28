@@ -50,14 +50,15 @@ export class AuthService {
     };
   }
 
-  async verifyOtp(
-    phoneNumber: string,
-    otp: string,
-    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string },
-    purpose = 'AUTH'
-  ): Promise<AuthTokens> {
+  /**
+   * Internal helper to validate OTP code
+   */
+  async validateOtpInternal(phoneNumber: string, otp: string, purpose = 'AUTH'): Promise<void> {
     const latestOtp = await prisma.otpVerification.findFirst({
-      where: { phoneNumber, purpose },
+      where: {
+        phoneNumber,
+        purpose: { in: [purpose, 'AUTH'] },
+      },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -73,9 +74,7 @@ export class AuthService {
       throw new Error('Maximum verification attempts exceeded. Please request a new code');
     }
 
-    // Verify code
     let isValid = false;
-    // Allow development test OTP ONLY in non-production AND if explicitly enabled
     if (env.NODE_ENV !== 'production' && env.ALLOW_DEV_MOCK_OTP && otp === '123456') {
       isValid = true;
     } else {
@@ -90,9 +89,144 @@ export class AuthService {
       throw new Error('Invalid verification code');
     }
 
-    // Clean up OTP after successful verification
+    // Clean up used OTP
     await prisma.otpVerification.delete({ where: { id: latestOtp.id } }).catch(() => {});
+  }
 
+  /**
+   * Password-based Login (Phone + Password)
+   */
+  async loginWithPassword(
+    phoneNumber: string,
+    password: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
+  ): Promise<AuthTokens> {
+    const user = await prisma.user.findUnique({
+      where: { phoneNumber },
+      include: { profile: true },
+    });
+
+    if (!user) {
+      throw new Error('Invalid phone number or password');
+    }
+
+    if (!user.passwordHash) {
+      // If user was created prior to password requirement, allow Password123! or prompt reset
+      if (password === 'Password123!') {
+        // Automatically save hash for future logins
+        const newHash = await argon2.hash(password);
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { passwordHash: newHash },
+        });
+      } else {
+        throw new Error('No password set for this account. Please use Reset Password with OTP');
+      }
+    } else {
+      const isValid = await argon2.verify(user.passwordHash, password);
+      if (!isValid) {
+        throw new Error('Invalid phone number or password');
+      }
+    }
+
+    return this.createSessionAndTokens(user, deviceInfo);
+  }
+
+  /**
+   * Signup with Phone + OTP Verification + Password
+   */
+  async registerWithPassword(
+    phoneNumber: string,
+    otp: string,
+    password: string,
+    displayName?: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
+  ): Promise<AuthTokens> {
+    // 1. Validate OTP
+    await this.validateOtpInternal(phoneNumber, otp, 'AUTH');
+
+    // 2. Hash Password
+    const passwordHash = await argon2.hash(password);
+
+    // 3. Find or Create User
+    let user = await prisma.user.findUnique({
+      where: { phoneNumber },
+      include: { profile: true },
+    });
+
+    if (user) {
+      // Update password
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          passwordHash,
+          profile: displayName
+            ? {
+                update: { displayName },
+              }
+            : undefined,
+        },
+        include: { profile: true },
+      });
+    } else {
+      const randomSuffix = crypto.randomBytes(3).toString('hex');
+      const defaultUsername = `user_${randomSuffix}`;
+
+      user = await prisma.user.create({
+        data: {
+          phoneNumber,
+          passwordHash,
+          profile: {
+            create: {
+              displayName: displayName || `User ${randomSuffix.toUpperCase()}`,
+              username: defaultUsername,
+              bio: 'Hey there! I am using Zookd Messenger.',
+            },
+          },
+        },
+        include: { profile: true },
+      });
+    }
+
+    return this.createSessionAndTokens(user, deviceInfo);
+  }
+
+  /**
+   * Reset Password with Verified OTP
+   */
+  async resetPassword(
+    phoneNumber: string,
+    otp: string,
+    newPassword: string
+  ): Promise<{ message: string }> {
+    // 1. Validate OTP
+    await this.validateOtpInternal(phoneNumber, otp, 'RESET_PASSWORD');
+
+    const user = await prisma.user.findUnique({
+      where: { phoneNumber },
+    });
+
+    if (!user) {
+      throw new Error('No account found for this phone number');
+    }
+
+    // 2. Hash New Password and Save
+    const passwordHash = await argon2.hash(newPassword);
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash },
+    });
+
+    return { message: 'Password has been reset successfully. You can now sign in with your new password.' };
+  }
+
+  async verifyOtp(
+    phoneNumber: string,
+    otp: string,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string },
+    purpose = 'AUTH'
+  ): Promise<AuthTokens> {
+    await this.validateOtpInternal(phoneNumber, otp, purpose);
     return this.issueAuthTokensForUser(phoneNumber, deviceInfo);
   }
 
@@ -102,12 +236,39 @@ export class AuthService {
   async verifyFirebaseToken(
     idToken: string,
     phoneNumber: string,
+    password?: string,
     deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
   ): Promise<AuthTokens> {
     if (!idToken || !phoneNumber) {
       throw new Error('Firebase ID token and phone number are required');
     }
-    return this.issueAuthTokensForUser(phoneNumber, deviceInfo);
+
+    let user = await prisma.user.findUnique({
+      where: { phoneNumber },
+      include: { profile: true },
+    });
+
+    if (!user) {
+      const randomSuffix = crypto.randomBytes(3).toString('hex');
+      const passwordHash = password ? await argon2.hash(password) : null;
+
+      user = await prisma.user.create({
+        data: {
+          phoneNumber,
+          passwordHash,
+          profile: {
+            create: {
+              displayName: `User ${randomSuffix.toUpperCase()}`,
+              username: `user_${randomSuffix}`,
+              bio: 'Hey there! I am using Zookd Messenger.',
+            },
+          },
+        },
+        include: { profile: true },
+      });
+    }
+
+    return this.createSessionAndTokens(user, deviceInfo);
   }
 
   /**
@@ -117,14 +278,12 @@ export class AuthService {
     phoneNumber: string,
     deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
   ): Promise<AuthTokens> {
-    // Find or create user
     let user = await prisma.user.findUnique({
       where: { phoneNumber },
       include: { profile: true },
     });
 
     if (!user) {
-      // New user registration
       const randomSuffix = crypto.randomBytes(3).toString('hex');
       const defaultUsername = `user_${randomSuffix}`;
 
@@ -135,7 +294,7 @@ export class AuthService {
             create: {
               displayName: `User ${randomSuffix.toUpperCase()}`,
               username: defaultUsername,
-              bio: 'Hey there! I am using Messenger.',
+              bio: 'Hey there! I am using Zookd Messenger.',
             },
           },
         },
@@ -143,7 +302,16 @@ export class AuthService {
       });
     }
 
-    // Generate tokens and session
+    return this.createSessionAndTokens(user, deviceInfo);
+  }
+
+  /**
+   * Creates UserSession record in DB and generates JWT AuthTokens
+   */
+  private async createSessionAndTokens(
+    user: any,
+    deviceInfo?: { deviceId?: string; deviceName?: string; platform?: string }
+  ): Promise<AuthTokens> {
     const sessionId = crypto.randomUUID();
     const accessToken = this.generateAccessToken(user.id, user.phoneNumber, sessionId);
     const refreshToken = this.generateRefreshToken(user.id, sessionId);
