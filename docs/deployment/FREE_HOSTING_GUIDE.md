@@ -42,9 +42,10 @@ This guide walks through deploying **Zookd Messenger** (Backend API, PostgreSQL 
    - **Name**: `zookd-messenger-api`
    - **Region**: Match the region you chose for Neon (e.g. `US East (Ohio)`).
    - **Branch**: `main`
-   - **Root Directory**: leave empty (root `/`)
+   - **Root Directory**: **LEAVE EMPTY / BLANK** (Do NOT type `backend` here! In a monorepo, Docker must build from the repo root so shared packages are included).
    - **Runtime**: **Docker**
-   - **Dockerfile Path**: `backend/Dockerfile`
+   - **Dockerfile Path**: `Dockerfile` (or `./Dockerfile`)
+   - **Docker Build Context Directory**: `.` (or empty)
    - **Instance Type**: **Free** ($0/month)
 6. Scroll down to **Environment Variables** and add the following keys:
 
