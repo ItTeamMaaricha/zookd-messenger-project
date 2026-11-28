@@ -9,15 +9,14 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'https://zookd-messenger-project.onrender.com',
+        target: 'http://localhost:4000',
         changeOrigin: true,
-        secure: true,
+        secure: false,
       },
       '/socket.io': {
-        target: 'https://zookd-messenger-project.onrender.com',
+        target: 'http://localhost:4000',
         ws: true,
         changeOrigin: true,
-        secure: true,
       },
     },
   },
