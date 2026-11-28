@@ -18,7 +18,11 @@
     "types": ["vite/client"],
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@messenger/shared": ["src/shared"],
+      "@messenger/shared/*": ["src/shared/*"],
+      "@messenger/api-client": ["src/api-client"],
+      "@messenger/api-client/*": ["src/api-client/*"]
     }
   },
   "include": ["src"]

@@ -11,6 +11,8 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@messenger/shared': path.resolve(__dirname, './src/shared'),
+      '@messenger/api-client': path.resolve(__dirname, './src/api-client'),
     },
   },
 });

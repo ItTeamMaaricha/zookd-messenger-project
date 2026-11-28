@@ -1,0 +1,138 @@
+/**
+ * Messenger Constants & Business Logic Constraints
+ */
+
+// Strict friend limit per user - MANDATORY business rule
+export const MAX_FRIENDS_LIMIT = 100;
+
+// Maximum members permitted in a single group
+export const MAX_GROUP_MEMBERS_LIMIT = 200;
+
+// OTP configuration
+export const OTP_LENGTH = 6;
+export const OTP_EXPIRY_SECONDS = 300; // 5 minutes
+export const OTP_RESEND_COOLDOWN_SECONDS = 60; // 1 minute
+export const MAX_OTP_ATTEMPTS = 5;
+
+// Message rules
+export const MESSAGE_EDIT_WINDOW_MINUTES = 15;
+export const MESSAGE_DELETE_EVERYONE_WINDOW_HOURS = 24;
+export const MAX_MESSAGE_LENGTH = 4000;
+
+// Brand & Identity Configuration
+export * from './brand.js';
+
+// Country & International Dial Codes
+export * from './countries.js';
+
+// Account Deletion confirmation phrase
+export const ACCOUNT_DELETION_CONFIRM_PHRASE = "DELETE MY ACCOUNT PERMANENTLY";
+
+// Socket Events
+export const SOCKET_EVENTS = {
+  // Connection & Presence
+  CONNECT: 'connect',
+  DISCONNECT: 'disconnect',
+  AUTHENTICATE: 'authenticate',
+  USER_ONLINE: 'user:online',
+  USER_OFFLINE: 'user:offline',
+  HEARTBEAT: 'user:heartbeat',
+
+  // Messaging
+  MESSAGE_SEND: 'message:send',
+  MESSAGE_NEW: 'message:new',
+  MESSAGE_DELIVERED: 'message:delivered',
+  MESSAGE_READ: 'message:read',
+  MESSAGE_EDITED: 'message:edited',
+  MESSAGE_DELETED: 'message:deleted',
+
+  // Typing
+  TYPING_START: 'typing:start',
+  TYPING_STOP: 'typing:stop',
+
+  // Friends & Relationship
+  FRIEND_REQUEST_SENT: 'friend:request:sent',
+  FRIEND_REQUEST_RECEIVED: 'friend:request:received',
+  FRIEND_REQUEST_ACCEPTED: 'friend:request:accepted',
+  FRIEND_REQUEST_REJECTED: 'friend:request:rejected',
+  FRIEND_REMOVED: 'friend:removed',
+  USER_BLOCKED: 'user:blocked',
+  USER_UNBLOCKED: 'user:unblocked',
+
+  // Groups
+  GROUP_CREATED: 'group:created',
+  GROUP_UPDATED: 'group:updated',
+  GROUP_MEMBER_ADDED: 'group:member:added',
+  GROUP_MEMBER_REMOVED: 'group:member:removed',
+  GROUP_ADMIN_PROMOTED: 'group:admin:promoted',
+
+  // Audio Calls (WebRTC signaling)
+  CALL_INITIATE: 'call:initiate',
+  CALL_INCOMING: 'call:incoming',
+  CALL_RINGING: 'call:ringing',
+  CALL_ACCEPT: 'call:accept',
+  CALL_REJECT: 'call:reject',
+  CALL_OFFER: 'call:offer',
+  CALL_ANSWER: 'call:answer',
+  CALL_ICE_CANDIDATE: 'call:ice-candidate',
+  CALL_END: 'call:end',
+  CALL_MISSED: 'call:missed',
+  CALL_STATE_CHANGE: 'call:state-change',
+
+  // Account Eviction (when account is permanently deleted)
+  ACCOUNT_DELETED: 'account:deleted',
+} as const;
+
+export type SocketEventName = typeof SOCKET_EVENTS[keyof typeof SOCKET_EVENTS];
+
+// Call Status
+export enum CallStatus {
+  INITIATING = 'INITIATING',
+  RINGING = 'RINGING',
+  CONNECTING = 'CONNECTING',
+  CONNECTED = 'CONNECTED',
+  RECONNECTING = 'RECONNECTING',
+  ENDED = 'ENDED',
+  REJECTED = 'REJECTED',
+  MISSED = 'MISSED',
+  FAILED = 'FAILED',
+}
+
+// Message Status
+export enum MessageStatus {
+  SENDING = 'SENDING',
+  SENT = 'SENT',
+  DELIVERED = 'DELIVERED',
+  READ = 'READ',
+  FAILED = 'FAILED',
+}
+
+// Message Type
+export enum MessageType {
+  TEXT = 'TEXT',
+  IMAGE = 'IMAGE',
+  FILE = 'FILE',
+  AUDIO = 'AUDIO',
+  SYSTEM = 'SYSTEM',
+}
+
+// Conversation Type
+export enum ConversationType {
+  PRIVATE = 'PRIVATE',
+  GROUP = 'GROUP',
+}
+
+// Friend Request Status
+export enum FriendRequestStatus {
+  PENDING = 'PENDING',
+  ACCEPTED = 'ACCEPTED',
+  REJECTED = 'REJECTED',
+  CANCELED = 'CANCELED',
+}
+
+// Group Member Role
+export enum GroupRole {
+  ADMIN = 'ADMIN',
+  MEMBER = 'MEMBER',
+}
+
