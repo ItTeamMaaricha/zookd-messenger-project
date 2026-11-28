@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "999778499675",
+    "project_id": "zookd-messenger",
+    "storage_bucket": "zookd-messenger.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:999778499675:android:82666da55939b29ea8137e",
+        "android_client_info": {
+          "package_name": "com.zookd.messenger"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC5x6YqWxJTLpq5_AKsTrUnqFjt0cX5PL8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

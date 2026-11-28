@@ -48,6 +48,10 @@ const envSchema = z.object({
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().default(60),
   MAX_OTP_ATTEMPTS: z.coerce.number().default(5),
 
+  // Firebase
+  FIREBASE_PROJECT_ID: z.string().default('zookd-messenger'),
+  FIREBASE_API_KEY: z.string().default('AIzaSyAvq8OoqFWBZ8jMl6AcT3cEPoPetCxl5VY'),
+
   // Limits
   MAX_FRIENDS_LIMIT: z.coerce.number().default(100),
   MAX_GROUP_MEMBERS_LIMIT: z.coerce.number().default(200),

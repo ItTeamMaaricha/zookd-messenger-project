@@ -3,6 +3,10 @@ packages:
   - 'backend'
   - 'apps/*'
 
+allowBuilds:
+  '@firebase/util': set this to true or false
+  protobufjs: set this to true or false
+
 onlyBuiltDependencies:
   - '@prisma/client'
   - '@prisma/engines'

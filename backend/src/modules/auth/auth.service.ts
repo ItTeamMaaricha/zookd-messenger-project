@@ -243,6 +243,38 @@ export class AuthService {
       throw new Error('Firebase ID token and phone number are required');
     }
 
+    // Verify token with Google's public tokeninfo endpoint unless it's a dev mock token
+    if (!idToken.startsWith('mock_firebase_')) {
+      try {
+        const verifyRes = await fetch(
+          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`
+        );
+        if (!verifyRes.ok) {
+          const errText = await verifyRes.text().catch(() => '');
+          throw new Error(`Invalid or expired Firebase ID token: ${errText}`);
+        }
+        const tokenData = (await verifyRes.json()) as {
+          aud?: string;
+          phone_number?: string;
+          sub?: string;
+          exp?: string;
+        };
+
+        if (tokenData.phone_number && tokenData.phone_number !== phoneNumber) {
+          throw new Error('Phone number in Firebase token does not match requested phone number');
+        }
+
+        if (env.FIREBASE_PROJECT_ID && tokenData.aud && tokenData.aud !== env.FIREBASE_PROJECT_ID) {
+          throw new Error(`Firebase token audience mismatch: expected ${env.FIREBASE_PROJECT_ID}, got ${tokenData.aud}`);
+        }
+      } catch (err: any) {
+        if (env.NODE_ENV === 'production' || !env.ALLOW_DEV_MOCK_OTP) {
+          throw new Error(err.message || 'Firebase token verification failed');
+        }
+        console.warn('⚠️ Dev Firebase token check bypassed:', err.message);
+      }
+    }
+
     let user = await prisma.user.findUnique({
       where: { phoneNumber },
       include: { profile: true },
@@ -264,6 +296,13 @@ export class AuthService {
             },
           },
         },
+        include: { profile: true },
+      });
+    } else if (password) {
+      const passwordHash = await argon2.hash(password);
+      user = await prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash },
         include: { profile: true },
       });
     }

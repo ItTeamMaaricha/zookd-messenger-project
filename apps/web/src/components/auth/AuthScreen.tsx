@@ -22,11 +22,13 @@ import {
   LogIn,
   CheckCircle2,
 } from 'lucide-react';
+import { getOrCreateRecaptchaVerifier, sendFirebaseOtp } from '../../lib/firebase';
+import type { ConfirmationResult } from 'firebase/auth';
 
 type AuthMode = 'LOGIN' | 'SIGNUP_PHONE' | 'SIGNUP_OTP' | 'FORGOT_PHONE' | 'FORGOT_OTP';
 
 export const AuthScreen: React.FC = () => {
-  const { loginWithPassword, registerWithPassword, resetPassword, sendOtp } = useAuth();
+  const { loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp } = useAuth();
 
   const [mode, setMode] = useState<AuthMode>('LOGIN');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
@@ -42,6 +44,7 @@ export const AuthScreen: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [firebaseConfirmation, setFirebaseConfirmation] = useState<ConfirmationResult | null>(null);
 
   // Country selector modal state
   const [isCountryModalOpen, setIsCountryModalOpen] = useState(false);
@@ -70,6 +73,7 @@ export const AuthScreen: React.FC = () => {
     setConfirmPassword('');
     setOtp('');
     setDevOtp(null);
+    setFirebaseConfirmation(null);
   };
 
   const handleModeChange = (newMode: AuthMode) => {
@@ -115,6 +119,18 @@ export const AuthScreen: React.FC = () => {
 
     setLoading(true);
     try {
+      // 1. Try Firebase Phone Auth (delivers SMS via Google global telecom network)
+      try {
+        const verifier = getOrCreateRecaptchaVerifier('recaptcha-container');
+        const confirmation = await sendFirebaseOtp(fullPhoneNumber, verifier);
+        setFirebaseConfirmation(confirmation);
+        setMode('SIGNUP_OTP');
+        return;
+      } catch (fbErr: any) {
+        console.warn('Firebase SMS attempt fell back to local OTP:', fbErr);
+      }
+
+      // 2. Server OTP fallback
       const res = await sendOtp(fullPhoneNumber);
       if (res.devOtp) {
         setDevOtp(res.devOtp);
@@ -147,12 +163,18 @@ export const AuthScreen: React.FC = () => {
 
     setLoading(true);
     try {
-      await registerWithPassword({
-        phoneNumber: fullPhoneNumber,
-        otp: otp.trim(),
-        password,
-        displayName: displayName.trim() || undefined,
-      });
+      if (firebaseConfirmation) {
+        const credential = await firebaseConfirmation.confirm(otp.trim());
+        const idToken = await credential.user.getIdToken();
+        await verifyFirebaseToken(idToken, fullPhoneNumber, password);
+      } else {
+        await registerWithPassword({
+          phoneNumber: fullPhoneNumber,
+          otp: otp.trim(),
+          password,
+          displayName: displayName.trim() || undefined,
+        });
+      }
     } catch (err: any) {
       setError(err.message || 'Registration failed');
     } finally {
@@ -173,6 +195,18 @@ export const AuthScreen: React.FC = () => {
 
     setLoading(true);
     try {
+      // 1. Try Firebase Phone Auth
+      try {
+        const verifier = getOrCreateRecaptchaVerifier('recaptcha-container');
+        const confirmation = await sendFirebaseOtp(fullPhoneNumber, verifier);
+        setFirebaseConfirmation(confirmation);
+        setMode('FORGOT_OTP');
+        return;
+      } catch (fbErr: any) {
+        console.warn('Firebase SMS attempt fell back to local OTP:', fbErr);
+      }
+
+      // 2. Server OTP fallback
       const res = await sendOtp(fullPhoneNumber);
       if (res.devOtp) {
         setDevOtp(res.devOtp);
@@ -205,9 +239,14 @@ export const AuthScreen: React.FC = () => {
 
     setLoading(true);
     try {
-      await resetPassword(fullPhoneNumber, otp.trim(), password);
-      // Auto-login with new password
-      await loginWithPassword(fullPhoneNumber, password);
+      if (firebaseConfirmation) {
+        const credential = await firebaseConfirmation.confirm(otp.trim());
+        const idToken = await credential.user.getIdToken();
+        await verifyFirebaseToken(idToken, fullPhoneNumber, password);
+      } else {
+        await resetPassword(fullPhoneNumber, otp.trim(), password);
+        await loginWithPassword(fullPhoneNumber, password);
+      }
     } catch (err: any) {
       setError(err.message || 'Password reset failed');
     } finally {
@@ -222,6 +261,9 @@ export const AuthScreen: React.FC = () => {
         <div className="text-center mb-6">
           <BrandLogo variant="stacked" size={56} showTagline={true} />
         </div>
+
+        {/* Hidden reCAPTCHA anchor for Firebase Phone Auth */}
+        <div id="recaptcha-container"></div>
 
         {/* Global Notifications */}
         {error && (

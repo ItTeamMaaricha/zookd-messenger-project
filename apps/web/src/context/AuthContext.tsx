@@ -9,6 +9,7 @@ interface AuthContextType {
   loginWithPassword: (phone: string, password: string) => Promise<void>;
   registerWithPassword: (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => Promise<void>;
   resetPassword: (phoneNumber: string, otp: string, newPassword: string) => Promise<void>;
+  verifyFirebaseToken: (idToken: string, phoneNumber: string, password?: string) => Promise<void>;
   sendOtp: (phone: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
   verifyOtp: (phone: string, otp: string) => Promise<void>;
   updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
@@ -75,6 +76,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const verifyFirebaseToken = async (idToken: string, phoneNumber: string, password?: string) => {
+    const res = await apiClient.verifyFirebaseToken(idToken, phoneNumber, password, { platform: 'web' });
+    if (!res.success || !res.data) {
+      throw new Error(res.message || 'Firebase verification failed');
+    }
+    setUser(res.data.user);
+  };
+
   const sendOtp = async (phoneNumber: string) => {
     const res = await apiClient.sendOtp(phoneNumber);
     if (!res.success || !res.data) {
@@ -115,6 +124,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginWithPassword,
         registerWithPassword,
         resetPassword,
+        verifyFirebaseToken,
         sendOtp,
         verifyOtp,
         updateProfile,
