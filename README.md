@@ -1,6 +1,6 @@
-# Messenger: Production-Ready Cross-Platform Messaging Application
+# zookd-messenger-project
 
-A secure, private messaging application engineered for **Android**, **iOS**, and **Desktop/Mobile Web browsers**, inspired by WhatsApp and Facebook Messenger.
+Production-Ready Cross-Platform Messaging Application (Android, iOS, and Web) with WhatsApp UI, WebRTC Voice Calling, 100-Friend Privacy Engine, and Firebase Phone Auth.
 
 Built with a unified TypeScript monorepo, **React Native (Expo)**, **React 18 (Vite)**, **Node.js (Express)**, **PostgreSQL (Prisma ORM)**, **Socket.IO**, and **WebRTC**.
 
