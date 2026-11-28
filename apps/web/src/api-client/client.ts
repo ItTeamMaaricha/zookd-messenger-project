@@ -111,6 +111,11 @@ export class MessengerApiClient {
             this.refreshSubscribers = [];
           }
         }
+        if (error.response?.data?.message) {
+          const enhanced = new Error(error.response.data.message);
+          (enhanced as any).response = error.response;
+          return Promise.reject(enhanced);
+        }
         return Promise.reject(error);
       }
     );

@@ -1,11 +1,14 @@
 import dotenv from 'dotenv';
 dotenv.config();
 import { PrismaClient } from '@prisma/client';
+import argon2 from 'argon2';
 
 const prisma = new PrismaClient();
 
 async function main() {
   console.log('🌱 Seeding development database...');
+
+  const defaultPasswordHash = await argon2.hash('password123');
 
   // 1. Clean existing test data
   await prisma.accountDeletionAudit.deleteMany();
@@ -28,6 +31,7 @@ async function main() {
   const alice = await prisma.user.create({
     data: {
       phoneNumber: '+10000000001',
+      passwordHash: defaultPasswordHash,
       profile: {
         create: {
           displayName: 'Alice Johnson',
@@ -44,6 +48,7 @@ async function main() {
   const bob = await prisma.user.create({
     data: {
       phoneNumber: '+10000000002',
+      passwordHash: defaultPasswordHash,
       profile: {
         create: {
           displayName: 'Bob Smith',
@@ -60,12 +65,30 @@ async function main() {
   const charlie = await prisma.user.create({
     data: {
       phoneNumber: '+10000000003',
+      passwordHash: defaultPasswordHash,
       profile: {
         create: {
           displayName: 'Charlie Davis',
           username: 'charlie',
           bio: 'Coffee, code, and cross-platform communication.',
           avatarUrl: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=150',
+          isOnline: true,
+        },
+      },
+    },
+    include: { profile: true },
+  });
+
+  const shashank = await prisma.user.create({
+    data: {
+      phoneNumber: '+918004669175',
+      passwordHash: defaultPasswordHash,
+      profile: {
+        create: {
+          displayName: 'Shashank',
+          username: 'shashank',
+          bio: 'Zookd Messenger developer.',
+          avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150',
           isOnline: true,
         },
       },

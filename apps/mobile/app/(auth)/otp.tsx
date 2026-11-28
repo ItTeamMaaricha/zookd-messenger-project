@@ -73,7 +73,8 @@ export default function OtpScreen() {
         await verifyOtp(phoneNumber, otp.trim());
       }
     } catch (err: any) {
-      setError(err.message || 'Operation failed. Please verify the code and try again');
+      const msg = err.response?.data?.message || err.message || 'Operation failed. Please verify the code and try again';
+      setError(msg);
     } finally {
       setLoading(false);
     }
