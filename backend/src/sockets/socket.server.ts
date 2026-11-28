@@ -17,9 +17,25 @@ export class SocketServer {
   private static instance: SocketServer | null = null;
 
   constructor(httpServer: HttpServer) {
+    const isOriginAllowed = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+      if (!origin) return callback(null, true);
+      const allowedList = env.CORS_ORIGINS.split(',').map((o) => o.trim());
+      if (env.CORS_ORIGINS === '*' || allowedList.includes('*') || allowedList.includes(origin)) {
+        return callback(null, true);
+      }
+      if (
+        origin.endsWith('.vercel.app') ||
+        origin.includes('localhost') ||
+        origin.includes('127.0.0.1')
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    };
+
     this.io = new Server(httpServer, {
       cors: {
-        origin: env.CORS_ORIGINS.split(','),
+        origin: isOriginAllowed,
         credentials: true,
       },
       pingTimeout: 30000,

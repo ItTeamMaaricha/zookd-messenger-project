@@ -29,6 +29,13 @@ router.post('/reset-password', validateRequest(resetPasswordSchema), (req, res, 
 });
 
 // OTP verification and dispatch
+router.get('/send-otp', (_req, res) => {
+  res.status(200).json({
+    success: true,
+    message: 'OTP verification endpoint is active. Send a POST request with { "phoneNumber": "+[country][number]" } to receive an OTP.',
+  });
+});
+
 router.post('/send-otp', otpLimiter, validateRequest(phoneAuthSchema), (req, res, next) => {
   authController.sendOtp(req, res, next);
 });

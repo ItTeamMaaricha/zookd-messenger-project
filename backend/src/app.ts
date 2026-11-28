@@ -30,9 +30,33 @@ export const createApp = (): express.Application => {
     })
   );
 
+  // Helper function to validate CORS origins dynamically
+  const isOriginAllowed = (origin: string | undefined, callback: (err: Error | null, allow?: boolean) => void) => {
+    // Allow non-browser requests (mobile apps, Postman, curl)
+    if (!origin) return callback(null, true);
+
+    const allowedList = env.CORS_ORIGINS.split(',').map((o) => o.trim());
+
+    // If wildcard or present in CORS_ORIGINS
+    if (env.CORS_ORIGINS === '*' || allowedList.includes('*') || allowedList.includes(origin)) {
+      return callback(null, true);
+    }
+
+    // Automatically allow any vercel.app preview/production deployment or local dev
+    if (
+      origin.endsWith('.vercel.app') ||
+      origin.includes('localhost') ||
+      origin.includes('127.0.0.1')
+    ) {
+      return callback(null, true);
+    }
+
+    return callback(null, false);
+  };
+
   app.use(
     cors({
-      origin: env.CORS_ORIGINS.split(','),
+      origin: isOriginAllowed,
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization'],
