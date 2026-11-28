@@ -115,11 +115,15 @@ export default function OtpScreen() {
           </Text>
 
           {devOtp ? (
-            <View style={styles.devBanner}>
+            <TouchableOpacity
+              style={styles.devBanner}
+              activeOpacity={0.8}
+              onPress={() => setOtp(devOtp)}
+            >
               <Text style={styles.devBannerText}>
-                Demo OTP Code: <Text style={{ color: '#ffffff', fontWeight: 'bold' }}>{devOtp}</Text>
+                Demo OTP Code: <Text style={{ color: '#ffffff', fontWeight: 'bold' }}>{devOtp}</Text> (Tap to autofill)
               </Text>
-            </View>
+            </TouchableOpacity>
           ) : null}
 
           {error && <Text style={styles.errorText}>{error}</Text>}

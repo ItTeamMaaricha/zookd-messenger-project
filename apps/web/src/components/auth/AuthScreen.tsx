@@ -107,8 +107,8 @@ export const AuthScreen: React.FC = () => {
   };
 
   // 2. Request OTP for Signup
-  const handleSendSignupOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendSignupOtp = async (e?: React.FormEvent, bypassFirebase = false) => {
+    if (e) e.preventDefault();
     setError(null);
 
     const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
@@ -119,15 +119,17 @@ export const AuthScreen: React.FC = () => {
 
     setLoading(true);
     try {
-      // 1. Try Firebase Phone Auth (delivers SMS via Google global telecom network)
-      try {
-        const verifier = getOrCreateRecaptchaVerifier('recaptcha-container');
-        const confirmation = await sendFirebaseOtp(fullPhoneNumber, verifier);
-        setFirebaseConfirmation(confirmation);
-        setMode('SIGNUP_OTP');
-        return;
-      } catch (fbErr: any) {
-        console.warn('Firebase SMS attempt fell back to local OTP:', fbErr);
+      if (!bypassFirebase) {
+        // 1. Try Firebase Phone Auth (delivers SMS via Google global telecom network)
+        try {
+          const verifier = getOrCreateRecaptchaVerifier('recaptcha-container');
+          const confirmation = await sendFirebaseOtp(fullPhoneNumber, verifier);
+          setFirebaseConfirmation(confirmation);
+          setMode('SIGNUP_OTP');
+          return;
+        } catch (fbErr: any) {
+          console.warn('Firebase SMS attempt fell back to local OTP:', fbErr);
+        }
       }
 
       // 2. Server OTP fallback
@@ -183,8 +185,8 @@ export const AuthScreen: React.FC = () => {
   };
 
   // 4. Request OTP for Forgot Password
-  const handleSendForgotOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleSendForgotOtp = async (e?: React.FormEvent, bypassFirebase = false) => {
+    if (e) e.preventDefault();
     setError(null);
 
     const cleanDigits = nationalNumber.replace(/[^\d]/g, '');
@@ -195,15 +197,17 @@ export const AuthScreen: React.FC = () => {
 
     setLoading(true);
     try {
-      // 1. Try Firebase Phone Auth
-      try {
-        const verifier = getOrCreateRecaptchaVerifier('recaptcha-container');
-        const confirmation = await sendFirebaseOtp(fullPhoneNumber, verifier);
-        setFirebaseConfirmation(confirmation);
-        setMode('FORGOT_OTP');
-        return;
-      } catch (fbErr: any) {
-        console.warn('Firebase SMS attempt fell back to local OTP:', fbErr);
+      if (!bypassFirebase) {
+        // 1. Try Firebase Phone Auth
+        try {
+          const verifier = getOrCreateRecaptchaVerifier('recaptcha-container');
+          const confirmation = await sendFirebaseOtp(fullPhoneNumber, verifier);
+          setFirebaseConfirmation(confirmation);
+          setMode('FORGOT_OTP');
+          return;
+        } catch (fbErr: any) {
+          console.warn('Firebase SMS attempt fell back to local OTP:', fbErr);
+        }
       }
 
       // 2. Server OTP fallback
@@ -280,10 +284,20 @@ export const AuthScreen: React.FC = () => {
         )}
 
         {devOtp && (
-          <div className="mb-5 p-2.5 bg-[#00a884]/15 border border-[#00a884]/30 rounded-lg text-center">
-            <span className="text-xs text-[#00a884] font-medium">
-              Demo/Dev SMS OTP: <strong className="font-mono text-sm tracking-wider text-white">{devOtp}</strong>
-            </span>
+          <div className="mb-5 p-3 bg-[#00a884]/20 border border-[#00a884]/40 rounded-xl flex items-center justify-between gap-3 shadow-lg">
+            <div className="text-left">
+              <span className="block text-[11px] text-[#00a884] font-semibold uppercase tracking-wider">
+                Demo Verification Code
+              </span>
+              <strong className="font-mono text-base font-bold tracking-widest text-white">{devOtp}</strong>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOtp(devOtp)}
+              className="text-xs bg-[#00a884] hover:bg-[#02906f] text-white font-semibold px-3 py-1.5 rounded-lg shadow transition-all cursor-pointer"
+            >
+              Autofill Code
+            </button>
           </div>
         )}
 
@@ -482,6 +496,15 @@ export const AuthScreen: React.FC = () => {
               )}
             </button>
 
+            <button
+              type="button"
+              onClick={() => handleSendSignupOtp(undefined, true)}
+              disabled={loading || nationalNumber.trim().length < 4}
+              className="w-full py-2 bg-[#2a3942]/60 hover:bg-[#2a3942] text-[#00a884] border border-[#00a884]/30 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
+            >
+              <span>⚡ Get Instant Test Code (Show On Screen)</span>
+            </button>
+
             <div className="pt-2 text-center">
               <button
                 type="button"
@@ -676,6 +699,15 @@ export const AuthScreen: React.FC = () => {
                   <ArrowRight className="w-4 h-4" />
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleSendForgotOtp(undefined, true)}
+              disabled={loading || nationalNumber.trim().length < 4}
+              className="w-full py-2 bg-[#2a3942]/60 hover:bg-[#2a3942] text-[#00a884] border border-[#00a884]/30 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
+            >
+              <span>⚡ Get Instant Test Code (Show On Screen)</span>
             </button>
 
             <div className="pt-2 text-center">

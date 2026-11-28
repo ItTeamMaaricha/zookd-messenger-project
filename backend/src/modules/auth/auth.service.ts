@@ -46,7 +46,7 @@ export class AuthService {
     return {
       message: 'Verification code sent successfully',
       cooldownSeconds: env.OTP_RESEND_COOLDOWN_SECONDS,
-      devOtp: env.NODE_ENV !== 'production' && env.ALLOW_DEV_MOCK_OTP ? sendResult.devOtp : undefined,
+      devOtp: env.ALLOW_DEV_MOCK_OTP ? sendResult.devOtp : undefined,
     };
   }
 
@@ -75,7 +75,7 @@ export class AuthService {
     }
 
     let isValid = false;
-    if (env.NODE_ENV !== 'production' && env.ALLOW_DEV_MOCK_OTP && otp === '123456') {
+    if (env.ALLOW_DEV_MOCK_OTP && otp === '123456') {
       isValid = true;
     } else {
       isValid = await argon2.verify(latestOtp.otpHash, otp);

@@ -61,8 +61,8 @@ export class TwilioSmsProvider implements ISmsProvider {
     if (!hasSid || !hasToken || !hasSender) {
       const err = 'Twilio credentials missing (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER / TWILIO_MESSAGING_SERVICE_SID)';
       console.error(`❌ [SMS Service]: ${err}`);
-      if (env.NODE_ENV !== 'production' && env.ALLOW_DEV_MOCK_OTP) {
-        console.warn('⚠️ Falling back to Mock SMS Provider for local development');
+      if (env.ALLOW_DEV_MOCK_OTP) {
+        console.warn('⚠️ Falling back to Mock SMS Provider for local development / testing');
         return new MockSmsProvider().sendOtp(formattedPhone, otp);
       }
       return { success: false, error: err };
@@ -120,7 +120,7 @@ export class CustomHttpSmsProvider implements ISmsProvider {
 
     if (!gatewayUrl) {
       const err = 'Custom SMS Gateway URL (SMS_GATEWAY_URL) is not defined';
-      if (env.NODE_ENV !== 'production' && env.ALLOW_DEV_MOCK_OTP) {
+      if (env.ALLOW_DEV_MOCK_OTP) {
         console.warn(`⚠️ ${err}. Falling back to Mock SMS Provider.`);
         return new MockSmsProvider().sendOtp(formattedPhone, otp);
       }
@@ -206,7 +206,7 @@ export class AwsSnsSmsProvider implements ISmsProvider {
     const formattedPhone = normalizePhoneNumber(phoneNumber);
     if (!env.AWS_ACCESS_KEY_ID || !env.AWS_SECRET_ACCESS_KEY) {
       const err = 'AWS SNS credentials missing (AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY)';
-      if (env.NODE_ENV !== 'production' && env.ALLOW_DEV_MOCK_OTP) {
+      if (env.ALLOW_DEV_MOCK_OTP) {
         console.warn(`⚠️ ${err}. Falling back to Mock provider.`);
         return new MockSmsProvider().sendOtp(formattedPhone, otp);
       }
