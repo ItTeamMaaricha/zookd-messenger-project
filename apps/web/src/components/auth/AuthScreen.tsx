@@ -211,7 +211,7 @@ export const AuthScreen: React.FC = () => {
       }
 
       // 2. Server OTP fallback
-      const res = await sendOtp(fullPhoneNumber);
+      const res = await sendOtp(fullPhoneNumber, 'RESET_PASSWORD');
       if (res.devOtp) {
         setDevOtp(res.devOtp);
       }

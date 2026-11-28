@@ -125,7 +125,7 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
-      const res = await sendOtp(fullPhoneNumber);
+      const res = await sendOtp(fullPhoneNumber, 'RESET_PASSWORD');
       router.push({
         pathname: '/(auth)/otp',
         params: {

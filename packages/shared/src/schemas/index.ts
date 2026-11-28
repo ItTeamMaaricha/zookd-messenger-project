@@ -19,6 +19,7 @@ export const phoneAuthSchema = z.object({
     .regex(E164_PHONE_REGEX, {
       message: 'Phone number must be in E.164 format (e.g., +1234567890)',
     }),
+  purpose: z.string().optional(),
 });
 
 export const verifyOtpSchema = z.object({

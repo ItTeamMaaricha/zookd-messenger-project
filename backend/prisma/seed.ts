@@ -45,6 +45,23 @@ async function main() {
     include: { profile: true },
   });
 
+  // Also support 9-digit US test number +1000000001 (8 zeros) for fast manual QA
+  await prisma.user.create({
+    data: {
+      phoneNumber: '+1000000001',
+      passwordHash: defaultPasswordHash,
+      profile: {
+        create: {
+          displayName: 'Alice (QA Test)',
+          username: 'alicetest',
+          bio: 'QA testing account for Zookd Messenger',
+          avatarUrl: 'https://images.unsplash.com/photo-1494790108377-be9c29b29330?w=150',
+          isOnline: true,
+        },
+      },
+    },
+  });
+
   const bob = await prisma.user.create({
     data: {
       phoneNumber: '+10000000002',

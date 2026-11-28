@@ -54,6 +54,17 @@ export class MessengerApiClient {
     this.setupInterceptors();
   }
 
+  private extractError(error: any): Error {
+    const serverMessage = error?.response?.data?.message;
+    if (serverMessage) {
+      const enhanced = new Error(serverMessage);
+      (enhanced as any).response = error.response;
+      (enhanced as any).status = error.response?.status;
+      return enhanced;
+    }
+    return error;
+  }
+
   private setupInterceptors() {
     // Request interceptor to inject JWT bearer token
     this.http.interceptors.request.use(async (config) => {
@@ -69,7 +80,16 @@ export class MessengerApiClient {
       (response) => response,
       async (error) => {
         const originalRequest = error.config;
-        if (error.response?.status === 401 && !originalRequest._retry) {
+        const isAuthEndpoint =
+          originalRequest?.url?.includes('/auth/login') ||
+          originalRequest?.url?.includes('/auth/register') ||
+          originalRequest?.url?.includes('/auth/reset-password') ||
+          originalRequest?.url?.includes('/auth/send-otp') ||
+          originalRequest?.url?.includes('/auth/refresh') ||
+          originalRequest?.url?.includes('/auth/verify-otp') ||
+          originalRequest?.url?.includes('/auth/firebase-verify');
+
+        if (error.response?.status === 401 && !originalRequest?._retry && !isAuthEndpoint) {
           if (this.isRefreshing) {
             return new Promise((resolve) => {
               this.refreshSubscribers.push((token: string) => {
@@ -86,7 +106,7 @@ export class MessengerApiClient {
             const refreshToken = await this.getRefreshToken();
             if (!refreshToken) {
               await this.clearTokens();
-              return Promise.reject(error);
+              return Promise.reject(this.extractError(error));
             }
 
             const res = await axios.post<ApiResponse<AuthTokens>>(`${this.baseURL}/auth/refresh`, {
@@ -101,22 +121,18 @@ export class MessengerApiClient {
               return this.http(originalRequest);
             } else {
               await this.clearTokens();
-              return Promise.reject(error);
+              return Promise.reject(this.extractError(error));
             }
           } catch (refreshErr) {
             await this.clearTokens();
-            return Promise.reject(refreshErr);
+            return Promise.reject(this.extractError(refreshErr));
           } finally {
             this.isRefreshing = false;
             this.refreshSubscribers = [];
           }
         }
-        if (error.response?.data?.message) {
-          const enhanced = new Error(error.response.data.message);
-          (enhanced as any).response = error.response;
-          return Promise.reject(enhanced);
-        }
-        return Promise.reject(error);
+
+        return Promise.reject(this.extractError(error));
       }
     );
   }
@@ -193,8 +209,8 @@ export class MessengerApiClient {
     return res.data;
   }
 
-  async sendOtp(phoneNumber: string): Promise<ApiResponse<{ message: string; cooldownSeconds: number; devOtp?: string }>> {
-    const res = await this.http.post('/auth/send-otp', { phoneNumber });
+  async sendOtp(phoneNumber: string, purpose?: string): Promise<ApiResponse<{ message: string; cooldownSeconds: number; devOtp?: string }>> {
+    const res = await this.http.post('/auth/send-otp', { phoneNumber, purpose });
     return res.data;
   }
 

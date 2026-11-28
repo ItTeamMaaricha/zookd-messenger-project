@@ -8,6 +8,16 @@ import { AuthTokens, User } from '@messenger/shared';
 
 export class AuthService {
   async sendOtp(phoneNumber: string, purpose = 'AUTH'): Promise<{ message: string; cooldownSeconds: number; devOtp?: string }> {
+    // If requesting password reset, verify account exists
+    if (purpose === 'RESET_PASSWORD') {
+      const existingUser = await prisma.user.findUnique({
+        where: { phoneNumber },
+      });
+      if (!existingUser) {
+        throw new Error('No account found for this phone number. Please check the number or sign up');
+      }
+    }
+
     // Check cooldown
     const latestOtp = await prisma.otpVerification.findFirst({
       where: { phoneNumber, purpose },

@@ -31,7 +31,7 @@ interface AuthContextType {
   registerWithPassword: (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => Promise<void>;
   resetPassword: (phoneNumber: string, otp: string, newPassword: string) => Promise<void>;
   verifyFirebaseToken: (idToken: string, phoneNumber: string, password?: string) => Promise<void>;
-  sendOtp: (phone: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
+  sendOtp: (phone: string, purpose?: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
   verifyOtp: (phone: string, otp: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<void>;
@@ -107,8 +107,8 @@ export default function RootLayout() {
     setUser(res.data.user);
   };
 
-  const sendOtp = async (phoneNumber: string) => {
-    const res = await apiClient.sendOtp(phoneNumber);
+  const sendOtp = async (phoneNumber: string, purpose?: string) => {
+    const res = await apiClient.sendOtp(phoneNumber, purpose);
     if (!res.success || !res.data) throw new Error(res.message || 'Failed to send OTP');
     return res.data;
   };

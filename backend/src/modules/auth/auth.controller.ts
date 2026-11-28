@@ -4,8 +4,8 @@ import { authService } from './auth.service.js';
 export class AuthController {
   async sendOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { phoneNumber } = req.body;
-      const result = await authService.sendOtp(phoneNumber);
+      const { phoneNumber, purpose } = req.body;
+      const result = await authService.sendOtp(phoneNumber, purpose);
       res.status(200).json({ success: true, data: result });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });
