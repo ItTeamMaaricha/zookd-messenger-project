@@ -17,7 +17,7 @@ interface AuthContextType {
   refreshUser: () => Promise<void>;
 }
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000/api/v1';
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://zookd-messenger-project.onrender.com/api/v1';
 const apiClient = new MessengerApiClient(API_BASE_URL);
 
 const AuthContext = createContext<AuthContextType | null>(null);

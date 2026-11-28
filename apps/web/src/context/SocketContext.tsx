@@ -14,7 +14,7 @@ interface SocketContextType {
   endCall: () => void;
 }
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'http://localhost:4000';
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'https://zookd-messenger-project.onrender.com';
 
 const SocketContext = createContext<SocketContextType | null>(null);
 

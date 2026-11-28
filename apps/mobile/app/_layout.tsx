@@ -5,16 +5,14 @@ import { StatusBar } from 'expo-status-bar';
 import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-client';
 import { User } from '@messenger/shared';
 
-const API_BASE_URL = Platform.select({
-  android: 'http://10.0.2.2:4000/api/v1',
-  default: 'http://localhost:4000/api/v1',
-})!;
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL ||
+  'https://zookd-messenger-project.onrender.com/api/v1';
 export const apiClient = new MessengerApiClient(API_BASE_URL);
 
-const SOCKET_BASE_URL = Platform.select({
-  android: 'http://10.0.2.2:4000',
-  default: 'http://localhost:4000',
-})!;
+const SOCKET_BASE_URL =
+  process.env.EXPO_PUBLIC_SOCKET_URL ||
+  'https://zookd-messenger-project.onrender.com';
 export const socketManager = new MessengerSocketManager({
   url: SOCKET_BASE_URL,
   getAccessToken: () => apiClient.getAccessToken(),
