@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useAuth } from '../_layout';
+import { BrandLogo } from '../../components/BrandLogo';
 
 export default function OtpScreen() {
   const { phoneNumber, devOtp } = useLocalSearchParams<{ phoneNumber: string; devOtp?: string }>();
@@ -25,6 +26,9 @@ export default function OtpScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.card}>
+        <View style={{ alignItems: 'center', marginBottom: 16 }}>
+          <BrandLogo variant="icon" size={48} />
+        </View>
         <Text style={styles.title}>Verifying your number</Text>
         <Text style={styles.subtitle}>Enter the 6-digit code sent to {phoneNumber}</Text>
 

@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { apiClient, useAuth } from '../_layout';
+import { apiClient, socketManager, useAuth } from '../_layout';
 import { Conversation, ConversationType, Message } from '@messenger/shared';
 import { ArrowLeft, Phone, Send, CheckCheck } from 'lucide-react-native';
 
@@ -12,6 +12,9 @@ export default function ChatScreen() {
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
+  const [isTyping, setIsTyping] = useState(false);
+  const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { user } = useAuth();
   const router = useRouter();
 
@@ -32,7 +35,49 @@ export default function ChatScreen() {
 
   useEffect(() => {
     loadData();
-  }, [id]);
+
+    // Connect socket and join conversation room for real-time delivery
+    socketManager.connect().then(() => {
+      socketManager.joinConversation(id);
+    });
+
+    const unNewMsg = socketManager.on('message:new', (newMsg: Message) => {
+      if (newMsg.conversationId === id) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === newMsg.id || m.clientGeneratedId === newMsg.clientGeneratedId)) {
+            return prev;
+          }
+          return [newMsg, ...prev];
+        });
+      }
+    });
+
+    const unTypingStart = socketManager.on('typing:start', ({ conversationId, userId: remoteUserId }: any) => {
+      if (conversationId === id && remoteUserId !== user?.id) {
+        setIsTyping(true);
+        if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
+        remoteTypingTimeoutRef.current = setTimeout(() => {
+          setIsTyping(false);
+        }, 3000);
+      }
+    });
+
+    const unTypingStop = socketManager.on('typing:stop', ({ conversationId, userId: remoteUserId }: any) => {
+      if (conversationId === id && remoteUserId !== user?.id) {
+        if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
+        setIsTyping(false);
+      }
+    });
+
+    return () => {
+      socketManager.leaveConversation(id);
+      unNewMsg();
+      unTypingStart();
+      unTypingStop();
+      if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+    };
+  }, [id, user?.id]);
 
   const isGroup = conversation?.type === ConversationType.GROUP;
   const otherParticipant = conversation?.participants.find((p) => p.userId !== user?.id);
@@ -59,18 +104,49 @@ export default function ChatScreen() {
     });
   };
 
+  const handleTextChange = (val: string) => {
+    setText(val);
+    if (val.trim()) {
+      socketManager.startTyping(id);
+      if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = setTimeout(() => {
+        socketManager.stopTyping(id);
+        typingTimeoutRef.current = null;
+      }, 2000);
+    } else {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      socketManager.stopTyping(id);
+    }
+  };
+
   const handleSend = async () => {
     if (!text.trim()) return;
+    if (typingTimeoutRef.current) {
+      clearTimeout(typingTimeoutRef.current);
+      typingTimeoutRef.current = null;
+    }
+    socketManager.stopTyping(id);
+
     const clientGeneratedId = `mob_${Date.now()}`;
+    const sentText = text.trim();
+    setText('');
+
     try {
       const res = await apiClient.sendMessage({
         conversationId: id,
-        content: text.trim(),
+        content: sentText,
         clientGeneratedId,
       });
       if (res.success && res.data) {
-        setMessages((prev) => [res.data!, ...prev]);
-        setText('');
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
+            return prev;
+          }
+          return [res.data!, ...prev];
+        });
       }
     } catch (err: any) {
       Alert.alert('Send Failed', err.message || 'Failed to send message');
@@ -99,8 +175,10 @@ export default function ChatScreen() {
             <Text style={styles.headerTitle} numberOfLines={1}>
               {title}
             </Text>
-            <Text style={[styles.headerSubtitle, isOnline && styles.onlineSubtitle]}>
-              {isGroup
+            <Text style={[styles.headerSubtitle, (isOnline || isTyping) && styles.onlineSubtitle]}>
+              {isTyping
+                ? 'typing...'
+                : isGroup
                 ? `${conversation?.participants.length || 0} members`
                 : isOnline
                 ? 'online'
@@ -157,7 +235,7 @@ export default function ChatScreen() {
           <TextInput
             style={styles.input}
             value={text}
-            onChangeText={setText}
+            onChangeText={handleTextChange}
             placeholder="Message"
             placeholderTextColor="#8696a0"
           />

@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { Conversation, Message, MessageType, ConversationType } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
+import { BrandLogo, APP_NAME, BRAND_CONFIG } from '../brand/BrandLogo';
 import {
   Phone,
   Archive,
@@ -182,27 +183,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   };
 
-  // WhatsApp Web Empty State Screen
+  // Zookd Messenger Empty State Screen
   if (!conversation) {
     return (
       <div className="flex-1 bg-[#111b21] border-l border-[#222e35] flex flex-col items-center justify-center p-8 text-center select-none relative">
         <div className="max-w-md flex flex-col items-center">
-          <div className="w-64 h-44 mb-8 flex items-center justify-center text-[#00a884]">
-            <div className="relative flex items-center justify-center">
-              <Laptop className="w-36 h-36 text-[#3b4a54] stroke-1" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <div className="w-16 h-16 rounded-full bg-[#202c33] border-2 border-[#00a884] flex items-center justify-center shadow-lg">
-                  <Phone className="w-8 h-8 text-[#00a884]" />
-                </div>
-              </div>
-            </div>
+          <div className="mb-6 flex items-center justify-center">
+            <BrandLogo variant="icon" size={80} />
           </div>
           <h2 className="text-[32px] font-light text-[#e9edef] tracking-wide mb-3">
-            WhatsApp Web
+            <span className="font-extrabold text-[#e9edef]">zookd </span>
+            <span className="font-light text-[#00a884]">messenger</span>
           </h2>
           <p className="text-[14px] text-[#8696a0] leading-6 mb-8 max-w-sm">
-            Send and receive messages without keeping your phone online.
-            Use WhatsApp on up to 4 linked devices and 1 phone at the same time.
+            {BRAND_CONFIG.tagline} Connect with up to 100 verified friends, make real-time audio calls, and chat securely.
           </p>
           <div className="flex items-center gap-2 text-xs text-[#667781] mt-8">
             <Lock className="w-3.5 h-3.5 text-[#667781]" />

@@ -1,10 +1,10 @@
 {
   "expo": {
-    "name": "Messenger",
-    "slug": "messenger",
+    "name": "Zookd Messenger",
+    "slug": "zookd-messenger",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "messenger",
+    "scheme": "zookd",
     "userInterfaceStyle": "dark",
     "newArchEnabled": true,
     "splash": {

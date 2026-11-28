@@ -19,6 +19,9 @@ export const MESSAGE_EDIT_WINDOW_MINUTES = 15;
 export const MESSAGE_DELETE_EVERYONE_WINDOW_HOURS = 24;
 export const MAX_MESSAGE_LENGTH = 4000;
 
+// Brand & Identity Configuration
+export * from './brand.js';
+
 // Account Deletion confirmation phrase
 export const ACCOUNT_DELETION_CONFIRM_PHRASE = "DELETE MY ACCOUNT PERMANENTLY";
 

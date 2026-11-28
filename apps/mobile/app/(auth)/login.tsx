@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../_layout';
+import { BrandLogo, APP_NAME } from '../../components/BrandLogo';
 
 export default function LoginScreen() {
   const [phone, setPhone] = useState('+1');
@@ -29,11 +30,9 @@ export default function LoginScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <View style={styles.logoBadge}>
-          <Text style={styles.logoText}>💬</Text>
+        <View style={{ marginBottom: 20 }}>
+          <BrandLogo variant="stacked" size={60} showTagline={true} />
         </View>
-        <Text style={styles.title}>WhatsApp</Text>
-        <Text style={styles.subtitle}>Enter your phone number to sign in or register</Text>
 
         {error && <Text style={styles.errorText}>{error}</Text>}
 

@@ -10,6 +10,7 @@ import { NewGroupModal } from './components/groups/NewGroupModal';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { AudioCallModal } from './components/calls/AudioCallModal';
 import { Conversation, Message, MessageType } from '@messenger/shared';
+import { APP_NAME } from './components/brand/BrandLogo';
 
 export const App: React.FC = () => {
   const { user, isLoading, api } = useAuth();
@@ -237,7 +238,7 @@ export const App: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center text-[#00a884] gap-4 select-none">
         <div className="w-10 h-10 border-2 border-[#00a884] border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-medium text-[#8696a0]">WhatsApp Web</p>
+        <p className="text-sm font-medium text-[#8696a0]">{APP_NAME}</p>
       </div>
     );
   }

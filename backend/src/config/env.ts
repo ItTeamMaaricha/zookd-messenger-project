@@ -24,10 +24,25 @@ const envSchema = z.object({
   JWT_REFRESH_EXPIRY: z.string().default('30d'),
 
   // SMS & OTP
-  SMS_PROVIDER: z.enum(['mock', 'twilio', 'aws_sns']).default('mock'),
+  SMS_PROVIDER: z.enum(['mock', 'twilio', 'aws_sns', 'custom_http']).default('mock'),
   TWILIO_ACCOUNT_SID: z.string().optional(),
   TWILIO_AUTH_TOKEN: z.string().optional(),
   TWILIO_PHONE_NUMBER: z.string().optional(),
+  TWILIO_MESSAGING_SERVICE_SID: z.string().optional(),
+
+  // AWS SNS
+  AWS_REGION: z.string().default('us-east-1'),
+  AWS_ACCESS_KEY_ID: z.string().optional(),
+  AWS_SECRET_ACCESS_KEY: z.string().optional(),
+
+  // Custom HTTP SMS Gateway (MSG91, Textlocal, Fast2SMS, Vonage, etc.)
+  SMS_GATEWAY_URL: z.string().optional(),
+  SMS_GATEWAY_API_KEY: z.string().optional(),
+  SMS_GATEWAY_METHOD: z.enum(['GET', 'POST']).default('POST'),
+  SMS_GATEWAY_HEADERS: z.string().optional(),
+  SMS_GATEWAY_BODY_TEMPLATE: z.string().optional(),
+  SMS_SENDER_ID: z.string().default('ZOOKD'),
+
   ALLOW_DEV_MOCK_OTP: z.coerce.boolean().default(true),
   OTP_EXPIRY_SECONDS: z.coerce.number().default(300),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().default(60),

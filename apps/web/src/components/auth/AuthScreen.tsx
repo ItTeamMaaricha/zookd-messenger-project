@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { BrandLogo } from '../brand/BrandLogo';
 import { Phone, ShieldCheck, ArrowRight, Lock } from 'lucide-react';
 
 export const AuthScreen: React.FC = () => {
@@ -47,11 +48,7 @@ export const AuthScreen: React.FC = () => {
     <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center p-4 select-none">
       <div className="w-full max-w-md bg-[#202c33] border border-[#222e35] rounded-2xl p-8 shadow-2xl">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#00a884] text-white mb-4 shadow-lg shadow-[#00a884]/30">
-            <Phone className="w-8 h-8 fill-white text-white" />
-          </div>
-          <h1 className="text-2xl font-medium text-[#e9edef] tracking-tight">WhatsApp Web</h1>
-          <p className="text-[#8696a0] text-sm mt-1">Simple, reliable, private messaging and calling</p>
+          <BrandLogo variant="stacked" size={60} showTagline={true} />
         </div>
 
         {error && (

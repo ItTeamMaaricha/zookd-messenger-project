@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Conversation, ConversationType } from '@messenger/shared';
 import { Search, Plus, Users, Check, CheckCheck, MessageSquarePlus, Filter } from 'lucide-react';
+import { BrandLogo } from '../brand/BrandLogo';
 
 interface ChatListProps {
   conversations: Conversation[];
@@ -42,9 +43,9 @@ export const ChatList: React.FC<ChatListProps> = ({
 
   return (
     <div className="w-[380px] md:w-[420px] bg-[#111b21] border-r border-[#222e35] flex flex-col h-full shrink-0 select-none">
-      {/* 1. WhatsApp Top Header */}
+      {/* 1. Top Header with Zookd Messenger Brand */}
       <div className="h-[60px] px-4 bg-[#202c33] flex items-center justify-between border-b border-[#222e35]">
-        <h2 className="text-[20px] font-bold text-[#e9edef] tracking-tight">Chats</h2>
+        <BrandLogo variant="full" size={26} />
         <div className="flex items-center gap-1 text-[#aebac1]">
           <button
             onClick={openNewGroupModal}

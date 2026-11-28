@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { BrandLogo, APP_NAME } from '../brand/BrandLogo';
 import {
   MessageSquare,
   Users,
@@ -31,11 +32,14 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
 
   return (
     <aside className="w-16 bg-[#202c33] border-r border-[#222e35] flex flex-col items-center py-3.5 justify-between z-20 shrink-0 select-none">
-      {/* WhatsApp Brand Logo & Primary Navigation */}
+      {/* Brand Logo & Primary Navigation */}
       <div className="flex flex-col items-center gap-5 w-full">
-        {/* WhatsApp Brand Bubble Icon */}
-        <div className="w-10 h-10 rounded-full bg-[#00a884] flex items-center justify-center text-white shadow-md shadow-[#00a884]/30">
-          <Phone className="w-5 h-5 fill-white text-white" />
+        {/* Zookd Messenger Brand Bubble Icon */}
+        <div
+          title={APP_NAME}
+          className="cursor-pointer hover:scale-105 transition-transform"
+        >
+          <BrandLogo variant="icon" size={38} />
         </div>
 
         <nav className="flex flex-col gap-1.5 w-full px-2">

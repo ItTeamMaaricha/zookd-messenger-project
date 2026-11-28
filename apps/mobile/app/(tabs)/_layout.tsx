@@ -1,6 +1,7 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { MessageSquare, Users, Archive, Settings } from 'lucide-react-native';
+import { BrandLogo } from '../../components/BrandLogo';
 
 export default function TabLayout() {
   return (
@@ -23,8 +24,7 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Chats',
-          headerTitle: 'WhatsApp',
-          headerTitleStyle: { color: '#00a884', fontWeight: 'bold', fontSize: 20 },
+          headerTitle: () => <BrandLogo variant="header" size={26} />,
           tabBarIcon: ({ color, size }) => <MessageSquare color={color} size={size} />,
         }}
       />

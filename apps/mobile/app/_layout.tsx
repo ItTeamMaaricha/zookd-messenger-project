@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { MessengerApiClient } from '@messenger/api-client';
+import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-client';
 import { User } from '@messenger/shared';
 
 const API_BASE_URL = Platform.select({
@@ -10,6 +10,15 @@ const API_BASE_URL = Platform.select({
   default: 'http://localhost:4000/api/v1',
 })!;
 export const apiClient = new MessengerApiClient(API_BASE_URL);
+
+const SOCKET_BASE_URL = Platform.select({
+  android: 'http://10.0.2.2:4000',
+  default: 'http://localhost:4000',
+})!;
+export const socketManager = new MessengerSocketManager({
+  url: SOCKET_BASE_URL,
+  getAccessToken: () => apiClient.getAccessToken(),
+});
 
 interface AuthContextType {
   user: User | null;
