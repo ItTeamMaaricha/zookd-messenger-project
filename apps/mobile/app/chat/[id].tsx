@@ -1,29 +1,63 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiClient, useAuth } from '../_layout';
-import { Message } from '@messenger/shared';
-import { Phone, Send } from 'lucide-react-native';
+import { Conversation, ConversationType, Message } from '@messenger/shared';
+import { ArrowLeft, Phone, Send, CheckCheck } from 'lucide-react-native';
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const insets = useSafeAreaInsets();
+  const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState('');
   const { user } = useAuth();
   const router = useRouter();
 
-  const loadMessages = async () => {
+  const loadData = async () => {
     try {
-      const res = await apiClient.getMessages(id);
-      if (res.success && res.data) {
-        setMessages(res.data.messages);
+      const [msgRes, convRes] = await Promise.all([
+        apiClient.getMessages(id),
+        apiClient.getConversation(id),
+      ]);
+      if (msgRes.success && msgRes.data) {
+        setMessages(msgRes.data.messages);
+      }
+      if (convRes.success && convRes.data) {
+        setConversation(convRes.data);
       }
     } catch {}
   };
 
   useEffect(() => {
-    loadMessages();
+    loadData();
   }, [id]);
+
+  const isGroup = conversation?.type === ConversationType.GROUP;
+  const otherParticipant = conversation?.participants.find((p) => p.userId !== user?.id);
+  const title = isGroup
+    ? conversation?.name || 'Group Chat'
+    : otherParticipant?.user?.profile?.displayName || 'Friend';
+  const isOnline = !isGroup && otherParticipant?.user?.profile?.isOnline;
+
+  const handleCall = async () => {
+    if (!otherParticipant) {
+      Alert.alert('Call Unavailable', 'Audio calling is available for 1-on-1 chats with friends.');
+      return;
+    }
+    try {
+      await apiClient.initiateCall(otherParticipant.userId, id);
+    } catch {}
+    router.push({
+      pathname: '/call/[id]',
+      params: {
+        id,
+        recipientId: otherParticipant.userId,
+        name: title,
+      },
+    });
+  };
 
   const handleSend = async () => {
     if (!text.trim()) return;
@@ -39,34 +73,95 @@ export default function ChatScreen() {
         setText('');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to send message');
+      Alert.alert('Send Failed', err.message || 'Failed to send message');
     }
   };
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top }]}>
+      {/* WhatsApp Header */}
+      <View style={styles.header}>
+        <View style={styles.headerLeft}>
+          <TouchableOpacity
+            style={styles.backBtn}
+            onPress={() => router.back()}
+            accessibilityLabel="Back"
+          >
+            <ArrowLeft color="#e9edef" size={22} />
+          </TouchableOpacity>
+
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{title[0]?.toUpperCase() || 'U'}</Text>
+            {isOnline && <View style={styles.onlineBadge} />}
+          </View>
+
+          <View style={styles.headerInfo}>
+            <Text style={styles.headerTitle} numberOfLines={1}>
+              {title}
+            </Text>
+            <Text style={[styles.headerSubtitle, isOnline && styles.onlineSubtitle]}>
+              {isGroup
+                ? `${conversation?.participants.length || 0} members`
+                : isOnline
+                ? 'online'
+                : 'offline'}
+            </Text>
+          </View>
+        </View>
+
+        {/* Audio Call Button */}
+        {!isGroup && otherParticipant && (
+          <TouchableOpacity
+            style={styles.callBtn}
+            onPress={handleCall}
+            accessibilityLabel="Audio Call"
+          >
+            <Phone color="#00a884" size={20} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* Messages List on WhatsApp Dark Wallpaper */}
       <FlatList
         data={messages}
         inverted
+        contentContainerStyle={styles.messagesList}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => {
           const isMe = item.senderId === user?.id;
           return (
             <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
-              <Text style={styles.bubbleText}>{item.content}</Text>
+              <Text style={styles.bubbleText}>
+                {item.content}
+              </Text>
+              <View style={styles.timeRow}>
+                <Text style={styles.bubbleTime}>
+                  {new Date(item.createdAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    hour12: true,
+                  })}
+                </Text>
+                {isMe && (
+                  <CheckCheck color="#53bdeb" size={14} style={{ marginLeft: 4 }} />
+                )}
+              </View>
             </View>
           );
         }}
       />
 
-      <View style={styles.inputContainer}>
-        <TextInput
-          style={styles.input}
-          value={text}
-          onChangeText={setText}
-          placeholder="Message..."
-          placeholderTextColor="#64748b"
-        />
+      {/* WhatsApp Style Bottom Input Bar */}
+      <View style={[styles.inputContainer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        <View style={styles.inputWrapper}>
+          <TextInput
+            style={styles.input}
+            value={text}
+            onChangeText={setText}
+            placeholder="Message"
+            placeholderTextColor="#8696a0"
+          />
+        </View>
         <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
           <Send color="#ffffff" size={18} />
         </TouchableOpacity>
@@ -76,44 +171,137 @@ export default function ChatScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#020617', padding: 12 },
+  container: {
+    flex: 1,
+    backgroundColor: '#0b141a',
+  },
+  header: {
+    height: 60,
+    backgroundColor: '#1f2c34',
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#222e35',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+  },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  backBtn: {
+    padding: 6,
+    marginRight: 4,
+  },
+  avatar: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: '#6b7c85',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 10,
+    position: 'relative',
+  },
+  avatarText: {
+    color: '#ffffff',
+    fontSize: 16,
+    fontWeight: 'bold',
+  },
+  onlineBadge: {
+    position: 'absolute',
+    bottom: -1,
+    right: -1,
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#25d366',
+    borderWidth: 1.5,
+    borderColor: '#1f2c34',
+  },
+  headerInfo: {
+    flex: 1,
+  },
+  headerTitle: {
+    color: '#e9edef',
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  headerSubtitle: {
+    color: '#8696a0',
+    fontSize: 12,
+  },
+  onlineSubtitle: {
+    color: '#00a884',
+    fontWeight: '500',
+  },
+  callBtn: {
+    padding: 10,
+  },
+  messagesList: {
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+  },
   bubble: {
-    maxWidth: '80%',
-    padding: 12,
-    borderRadius: 16,
-    marginVertical: 4,
+    maxWidth: '82%',
+    paddingHorizontal: 12,
+    paddingTop: 8,
+    paddingBottom: 6,
+    borderRadius: 10,
+    marginVertical: 3,
   },
   bubbleMe: {
-    backgroundColor: '#eab308',
+    backgroundColor: '#005c4b',
     alignSelf: 'flex-end',
-    borderBottomRightRadius: 2,
+    borderTopRightRadius: 2,
   },
   bubbleThem: {
-    backgroundColor: '#1e293b',
+    backgroundColor: '#202c33',
     alignSelf: 'flex-start',
-    borderBottomLeftRadius: 2,
+    borderTopLeftRadius: 2,
   },
-  bubbleText: { color: '#ffffff', fontSize: 14 },
+  bubbleText: {
+    color: '#e9edef',
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  timeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    marginTop: 2,
+  },
+  bubbleTime: {
+    fontSize: 11,
+    color: '#8696a0',
+  },
   inputContainer: {
     flexDirection: 'row',
-    gap: 8,
-    paddingTop: 8,
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 8,
+    paddingTop: 6,
+    backgroundColor: '#0b141a',
+  },
+  inputWrapper: {
+    flex: 1,
+    backgroundColor: '#202c33',
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    paddingVertical: 8,
   },
   input: {
-    flex: 1,
-    backgroundColor: '#0f172a',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    color: '#ffffff',
+    color: '#e9edef',
+    fontSize: 15,
+    padding: 0,
   },
   sendBtn: {
-    backgroundColor: '#eab308',
-    width: 44,
-    height: 44,
-    borderRadius: 12,
+    backgroundColor: '#00a884',
+    width: 46,
+    height: 46,
+    borderRadius: 23,
     justifyContent: 'center',
     alignItems: 'center',
   },
 });
-

@@ -7,22 +7,24 @@ export default function TabLayout() {
     <Tabs
       screenOptions={{
         tabBarStyle: {
-          backgroundColor: '#0f172a',
-          borderTopColor: '#1e293b',
+          backgroundColor: '#1f2c34',
+          borderTopColor: '#222e35',
           height: 60,
           paddingBottom: 8,
           paddingTop: 8,
         },
-        tabBarActiveTintColor: '#facc15',
-        tabBarInactiveTintColor: '#64748b',
-        headerStyle: { backgroundColor: '#0f172a' },
-        headerTintColor: '#ffffff',
+        tabBarActiveTintColor: '#00a884',
+        tabBarInactiveTintColor: '#8696a0',
+        headerStyle: { backgroundColor: '#1f2c34' },
+        headerTintColor: '#e9edef',
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Chats',
+          headerTitle: 'WhatsApp',
+          headerTitleStyle: { color: '#00a884', fontWeight: 'bold', fontSize: 20 },
           tabBarIcon: ({ color, size }) => <MessageSquare color={color} size={size} />,
         }}
       />
@@ -30,6 +32,7 @@ export default function TabLayout() {
         name="friends"
         options={{
           title: 'Friends',
+          headerTitle: 'Friends',
           tabBarIcon: ({ color, size }) => <Users color={color} size={size} />,
         }}
       />
@@ -37,6 +40,7 @@ export default function TabLayout() {
         name="archived"
         options={{
           title: 'Archived',
+          headerTitle: 'Archived Chats',
           tabBarIcon: ({ color, size }) => <Archive color={color} size={size} />,
         }}
       />
@@ -44,10 +48,10 @@ export default function TabLayout() {
         name="settings"
         options={{
           title: 'Settings',
+          headerTitle: 'Settings',
           tabBarIcon: ({ color, size }) => <Settings color={color} size={size} />,
         }}
       />
     </Tabs>
   );
 }
-

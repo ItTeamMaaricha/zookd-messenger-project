@@ -23,7 +23,7 @@ export default function ArchivedScreen() {
         keyExtractor={(item) => item.id}
         ListEmptyComponent={
           <View style={styles.empty}>
-            <Text style={styles.emptyText}>No archived conversations</Text>
+            <Text style={styles.emptyText}>No archived chats</Text>
           </View>
         }
         renderItem={({ item }) => (
@@ -40,15 +40,16 @@ export default function ArchivedScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#020617', padding: 16 },
+  container: { flex: 1, backgroundColor: '#111b21', padding: 16 },
   empty: { padding: 40, alignItems: 'center' },
-  emptyText: { color: '#64748b', fontSize: 14 },
+  emptyText: { color: '#8696a0', fontSize: 14 },
   item: {
     padding: 16,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     borderRadius: 12,
+    borderWidth: 0.5,
+    borderColor: '#222e35',
     marginBottom: 8,
   },
-  title: { color: '#ffffff', fontWeight: 'bold' },
+  title: { color: '#e9edef', fontWeight: '500', fontSize: 15 },
 });
-

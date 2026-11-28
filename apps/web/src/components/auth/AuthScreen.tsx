@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { MessageSquare, Phone, ShieldCheck, ArrowRight, Sparkles } from 'lucide-react';
+import { Phone, ShieldCheck, ArrowRight, Lock } from 'lucide-react';
 
 export const AuthScreen: React.FC = () => {
   const { sendOtp, verifyOtp } = useAuth();
@@ -44,92 +44,78 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl p-8 shadow-2xl shadow-yellow-950/20">
+    <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center p-4 select-none">
+      <div className="w-full max-w-md bg-[#202c33] border border-[#222e35] rounded-2xl p-8 shadow-2xl">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-yellow-500/10 text-yellow-400 mb-4 ring-1 ring-yellow-500/20">
-            <MessageSquare className="w-8 h-8" />
+          <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#00a884] text-white mb-4 shadow-lg shadow-[#00a884]/30">
+            <Phone className="w-8 h-8 fill-white text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">Messenger</h1>
-          <p className="text-slate-400 text-sm mt-1">Private cross-platform messaging & audio calling</p>
+          <h1 className="text-2xl font-medium text-[#e9edef] tracking-tight">WhatsApp Web</h1>
+          <p className="text-[#8696a0] text-sm mt-1">Simple, reliable, private messaging and calling</p>
         </div>
 
         {error && (
-          <div className="mb-6 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-xl text-sm text-center">
+          <div className="mb-6 p-3 bg-rose-500/10 border border-rose-500/20 text-rose-400 rounded-lg text-sm text-center">
             {error}
           </div>
         )}
 
         {step === 'PHONE' ? (
-          <form onSubmit={handleSendOtp} className="space-y-4">
+          <form onSubmit={handleSendOtp} className="space-y-5">
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                Mobile Phone Number (E.164)
+              <label className="block text-xs font-medium text-[#8696a0] uppercase tracking-wider mb-2">
+                Phone Number
               </label>
               <div className="relative">
-                <Phone className="absolute left-3.5 top-3.5 w-5 h-5 text-slate-500" />
                 <input
                   type="tel"
-                  required
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="+1234567890"
-                  className="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-yellow-500/40 focus:border-yellow-500 transition-all font-mono text-sm"
+                  required
+                  className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-4 py-3 text-[#e9edef] placeholder-[#8696a0] text-base focus:outline-none focus:border-[#00a884] transition-colors"
                 />
               </div>
-              <p className="text-xs text-slate-500 mt-2">
-                Includes country code (e.g. +1 for US/CA, +44 for UK, +91 for IN).
+              <p className="text-xs text-[#8696a0] mt-1.5">
+                Include country code (e.g. +1 for US, +91 for India)
               </p>
             </div>
 
             <button
               type="submit"
-              disabled={loading}
-              className="w-full py-3.5 px-4 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-yellow-500/20 disabled:opacity-50"
+              disabled={loading || phoneNumber.length < 5}
+              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
-              {loading ? 'Sending code...' : 'Continue with Phone'}
-              <ArrowRight className="w-4 h-4" />
+              {loading ? (
+                'Connecting...'
+              ) : (
+                <>
+                  <span>Continue</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </form>
         ) : (
-          <form onSubmit={handleVerifyOtp} className="space-y-4">
+          <form onSubmit={handleVerifyOtp} className="space-y-5">
             <div>
-              <label className="block text-xs font-semibold text-slate-400 uppercase tracking-wider mb-2">
-                Enter 6-Digit Verification Code
+              <label className="block text-xs font-medium text-[#8696a0] uppercase tracking-wider mb-2">
+                6-Digit Verification Code
               </label>
-              <div className="relative">
-                <ShieldCheck className="absolute left-3.5 top-3.5 w-5 h-5 text-slate-500" />
-                <input
-                  type="text"
-                  required
-                  maxLength={6}
-                  value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
-                  placeholder="123456"
-                  className="w-full pl-11 pr-4 py-3 bg-slate-950 border border-slate-800 rounded-xl text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-yellow-500/40 focus:border-yellow-500 transition-all font-mono text-center tracking-widest text-lg font-bold"
-                />
-              </div>
-              <div className="flex justify-between items-center mt-2 text-xs text-slate-400">
-                <span>Code sent to {phoneNumber}</span>
-                <button
-                  type="button"
-                  onClick={() => setStep('PHONE')}
-                  className="text-yellow-400 hover:underline"
-                >
-                  Edit Number
-                </button>
-              </div>
-
+              <input
+                type="text"
+                maxLength={6}
+                value={otp}
+                onChange={(e) => setOtp(e.target.value)}
+                placeholder="123456"
+                required
+                className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-4 py-3 text-center text-2xl tracking-[0.5em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
+              />
               {devOtpHint && (
-                <div className="mt-3 p-2.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg text-yellow-400 text-xs flex items-center justify-between">
-                  <span>Dev Mode OTP Code: <strong>{devOtpHint}</strong></span>
-                  <button
-                    type="button"
-                    onClick={() => setOtp(devOtpHint)}
-                    className="text-xs bg-yellow-500 text-slate-950 px-2 py-1 font-bold rounded"
-                  >
-                    Auto Fill
-                  </button>
+                <div className="mt-2 text-center">
+                  <span className="text-xs text-[#00a884] bg-[#00a884]/10 border border-[#00a884]/20 px-2.5 py-1 rounded-full">
+                    Dev Code: <strong>{devOtpHint}</strong>
+                  </span>
                 </div>
               )}
             </div>
@@ -137,19 +123,36 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || otp.length !== 6}
-              className="w-full py-3.5 px-4 bg-yellow-500 hover:bg-yellow-400 text-slate-950 font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-lg shadow-yellow-500/20 disabled:opacity-50"
+              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
-              {loading ? 'Verifying...' : 'Verify & Enter'}
-              <ArrowRight className="w-4 h-4" />
+              {loading ? (
+                'Verifying...'
+              ) : (
+                <>
+                  <ShieldCheck className="w-5 h-5" />
+                  <span>Verify & Log In</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setStep('PHONE');
+                setOtp('');
+              }}
+              className="w-full text-xs text-[#8696a0] hover:text-[#00a884] text-center"
+            >
+              Change Phone Number
             </button>
           </form>
         )}
 
-        <div className="mt-8 pt-6 border-t border-slate-800/80 text-center text-xs text-slate-500">
-          Strict 100-friend privacy model • Encrypted communication • Zero data retention guarantee on deletion
+        <div className="mt-8 pt-6 border-t border-[#222e35] text-center flex items-center justify-center gap-2 text-xs text-[#8696a0]">
+          <Lock className="w-3.5 h-3.5 text-[#8696a0]" />
+          <span>End-to-end encrypted messaging</span>
         </div>
       </div>
     </div>
   );
 };
-

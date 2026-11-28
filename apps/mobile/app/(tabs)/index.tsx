@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { apiClient } from '../_layout';
 import { Conversation, ConversationType } from '@messenger/shared';
-import { Users, Plus } from 'lucide-react-native';
+import { MessageSquarePlus } from 'lucide-react-native';
 
 export default function ChatsScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -23,6 +23,12 @@ export default function ChatsScreen() {
     loadConversations();
   }, []);
 
+  useFocusEffect(
+    React.useCallback(() => {
+      loadConversations();
+    }, [])
+  );
+
   const onRefresh = async () => {
     setRefreshing(true);
     await loadConversations();
@@ -34,11 +40,11 @@ export default function ChatsScreen() {
       <FlatList
         data={conversations}
         keyExtractor={(item) => item.id}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#facc15" />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#00a884" />}
         ListEmptyComponent={
           <View style={styles.emptyContainer}>
-            <Text style={styles.emptyTitle}>No active conversations</Text>
-            <Text style={styles.emptySubtitle}>Go to Friends to connect and start chatting</Text>
+            <Text style={styles.emptyTitle}>No chats yet</Text>
+            <Text style={styles.emptySubtitle}>Go to Friends to connect with your contacts and start chatting</Text>
             <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/(tabs)/friends')}>
               <Text style={styles.actionBtnText}>View Friends</Text>
             </TouchableOpacity>
@@ -56,14 +62,14 @@ export default function ChatsScreen() {
               onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
             >
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{title?.[0] || 'C'}</Text>
+                <Text style={styles.avatarText}>{title?.[0]?.toUpperCase() || 'C'}</Text>
               </View>
               <View style={styles.chatDetails}>
                 <View style={styles.chatHeader}>
                   <Text style={styles.chatName}>{title}</Text>
                   {lastMsg && (
                     <Text style={styles.chatTime}>
-                      {new Date(lastMsg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                      {new Date(lastMsg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true })}
                     </Text>
                   )}
                 </View>
@@ -76,8 +82,9 @@ export default function ChatsScreen() {
         }}
       />
 
+      {/* WhatsApp Green Floating Action Button */}
       <TouchableOpacity style={styles.fab} onPress={() => router.push('/group/new')}>
-        <Plus color="#ffffff" size={24} />
+        <MessageSquarePlus color="#ffffff" size={24} />
       </TouchableOpacity>
     </View>
   );
@@ -86,27 +93,28 @@ export default function ChatsScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#020617',
+    backgroundColor: '#111b21',
   },
   chatItem: {
     flexDirection: 'row',
-    padding: 16,
-    borderBottomWidth: 1,
-    borderBottomColor: '#0f172a',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#222e35',
     alignItems: 'center',
   },
   avatar: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#1e293b',
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: '#6b7c85',
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 14,
   },
   avatarText: {
     color: '#ffffff',
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: 'bold',
   },
   chatDetails: {
@@ -118,43 +126,44 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   chatName: {
-    color: '#ffffff',
+    color: '#e9edef',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '500',
   },
   chatTime: {
-    color: '#64748b',
+    color: '#8696a0',
     fontSize: 12,
   },
   lastMessage: {
-    color: '#94a3b8',
-    fontSize: 13,
+    color: '#8696a0',
+    fontSize: 14,
   },
   emptyContainer: {
     padding: 40,
     alignItems: 'center',
   },
   emptyTitle: {
-    color: '#ffffff',
+    color: '#e9edef',
     fontSize: 18,
-    fontWeight: 'bold',
+    fontWeight: '600',
     marginBottom: 6,
   },
   emptySubtitle: {
-    color: '#64748b',
+    color: '#8696a0',
     fontSize: 13,
     textAlign: 'center',
     marginBottom: 16,
+    lineHeight: 20,
   },
   actionBtn: {
-    backgroundColor: '#eab308',
-    paddingHorizontal: 16,
+    backgroundColor: '#00a884',
+    paddingHorizontal: 18,
     paddingVertical: 10,
-    borderRadius: 10,
+    borderRadius: 20,
   },
   actionBtnText: {
     color: '#ffffff',
-    fontWeight: 'bold',
+    fontWeight: '600',
     fontSize: 13,
   },
   fab: {
@@ -164,14 +173,13 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 28,
-    backgroundColor: '#eab308',
+    backgroundColor: '#00a884',
     justifyContent: 'center',
     alignItems: 'center',
     elevation: 6,
-    shadowColor: '#eab308',
+    shadowColor: '#00a884',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
+    shadowOpacity: 0.35,
     shadowRadius: 8,
   },
 });
-

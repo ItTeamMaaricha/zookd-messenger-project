@@ -25,7 +25,7 @@ export default function OtpScreen() {
   return (
     <View style={styles.container}>
       <View style={styles.card}>
-        <Text style={styles.title}>Verification Code</Text>
+        <Text style={styles.title}>Verifying your number</Text>
         <Text style={styles.subtitle}>Enter the 6-digit code sent to {phoneNumber}</Text>
 
         {error && <Text style={styles.errorText}>{error}</Text>}
@@ -41,7 +41,7 @@ export default function OtpScreen() {
           value={otp}
           onChangeText={setOtp}
           placeholder="123456"
-          placeholderTextColor="#64748b"
+          placeholderTextColor="#8696a0"
           keyboardType="number-pad"
           maxLength={6}
           autoFocus
@@ -55,7 +55,7 @@ export default function OtpScreen() {
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.buttonText}>Verify & Enter</Text>
+            <Text style={styles.buttonText}>Verify</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -66,51 +66,51 @@ export default function OtpScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#020617',
+    backgroundColor: '#111b21',
     justifyContent: 'center',
     padding: 20,
   },
   card: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     borderRadius: 20,
     padding: 24,
-    borderWidth: 1,
-    borderColor: '#1e293b',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
   },
   title: {
     fontSize: 22,
     fontWeight: 'bold',
-    color: '#ffffff',
+    color: '#e9edef',
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 13,
-    color: '#94a3b8',
+    color: '#8696a0',
     textAlign: 'center',
     marginTop: 6,
     marginBottom: 20,
   },
   devBanner: {
-    backgroundColor: 'rgba(234, 179, 8, 0.1)',
-    borderColor: 'rgba(234, 179, 8, 0.3)',
+    backgroundColor: 'rgba(0, 168, 132, 0.1)',
+    borderColor: 'rgba(0, 168, 132, 0.3)',
     borderWidth: 1,
     borderRadius: 8,
     padding: 8,
     marginBottom: 16,
   },
   devBannerText: {
-    color: '#fde047',
+    color: '#00a884',
     fontSize: 12,
     textAlign: 'center',
     fontWeight: 'bold',
   },
   otpInput: {
-    backgroundColor: '#020617',
-    borderWidth: 1,
-    borderColor: '#334155',
+    backgroundColor: '#111b21',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
     borderRadius: 12,
     padding: 16,
-    color: '#ffffff',
+    color: '#e9edef',
     fontSize: 24,
     textAlign: 'center',
     letterSpacing: 8,
@@ -128,18 +128,17 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   button: {
-    backgroundColor: '#eab308',
+    backgroundColor: '#00a884',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 24,
     alignItems: 'center',
   },
   buttonDisabled: {
     opacity: 0.5,
   },
   buttonText: {
-    color: '#0f172a',
+    color: '#ffffff',
     fontWeight: 'bold',
     fontSize: 15,
   },
 });
-

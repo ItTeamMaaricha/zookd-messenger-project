@@ -59,33 +59,40 @@ export default function SettingsScreen() {
     <ScrollView style={styles.container}>
       {/* Profile Card */}
       <View style={styles.card}>
-        <Text style={styles.name}>{user?.profile?.displayName}</Text>
-        <Text style={styles.username}>@{user?.profile?.username}</Text>
-        <Text style={styles.phone}>{user?.phoneNumber}</Text>
+        <View style={styles.avatar}>
+          <Text style={styles.avatarText}>{user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}</Text>
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.name}>{user?.profile?.displayName}</Text>
+          <Text style={styles.username}>@{user?.profile?.username}</Text>
+          <Text style={styles.phone}>{user?.phoneNumber}</Text>
+        </View>
       </View>
 
       {/* Friends Limit */}
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>STRICT 100-FRIEND LIMIT</Text>
-        <Text style={styles.cardValue}>
-          {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT} Friends
-        </Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.cardTitle}>CONTACTS LIMIT</Text>
+          <Text style={styles.cardValue}>
+            {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT} Friends
+          </Text>
+        </View>
       </View>
 
       {/* Logout */}
       <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
-        <Text style={styles.logoutBtnText}>Log Out</Text>
+        <Text style={styles.logoutBtnText}>Log out</Text>
       </TouchableOpacity>
 
       {/* MASTER ACCOUNT DELETION BUTTON */}
       <View style={styles.dangerZone}>
-        <Text style={styles.dangerTitle}>PERMANENT ACCOUNT DELETION</Text>
+        <Text style={styles.dangerTitle}>DELETE ACCOUNT</Text>
         <Text style={styles.dangerDesc}>
           Permanently erase all messages, friendships, sessions, media, and records. Data cannot be
-          recovered by anyone.
+          recovered.
         </Text>
         <TouchableOpacity style={styles.deleteBtn} onPress={handleRequestDeletion}>
-          <Text style={styles.deleteBtnText}>Permanently Delete My Account</Text>
+          <Text style={styles.deleteBtnText}>Delete My Account</Text>
         </TouchableOpacity>
       </View>
 
@@ -93,7 +100,7 @@ export default function SettingsScreen() {
       <Modal visible={showDeleteModal} transparent animationType="slide">
         <View style={styles.modalBg}>
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Confirm Permanent Deletion</Text>
+            <Text style={styles.modalTitle}>Confirm Account Deletion</Text>
             <Text style={styles.modalSubtitle}>
               Enter 6-digit code sent to {user?.phoneNumber} and exact confirmation phrase.
             </Text>
@@ -109,7 +116,7 @@ export default function SettingsScreen() {
               value={deletionOtp}
               onChangeText={setDeletionOtp}
               placeholder="6-Digit OTP"
-              placeholderTextColor="#64748b"
+              placeholderTextColor="#8696a0"
               keyboardType="number-pad"
             />
 
@@ -119,7 +126,7 @@ export default function SettingsScreen() {
               value={confirmPhrase}
               onChangeText={setConfirmPhrase}
               placeholder={ACCOUNT_DELETION_CONFIRM_PHRASE}
-              placeholderTextColor="#64748b"
+              placeholderTextColor="#8696a0"
             />
 
             <View style={styles.modalActions}>
@@ -135,7 +142,7 @@ export default function SettingsScreen() {
                 onPress={handleExecuteDeletion}
               >
                 <Text style={styles.confirmDeleteText}>
-                  {loading ? 'Destroying...' : 'Confirm Destruction'}
+                  {loading ? 'Deleting...' : 'Confirm'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -147,93 +154,110 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#020617', padding: 16 },
+  container: { flex: 1, backgroundColor: '#111b21', padding: 16 },
   card: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     padding: 16,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: '#1e293b',
-    marginBottom: 16,
+    borderRadius: 14,
+    borderWidth: 0.5,
+    borderColor: '#222e35',
+    marginBottom: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
   },
-  name: { color: '#ffffff', fontSize: 18, fontWeight: 'bold' },
-  username: { color: '#94a3b8', fontSize: 13, marginTop: 2 },
-  phone: { color: '#facc15', fontSize: 13, fontFamily: 'monospace', marginTop: 4 },
-  cardTitle: { color: '#64748b', fontSize: 11, fontWeight: 'bold', letterSpacing: 1 },
-  cardValue: { color: '#ffffff', fontSize: 15, fontWeight: '600', marginTop: 4 },
+  avatar: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: '#6b7c85',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  avatarText: {
+    color: '#ffffff',
+    fontSize: 22,
+    fontWeight: 'bold',
+  },
+  name: { color: '#e9edef', fontSize: 17, fontWeight: '500' },
+  username: { color: '#8696a0', fontSize: 13, marginTop: 1 },
+  phone: { color: '#00a884', fontSize: 13, fontFamily: 'monospace', marginTop: 3 },
+  cardTitle: { color: '#8696a0', fontSize: 11, fontWeight: 'bold', letterSpacing: 0.5 },
+  cardValue: { color: '#e9edef', fontSize: 15, fontWeight: '500', marginTop: 4 },
   logoutBtn: {
-    backgroundColor: '#1e293b',
+    backgroundColor: '#1f2c34',
     paddingVertical: 14,
     borderRadius: 12,
     alignItems: 'center',
     marginBottom: 24,
+    borderWidth: 0.5,
+    borderColor: '#222e35',
   },
-  logoutBtnText: { color: '#ffffff', fontWeight: 'bold' },
+  logoutBtnText: { color: '#ef4444', fontWeight: '600', fontSize: 15 },
   dangerZone: {
-    backgroundColor: 'rgba(244, 63, 94, 0.08)',
-    borderColor: 'rgba(244, 63, 94, 0.25)',
-    borderWidth: 1,
+    backgroundColor: 'rgba(239, 68, 68, 0.08)',
+    borderColor: 'rgba(239, 68, 68, 0.25)',
+    borderWidth: 0.5,
     padding: 16,
-    borderRadius: 16,
+    borderRadius: 14,
     marginBottom: 40,
   },
-  dangerTitle: { color: '#f43f5e', fontSize: 12, fontWeight: 'bold', letterSpacing: 1 },
-  dangerDesc: { color: '#cbd5e1', fontSize: 12, marginTop: 4, marginBottom: 16, lineHeight: 18 },
+  dangerTitle: { color: '#ef4444', fontSize: 11, fontWeight: 'bold', letterSpacing: 0.5 },
+  dangerDesc: { color: '#8696a0', fontSize: 12, marginTop: 4, marginBottom: 14, lineHeight: 18 },
   deleteBtn: {
-    backgroundColor: '#e11d48',
-    paddingVertical: 14,
-    borderRadius: 12,
+    backgroundColor: '#ef4444',
+    paddingVertical: 12,
+    borderRadius: 10,
     alignItems: 'center',
   },
-  deleteBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 14 },
+  deleteBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
   modalBg: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.8)',
+    backgroundColor: 'rgba(0,0,0,0.85)',
     justifyContent: 'center',
     padding: 20,
   },
   modalCard: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     padding: 20,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#334155',
+    borderRadius: 16,
+    borderWidth: 0.5,
+    borderColor: '#222e35',
   },
-  modalTitle: { color: '#ffffff', fontSize: 18, fontWeight: 'bold', textAlign: 'center' },
-  modalSubtitle: { color: '#94a3b8', fontSize: 12, textAlign: 'center', marginVertical: 8 },
+  modalTitle: { color: '#e9edef', fontSize: 17, fontWeight: '600', textAlign: 'center' },
+  modalSubtitle: { color: '#8696a0', fontSize: 12, textAlign: 'center', marginVertical: 8 },
   devOtpBanner: {
-    backgroundColor: 'rgba(234, 179, 8, 0.1)',
+    backgroundColor: 'rgba(0, 168, 132, 0.1)',
     padding: 8,
     borderRadius: 8,
     marginBottom: 10,
   },
-  devOtpText: { color: '#fde047', fontSize: 12, textAlign: 'center', fontWeight: 'bold' },
+  devOtpText: { color: '#00a884', fontSize: 12, textAlign: 'center', fontWeight: 'bold' },
   modalInput: {
-    backgroundColor: '#020617',
-    borderWidth: 1,
-    borderColor: '#334155',
-    borderRadius: 10,
+    backgroundColor: '#111b21',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
+    borderRadius: 8,
     padding: 12,
-    color: '#ffffff',
+    color: '#e9edef',
     marginBottom: 12,
   },
-  phraseLabel: { color: '#f43f5e', fontSize: 11, marginBottom: 4, fontWeight: 'bold' },
+  phraseLabel: { color: '#ef4444', fontSize: 11, marginBottom: 4, fontWeight: 'bold' },
   modalActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
   cancelBtn: {
     flex: 1,
-    backgroundColor: '#1e293b',
+    backgroundColor: '#202c33',
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 8,
     alignItems: 'center',
   },
-  cancelBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
+  cancelBtnText: { color: '#8696a0', fontWeight: '600', fontSize: 13 },
   confirmDeleteBtn: {
     flex: 1,
-    backgroundColor: '#e11d48',
+    backgroundColor: '#ef4444',
     paddingVertical: 12,
-    borderRadius: 10,
+    borderRadius: 8,
     alignItems: 'center',
   },
   confirmDeleteText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
 });
-

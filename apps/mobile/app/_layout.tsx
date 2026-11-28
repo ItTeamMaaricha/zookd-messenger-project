@@ -1,10 +1,14 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
+import { Platform } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { MessengerApiClient } from '@messenger/api-client';
 import { User } from '@messenger/shared';
 
-const API_BASE_URL = 'http://localhost:4000/api/v1';
+const API_BASE_URL = Platform.select({
+  android: 'http://10.0.2.2:4000/api/v1',
+  default: 'http://localhost:4000/api/v1',
+})!;
 export const apiClient = new MessengerApiClient(API_BASE_URL);
 
 interface AuthContextType {
@@ -84,9 +88,9 @@ export default function RootLayout() {
       <StatusBar style="light" />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: '#0f172a' },
-          headerTintColor: '#ffffff',
-          contentStyle: { backgroundColor: '#020617' },
+          headerStyle: { backgroundColor: '#1f2c34' },
+          headerTintColor: '#e9edef',
+          contentStyle: { backgroundColor: '#111b21' },
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -94,7 +98,7 @@ export default function RootLayout() {
         <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
         <Stack.Screen name="(auth)/otp" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="chat/[id]" options={{ title: 'Chat' }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="call/[id]" options={{ title: 'Audio Call', headerShown: false }} />
         <Stack.Screen name="group/new" options={{ title: 'New Group' }} />
       </Stack>

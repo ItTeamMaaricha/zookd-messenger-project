@@ -55,11 +55,11 @@ export default function NewGroupScreen() {
         style={styles.input}
         value={name}
         onChangeText={setName}
-        placeholder="Group Name"
-        placeholderTextColor="#64748b"
+        placeholder="Group subject"
+        placeholderTextColor="#8696a0"
       />
 
-      <Text style={styles.label}>SELECT FRIENDS ({selectedIds.length})</Text>
+      <Text style={styles.label}>SELECT MEMBERS ({selectedIds.length})</Text>
 
       <FlatList
         data={friends}
@@ -85,32 +85,36 @@ export default function NewGroupScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#020617', padding: 16 },
+  container: { flex: 1, backgroundColor: '#111b21', padding: 16 },
   input: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     borderRadius: 12,
     padding: 14,
-    color: '#ffffff',
+    color: '#e9edef',
     marginBottom: 16,
+    borderWidth: 0.5,
+    borderColor: '#222e35',
   },
-  label: { color: '#64748b', fontSize: 11, fontWeight: 'bold', marginBottom: 8 },
+  label: { color: '#8696a0', fontSize: 11, fontWeight: 'bold', marginBottom: 8 },
   item: {
     padding: 14,
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     borderRadius: 10,
     marginBottom: 6,
+    borderWidth: 0.5,
+    borderColor: '#222e35',
   },
   itemSelected: {
-    backgroundColor: '#854d0e',
+    backgroundColor: 'rgba(0, 168, 132, 0.25)',
+    borderColor: '#00a884',
   },
-  itemName: { color: '#ffffff', fontSize: 14 },
+  itemName: { color: '#e9edef', fontSize: 14, fontWeight: '500' },
   createBtn: {
-    backgroundColor: '#eab308',
+    backgroundColor: '#00a884',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 24,
     alignItems: 'center',
     marginTop: 12,
   },
   createBtnText: { color: '#ffffff', fontWeight: 'bold' },
 });
-

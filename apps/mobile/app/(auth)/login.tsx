@@ -32,18 +32,18 @@ export default function LoginScreen() {
         <View style={styles.logoBadge}>
           <Text style={styles.logoText}>💬</Text>
         </View>
-        <Text style={styles.title}>Messenger</Text>
-        <Text style={styles.subtitle}>Enter your phone number to sign in or create an account</Text>
+        <Text style={styles.title}>WhatsApp</Text>
+        <Text style={styles.subtitle}>Enter your phone number to sign in or register</Text>
 
         {error && <Text style={styles.errorText}>{error}</Text>}
 
-        <Text style={styles.label}>MOBILE PHONE NUMBER (E.164)</Text>
+        <Text style={styles.label}>PHONE NUMBER</Text>
         <TextInput
           style={styles.input}
           value={phone}
           onChangeText={setPhone}
           placeholder="+1234567890"
-          placeholderTextColor="#64748b"
+          placeholderTextColor="#8696a0"
           keyboardType="phone-pad"
           autoFocus
         />
@@ -57,7 +57,7 @@ export default function LoginScreen() {
           {loading ? (
             <ActivityIndicator color="#fff" />
           ) : (
-            <Text style={styles.buttonText}>Continue with Phone</Text>
+            <Text style={styles.buttonText}>Next</Text>
           )}
         </TouchableOpacity>
       </View>
@@ -68,22 +68,22 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#020617',
+    backgroundColor: '#111b21',
     justifyContent: 'center',
     padding: 20,
   },
   card: {
-    backgroundColor: '#0f172a',
+    backgroundColor: '#1f2c34',
     borderRadius: 20,
     padding: 24,
-    borderWidth: 1,
-    borderColor: '#1e293b',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
   },
   logoBadge: {
     width: 60,
     height: 60,
-    borderRadius: 16,
-    backgroundColor: 'rgba(234, 179, 8, 0.15)',
+    borderRadius: 30,
+    backgroundColor: 'rgba(0, 168, 132, 0.15)',
     justifyContent: 'center',
     alignItems: 'center',
     alignSelf: 'center',
@@ -95,12 +95,12 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    color: '#ffffff',
+    color: '#e9edef',
     textAlign: 'center',
   },
   subtitle: {
     fontSize: 13,
-    color: '#94a3b8',
+    color: '#8696a0',
     textAlign: 'center',
     marginTop: 4,
     marginBottom: 24,
@@ -108,23 +108,23 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 11,
     fontWeight: 'bold',
-    color: '#94a3b8',
+    color: '#8696a0',
     marginBottom: 8,
-    letterSpacing: 1,
+    letterSpacing: 0.5,
   },
   input: {
-    backgroundColor: '#020617',
-    borderWidth: 1,
-    borderColor: '#334155',
+    backgroundColor: '#111b21',
+    borderWidth: 0.5,
+    borderColor: '#222e35',
     borderRadius: 12,
     padding: 14,
-    color: '#ffffff',
+    color: '#e9edef',
     fontSize: 16,
     fontFamily: 'monospace',
   },
   hint: {
     fontSize: 11,
-    color: '#64748b',
+    color: '#8696a0',
     marginTop: 6,
     marginBottom: 20,
   },
@@ -138,18 +138,17 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   button: {
-    backgroundColor: '#eab308',
+    backgroundColor: '#00a884',
     paddingVertical: 14,
-    borderRadius: 12,
+    borderRadius: 24,
     alignItems: 'center',
   },
   buttonDisabled: {
-    opacity: 0.6,
+    opacity: 0.5,
   },
   buttonText: {
-    color: '#0f172a',
+    color: '#ffffff',
     fontWeight: 'bold',
     fontSize: 15,
   },
 });
-

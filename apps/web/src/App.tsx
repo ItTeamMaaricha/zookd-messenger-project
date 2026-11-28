@@ -57,6 +57,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (activeConversationId) {
+      setMessages([]);
       loadMessages(activeConversationId);
     } else {
       setMessages([]);
@@ -234,8 +235,9 @@ export const App: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-slate-950 flex items-center justify-center text-yellow-400 font-bold">
-        Loading Messenger...
+      <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center text-[#00a884] gap-4 select-none">
+        <div className="w-10 h-10 border-2 border-[#00a884] border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm font-medium text-[#8696a0]">WhatsApp Web</p>
       </div>
     );
   }
@@ -247,7 +249,7 @@ export const App: React.FC = () => {
   const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-slate-950 select-none">
+    <div className="flex h-screen w-screen overflow-hidden bg-[#111b21] select-none font-sans">
       {/* 1. Sidebar Rail */}
       <SidebarRail
         currentTab={currentTab}
