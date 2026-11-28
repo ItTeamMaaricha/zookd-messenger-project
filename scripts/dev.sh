@@ -39,6 +39,8 @@ if ! pg_isready -h localhost -p 5433 > /dev/null 2>&1; then
     mkdir -p infrastructure/postgres/data
     initdb -D infrastructure/postgres/data -U messenger --auth=trust > /dev/null 2>&1
   fi
+  # Clean stale lock file if server was uncleanly stopped
+  rm -f infrastructure/postgres/data/postmaster.pid
   pg_ctl -D infrastructure/postgres/data -l infrastructure/postgres/logfile -o "-p 5433 -k /tmp" start || true
   sleep 1
   createdb -h localhost -p 5433 -U messenger messenger_db 2>/dev/null || true

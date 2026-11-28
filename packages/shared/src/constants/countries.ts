@@ -66,9 +66,10 @@ export const DEFAULT_COUNTRY: Country = COUNTRIES[0]; // United States (+1)
 export function formatToE164(dialCode: string, nationalNumber: string): string {
   // Strip spaces, dashes, parentheses
   let digits = nationalNumber.replace(/[^\d]/g, '');
-  // Strip leading zero if typed (e.g. 09876543210 -> 9876543210)
-  if (digits.startsWith('0')) {
-    digits = digits.replace(/^0+/, '');
+  // Only strip a single trunk prefix 0 if user typed 11+ digits starting with a single zero (e.g. 09876543210 -> 9876543210)
+  // Preserve test numbers (e.g. 0000000001, 000000001) and standard numbers
+  if (digits.length > 10 && digits.startsWith('0') && !digits.startsWith('00')) {
+    digits = digits.slice(1);
   }
   const cleanDialCode = dialCode.startsWith('+') ? dialCode : `+${dialCode}`;
   return `${cleanDialCode}${digits}`;

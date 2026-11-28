@@ -79,7 +79,8 @@ export default function LoginScreen() {
     try {
       await loginWithPassword(fullPhoneNumber, password);
     } catch (err: any) {
-      setError(err.message || 'Invalid phone number or password');
+      const msg = err.response?.data?.message || err.message || 'Invalid phone number or password';
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -106,7 +107,8 @@ export default function LoginScreen() {
         },
       });
     } catch (err: any) {
-      setError(err.message || 'Failed to send OTP');
+      const msg = err.response?.data?.message || err.message || 'Failed to send OTP';
+      setError(msg);
     } finally {
       setLoading(false);
     }
@@ -133,7 +135,8 @@ export default function LoginScreen() {
         },
       });
     } catch (err: any) {
-      setError(err.message || 'Failed to send reset code');
+      const msg = err.response?.data?.message || err.message || 'Failed to send reset code';
+      setError(msg);
     } finally {
       setLoading(false);
     }
