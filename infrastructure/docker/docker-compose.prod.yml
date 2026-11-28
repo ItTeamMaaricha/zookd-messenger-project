@@ -1,0 +1,96 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: zookd-postgres
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-messenger}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change_me_in_production!}
+      POSTGRES_DB: ${POSTGRES_DB:-messenger_prod}
+    ports:
+      - '5432:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-messenger} -d ${POSTGRES_DB:-messenger_prod}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: zookd-redis
+    restart: always
+    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secure_pass}
+    ports:
+      - '6379:6379'
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD:-redis_secure_pass}', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    container_name: zookd-backend
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      HOST: 0.0.0.0
+      DATABASE_URL: postgresql://${POSTGRES_USER:-messenger}:${POSTGRES_PASSWORD:-change_me_in_production!}@postgres:5432/${POSTGRES_DB:-messenger_prod}?schema=public
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_secure_pass}@redis:6379
+      REDIS_ENABLED: "true"
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET}
+      ALLOW_DEV_MOCK_OTP: "false"
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost,https://zookd.com}
+      STUN_SERVERS: stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+      TURN_SERVER_URL: ${TURN_SERVER_URL:-}
+      TURN_SERVER_USERNAME: ${TURN_SERVER_USERNAME:-}
+      TURN_SERVER_CREDENTIAL: ${TURN_SERVER_CREDENTIAL:-}
+    ports:
+      - '4000:4000'
+    volumes:
+      - backend_uploads:/app/backend/uploads
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    container_name: zookd-web
+    restart: always
+    ports:
+      - '80:80'
+    depends_on:
+      - backend
+
+  coturn:
+    image: coturn/coturn:latest
+    container_name: zookd-coturn
+    restart: always
+    ports:
+      - '3478:3478/tcp'
+      - '3478:3478/udp'
+      - '5349:5349/tcp'
+      - '5349:5349/udp'
+      - '49152-49200:49152-49200/udp'
+    volumes:
+      - ../coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    network_mode: "bridge"
+
+volumes:
+  postgres_data:
+  redis_data:
+  backend_uploads:
