@@ -10,7 +10,7 @@ COPY packages/shared/package.json ./packages/shared/
 COPY packages/api-client/package.json ./packages/api-client/
 COPY backend/package.json ./backend/
 
-RUN pnpm install --frozen-lockfile
+RUN pnpm install
 
 # Build Stage
 FROM dependencies AS builder
