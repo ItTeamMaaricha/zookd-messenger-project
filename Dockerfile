@@ -5,11 +5,12 @@ WORKDIR /app
 
 # Dependencies Stage
 FROM base AS dependencies
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json .npmrc* ./
 COPY packages/shared/package.json ./packages/shared/
 COPY packages/api-client/package.json ./packages/api-client/
 COPY backend/package.json ./backend/
 
+RUN pnpm approve-builds --all || true
 RUN pnpm install
 
 # Build Stage
