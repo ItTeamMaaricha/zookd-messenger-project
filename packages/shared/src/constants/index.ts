@@ -22,6 +22,9 @@ export const MAX_MESSAGE_LENGTH = 4000;
 // Brand & Identity Configuration
 export * from './brand.js';
 
+// Country & International Dial Codes
+export * from './countries.js';
+
 // Account Deletion confirmation phrase
 export const ACCOUNT_DELETION_CONFIRM_PHRASE = "DELETE MY ACCOUNT PERMANENTLY";
 
