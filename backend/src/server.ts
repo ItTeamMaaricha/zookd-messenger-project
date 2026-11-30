@@ -3,8 +3,14 @@ import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { SocketServer } from './sockets/socket.server.js';
 import { prisma } from './database/prisma.js';
+import { seedDemoAccounts } from './services/seed.service.js';
 
 const startServer = async () => {
+  // Automatically ensure demo accounts exist in database (local or hosted)
+  await seedDemoAccounts().catch((err) => {
+    console.warn('⚠️ Demo account auto-seed notice:', err.message);
+  });
+
   const app = createApp();
   const server = http.createServer(app);
 

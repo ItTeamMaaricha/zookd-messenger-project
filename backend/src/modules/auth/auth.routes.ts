@@ -12,8 +12,19 @@ import {
 } from '@messenger/shared';
 import { otpLimiter } from '../../middleware/rate-limiter.middleware.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
+import { seedDemoAccounts } from '../../services/seed.service.js';
 
 const router = Router();
+
+// Seed demo accounts in database (local or hosted)
+router.all('/seed-demo-accounts', async (_req, res) => {
+  try {
+    const result = await seedDemoAccounts(true);
+    res.status(200).json({ success: true, message: 'Demo accounts seeded successfully', data: result });
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
 
 // Password-based authentication
 router.post('/login', validateRequest(loginPasswordSchema), (req, res, next) => {
