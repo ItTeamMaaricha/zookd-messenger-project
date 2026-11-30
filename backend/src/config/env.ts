@@ -3,6 +3,17 @@ import { z } from 'zod';
 
 dotenv.config();
 
+const booleanEnv = (defaultValue: boolean) =>
+  z.preprocess((val) => {
+    if (typeof val === 'string') {
+      const lower = val.trim().toLowerCase();
+      if (lower === 'true' || lower === '1') return true;
+      if (lower === 'false' || lower === '0') return false;
+    }
+    if (typeof val === 'boolean') return val;
+    return defaultValue;
+  }, z.boolean().default(defaultValue));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().default(4000),
@@ -15,7 +26,7 @@ const envSchema = z.object({
 
   // Redis
   REDIS_URL: z.string().default('redis://localhost:6379'),
-  REDIS_ENABLED: z.coerce.boolean().default(false),
+  REDIS_ENABLED: booleanEnv(false),
 
   // JWT
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
@@ -43,7 +54,7 @@ const envSchema = z.object({
   SMS_GATEWAY_BODY_TEMPLATE: z.string().optional(),
   SMS_SENDER_ID: z.string().default('ZOOKD'),
 
-  ALLOW_DEV_MOCK_OTP: z.coerce.boolean().default(true),
+  ALLOW_DEV_MOCK_OTP: booleanEnv(true),
   OTP_EXPIRY_SECONDS: z.coerce.number().default(300),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().default(60),
   MAX_OTP_ATTEMPTS: z.coerce.number().default(5),

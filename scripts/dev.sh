@@ -5,6 +5,8 @@
 # ==============================================================================
 
 set -e
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
 
 echo ""
 echo "🚀 ======================================================="
@@ -33,18 +35,7 @@ fi
 cp -f .env backend/.env
 
 # 3. Check and start local PostgreSQL service if not already running
-if ! pg_isready -h localhost -p 5433 > /dev/null 2>&1; then
-  echo "🐘 Starting local PostgreSQL on port 5433..."
-  if [ ! -d "infrastructure/postgres/data" ]; then
-    mkdir -p infrastructure/postgres/data
-    initdb -D infrastructure/postgres/data -U messenger --auth=trust > /dev/null 2>&1
-  fi
-  # Clean stale lock file if server was uncleanly stopped
-  rm -f infrastructure/postgres/data/postmaster.pid
-  pg_ctl -D infrastructure/postgres/data -l infrastructure/postgres/logfile -o "-p 5433 -k /tmp" start || true
-  sleep 1
-  createdb -h localhost -p 5433 -U messenger messenger_db 2>/dev/null || true
-fi
+bash "$REPO_ROOT/scripts/ensure-db.sh"
 
 # 3. Compile shared packages and generate Prisma Client
 echo "📦 Building shared contracts and API SDK..."

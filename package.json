@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "bash scripts/dev.sh",
     "dev:turbo": "turbo run dev",
-    "dev:backend": "pnpm --filter @messenger/backend dev",
+    "dev:backend": "bash scripts/ensure-db.sh && pnpm --filter @messenger/backend dev",
     "dev:web": "pnpm --filter @messenger/web dev",
     "dev:mobile": "pnpm --filter @messenger/mobile start",
     "build": "turbo run build",
