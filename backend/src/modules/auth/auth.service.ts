@@ -133,7 +133,17 @@ export class AuthService {
         throw new Error('No password set for this account. Please use Reset Password with OTP');
       }
     } else {
-      const isValid = await argon2.verify(user.passwordHash, password);
+      let isValid = await argon2.verify(user.passwordHash, password);
+      if (!isValid && env.ALLOW_DEV_MOCK_OTP) {
+        // In development, accept both 'Password123!' and 'password123' interchangeably for seeded accounts
+        if (
+          (password === 'Password123!' || password === 'password123') &&
+          ((await argon2.verify(user.passwordHash, 'password123')) ||
+            (await argon2.verify(user.passwordHash, 'Password123!')))
+        ) {
+          isValid = true;
+        }
+      }
       if (!isValid) {
         throw new Error('Invalid phone number or password');
       }
