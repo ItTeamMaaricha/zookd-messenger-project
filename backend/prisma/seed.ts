@@ -115,14 +115,18 @@ async function main() {
 
   console.log(`👤 Created Users: Alice (${alice.id}), Bob (${bob.id}), Charlie (${charlie.id})`);
 
-  // 3. Create Friendship between Alice and Bob
+  // 3. Create Friendships between Alice, Bob, and Shashank
   await prisma.friendship.createMany({
     data: [
       { userId: alice.id, friendId: bob.id },
       { userId: bob.id, friendId: alice.id },
+      { userId: shashank.id, friendId: alice.id },
+      { userId: alice.id, friendId: shashank.id },
+      { userId: shashank.id, friendId: bob.id },
+      { userId: bob.id, friendId: shashank.id },
     ],
   });
-  console.log('🤝 Created Friendship between Alice and Bob');
+  console.log('🤝 Created Friendships between Alice, Bob, and Shashank');
 
   // 4. Create Pending Friend Request: Charlie -> Alice
   await prisma.friendRequest.create({
@@ -184,12 +188,38 @@ async function main() {
       name: 'Project Architects',
       description: 'Production-ready messenger team discussion.',
       participants: {
-        create: [{ userId: alice.id }, { userId: bob.id }],
+        create: [{ userId: alice.id }, { userId: bob.id }, { userId: shashank.id }],
       },
       groupMembers: {
         create: [
           { userId: alice.id, role: 'ADMIN' },
           { userId: bob.id, role: 'MEMBER' },
+          { userId: shashank.id, role: 'ADMIN' },
+        ],
+      },
+    },
+  });
+
+  // 7. Create Private Conversation between Shashank and Alice
+  const shashankAliceConv = await prisma.conversation.create({
+    data: {
+      type: 'PRIVATE',
+      participants: {
+        create: [{ userId: shashank.id }, { userId: alice.id }],
+      },
+    },
+  });
+
+  await prisma.message.create({
+    data: {
+      conversationId: shashankAliceConv.id,
+      senderId: alice.id,
+      content: 'Welcome back Shashank! Ready for testing messages and audio calls.',
+      clientGeneratedId: 'seed-msg-shashank-1',
+      receipts: {
+        create: [
+          { userId: alice.id, status: 'SENT' },
+          { userId: shashank.id, status: 'DELIVERED' },
         ],
       },
     },

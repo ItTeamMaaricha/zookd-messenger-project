@@ -6,6 +6,7 @@ import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
 import { generalLimiter } from './middleware/rate-limiter.middleware.js';
 import { errorHandler } from './middleware/error.middleware.js';
+import { requestLogger } from './middleware/logger.middleware.js';
 
 // Route imports
 import { authRoutes } from './modules/auth/auth.routes.js';
@@ -65,6 +66,9 @@ export const createApp = (): express.Application => {
 
   app.use(express.json({ limit: '10mb' }));
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+
+  // HTTP Request Logging
+  app.use(requestLogger);
 
   // Static uploads directory
   const uploadsDir = path.resolve(process.cwd(), env.STORAGE_LOCAL_DIR);

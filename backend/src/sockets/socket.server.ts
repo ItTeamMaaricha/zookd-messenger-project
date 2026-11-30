@@ -70,7 +70,11 @@ export class SocketServer {
 
         const user = await prisma.user.findUnique({
           where: { id: decoded.sub },
-          select: { id: true, phoneNumber: true },
+          select: {
+            id: true,
+            phoneNumber: true,
+            profile: { select: { displayName: true } },
+          },
         });
 
         if (!user) {
@@ -79,6 +83,7 @@ export class SocketServer {
 
         socket.userId = user.id;
         socket.phoneNumber = user.phoneNumber;
+        (socket as any).displayName = user.profile?.displayName || user.phoneNumber;
         next();
       } catch (err) {
         next(new Error('Invalid or expired socket token'));
@@ -89,7 +94,8 @@ export class SocketServer {
   private setupEventHandlers() {
     this.io.on('connection', async (socket: AuthenticatedSocket) => {
       const userId = socket.userId!;
-      console.log(`🔌 Client connected: ${socket.id} (User: ${userId})`);
+      const userLabel = (socket as any).displayName || socket.phoneNumber || userId;
+      console.log(`🔌 [SOCKET] Connected: ${userLabel} (${socket.phoneNumber}) [id: ${socket.id}]`);
 
       // Join user's personal notification room
       socket.join(`user:${userId}`);
@@ -133,6 +139,7 @@ export class SocketServer {
       socket.on(SOCKET_EVENTS.MESSAGE_SEND, async (data, callback) => {
         try {
           const message = await messagesService.sendMessage(userId, data);
+          console.log(`💬 [SOCKET] Message sent in conv ${data.conversationId} by ${userLabel}`);
 
           // Broadcast to conversation room
           this.io.to(`conversation:${data.conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
@@ -234,6 +241,7 @@ export class SocketServer {
       socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId }, callback) => {
         try {
           const call = await callsService.initiateCall(userId, recipientId, conversationId);
+          console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId}`);
           this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, call);
           if (typeof callback === 'function') callback({ success: true, data: call });
         } catch (err: any) {
@@ -276,6 +284,7 @@ export class SocketServer {
       });
 
       socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {
+        console.log(`📞 [CALL] Call ${callId} ended by ${userLabel} (duration: ${durationSeconds || 0}s)`);
         await callsService.updateCallState(userId, callId, CallStatus.ENDED, durationSeconds).catch(() => {});
         this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_END, { callId, userId });
       });
@@ -283,7 +292,7 @@ export class SocketServer {
       // --- DISCONNECT ---
 
       socket.on('disconnect', async () => {
-        console.log(`🔌 Client disconnected: ${socket.id} (User: ${userId})`);
+        console.log(`🔌 [SOCKET] Disconnected: ${userLabel} [id: ${socket.id}]`);
 
         // Check if user has other active socket connections
         const activeSockets = await this.io.in(`user:${userId}`).fetchSockets();
