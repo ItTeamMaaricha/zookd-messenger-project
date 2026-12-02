@@ -19,8 +19,8 @@
   3. **Web Browser** (React 18 + Vite + TailwindCSS)
 
 ### 1.2 UI / UX Direction
-- **WhatsApp-Inspired UI**: The UI across both Web and Mobile MUST look and feel like **WhatsApp** (dark theme `#111b21` / `#202c33`, WhatsApp teal-green `#00a884` primary accent, 3-column desktop web layout, clean message bubbles, delivery/read tick states, inline chat audio call button).
-  - *(Historical note: Yellow was briefly requested during early prototyping, then superseded by the explicit instruction: **"make UI of this app to look like whats app"**. Keep WhatsApp styling `#00a884` consistently).*
+- **WhatsApp-Inspired UI & Appearance Preferences**: The UI across both Web and Mobile MUST look and feel like **WhatsApp** (defaulting to dark theme `#111b21` / `#202c33` and WhatsApp teal-green `#00a884` `emerald` accent, 3-column desktop web layout, clean message bubbles, delivery/read tick states, inline chat audio call button), while supporting user-selectable **Dark / Light theme mode** (`themeMode`: `'DARK' | 'LIGHT'`) and **6 curated primary accent colors** (`primaryColor`: `'emerald' | 'ocean' | 'indigo' | 'violet' | 'rose' | 'amber'`) persisted on `UserProfile` via `PATCH /api/v1/users/me/appearance`.
+  - *(Historical note: Yellow was briefly requested during early prototyping, then superseded by WhatsApp styling `#00a884` as the default primary accent).*
 - **Voice Calling UI Requirement**: Every private 1-on-1 chat header MUST include an accessible **Voice/Audio Call button** on both Web and Mobile.
 
 ### 1.3 Strictly Included vs. Excluded Features

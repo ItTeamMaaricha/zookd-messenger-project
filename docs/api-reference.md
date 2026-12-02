@@ -20,7 +20,7 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `GET /devices/conversation/:conversationId/bundles` — Fetch bundles for all chat participants
 
 ## Users, Friends, Groups & Archive
-- `GET /users/me`, `PATCH /users/me/profile`, `GET /users/search`, `POST /users/me/push-token`
+- `GET /users/me`, `PATCH /users/me/profile`, `PATCH /users/me/appearance` (`themeMode`, `primaryColor`), `GET /users/search`, `POST /users/me/push-token`
 - `GET /friends`, `POST /friends/requests`, `POST /friends/requests/:id/accept`, `POST /friends/requests/:id/reject`, `DELETE /friends/requests/:id`, `DELETE /friends/:friendId`
 - `GET /conversations`, `GET /conversations/:id`, `POST /conversations/private`, `GET /conversations/:id/messages`
 - `POST /groups`, `POST /groups/:id/members`, `DELETE /groups/:id/members/:memberId`, `POST /groups/:id/leave`

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   MAX_FRIENDS_LIMIT,
@@ -15,6 +16,9 @@ import {
   LogOut,
   Check,
   Laptop,
+  Palette,
+  Moon,
+  Sun,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -24,9 +28,19 @@ interface SettingsModalProps {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const { user, api, logout, updateProfile } = useAuth();
+  const {
+    themeMode,
+    primaryColor,
+    colorOptions,
+    savingAppearance,
+    setThemeMode,
+    setPrimaryColor,
+  } = useTheme();
   const [displayName, setDisplayName] = useState(user?.profile?.displayName || '');
   const [bio, setBio] = useState(user?.profile?.bio || '');
   const [saving, setSaving] = useState(false);
+  const [appearanceSaved, setAppearanceSaved] = useState(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
 
   // Master Account Deletion State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -40,11 +54,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   useEffect(() => {
     if (isOpen) {
+      setDisplayName(user?.profile?.displayName || '');
+      setBio(user?.profile?.bio || '');
       api.getMyDevices().then((res) => {
         if (res.success && res.data) setDevices(res.data);
       }).catch(() => {});
     }
-  }, [isOpen]);
+  }, [isOpen, user?.profile?.displayName, user?.profile?.bio]);
+
+  const handleAppearanceChange = async (action: () => Promise<void>) => {
+    setAppearanceError(null);
+    setAppearanceSaved(false);
+    try {
+      await action();
+      setAppearanceSaved(true);
+      setTimeout(() => setAppearanceSaved(false), 1800);
+    } catch (err: any) {
+      setAppearanceError(err?.message || 'Failed to save appearance preference');
+    }
+  };
 
   const handleRevokeDevice = async (deviceId: string) => {
     try {
@@ -102,24 +130,124 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none">
-        <div className="bg-[#202c33] border border-[#222e35] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none">
+        <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
           {/* WhatsApp Settings Header */}
-          <div className="p-4 border-b border-[#222e35] flex items-center justify-between bg-[#202c33]">
-            <h2 className="text-lg font-medium text-[#e9edef] flex items-center gap-2">
-              <Settings className="w-5 h-5 text-[#00a884]" />
+          <div className="p-4 border-b border-wa-border flex items-center justify-between bg-wa-bg-header">
+            <h2 className="text-lg font-medium text-wa-text-primary flex items-center gap-2">
+              <Settings className="w-5 h-5 text-wa-green" />
               Settings
             </h2>
-            <button onClick={onClose} className="p-1.5 text-[#8696a0] hover:text-[#e9edef] rounded-lg transition-colors">
+            <button onClick={onClose} className="p-1.5 text-wa-text-secondary hover:text-wa-text-primary rounded-lg transition-colors">
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-[#111b21]">
+          <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-wa-bg-panel">
+            {/* Appearance / Theme & Primary Color */}
+            <div className="space-y-4 pb-5 border-b border-wa-border">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
+                  <Palette className="w-4 h-4 text-wa-green" />
+                  Appearance
+                </h3>
+                {(savingAppearance || appearanceSaved) && (
+                  <span className="text-[11px] font-medium text-wa-green flex items-center gap-1">
+                    {savingAppearance ? (
+                      'Saving...'
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" /> Saved
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+
+              {appearanceError && (
+                <p className="text-xs text-rose-500">{appearanceError}</p>
+              )}
+
+              {/* Theme Mode Toggle */}
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => handleAppearanceChange(() => setThemeMode('DARK'))}
+                  className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                    themeMode === 'DARK'
+                      ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                      : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded-lg bg-[#111b21] border border-[#222e35] flex items-center justify-center text-[#e9edef] shrink-0">
+                    <Moon className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-wa-text-primary">Dark Mode</p>
+                    <p className="text-[11px] text-wa-text-secondary truncate">Classic night theme</p>
+                  </div>
+                  {themeMode === 'DARK' && <Check className="w-4 h-4 text-wa-green shrink-0" />}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleAppearanceChange(() => setThemeMode('LIGHT'))}
+                  className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                    themeMode === 'LIGHT'
+                      ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                      : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                  }`}
+                >
+                  <div className="w-9 h-9 rounded-lg bg-[#efeae2] border border-[#d1d7db] flex items-center justify-center text-[#111b21] shrink-0">
+                    <Sun className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-wa-text-primary">Light Mode</p>
+                    <p className="text-[11px] text-wa-text-secondary truncate">Bright daylight theme</p>
+                  </div>
+                  {themeMode === 'LIGHT' && <Check className="w-4 h-4 text-wa-green shrink-0" />}
+                </button>
+              </div>
+
+              {/* Primary Accent Color Picker */}
+              <div>
+                <label className="block text-xs font-medium text-wa-text-secondary mb-2">
+                  Primary Accent Color
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {colorOptions.map((opt) => {
+                    const selected = primaryColor === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleAppearanceChange(() => setPrimaryColor(opt.id))}
+                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-all ${
+                          selected
+                            ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                            : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                        }`}
+                      >
+                        <span
+                          className="w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-white shadow-sm"
+                          style={{ backgroundColor: opt.primary }}
+                        >
+                          {selected && <Check className="w-3 h-3 stroke-[3]" />}
+                        </span>
+                        <span className="text-[11px] font-medium text-wa-text-primary truncate">
+                          {opt.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
             {/* Profile Info */}
             <form onSubmit={handleSaveProfile} className="space-y-4">
-              <h3 className="text-xs font-semibold text-[#8696a0] uppercase tracking-wider flex items-center gap-2">
-                <User className="w-4 h-4 text-[#00a884]" />
+              <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
+                <User className="w-4 h-4 text-wa-green" />
                 Profile
               </h3>
 
@@ -132,80 +260,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   )}
                 </div>
                 <div>
-                  <h4 className="font-medium text-[#e9edef]">{user?.profile?.displayName}</h4>
-                  <p className="text-xs text-[#8696a0]">@{user?.profile?.username}</p>
-                  <p className="text-xs text-[#00a884] font-mono mt-0.5">{user?.phoneNumber}</p>
+                  <h4 className="font-medium text-wa-text-primary">{user?.profile?.displayName}</h4>
+                  <p className="text-xs text-wa-text-secondary">@{user?.profile?.username}</p>
+                  <p className="text-xs text-wa-green font-mono mt-0.5">{user?.phoneNumber}</p>
                 </div>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#8696a0] mb-1">Your Name</label>
+                <label className="block text-xs font-medium text-wa-text-secondary mb-1">Your Name</label>
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#202c33] border border-[#222e35] rounded-lg text-sm text-[#e9edef] focus:outline-none focus:border-[#00a884]"
+                  className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#8696a0] mb-1">About</label>
+                <label className="block text-xs font-medium text-wa-text-secondary mb-1">About</label>
                 <input
                   type="text"
                   value={bio}
                   onChange={(e) => setBio(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-[#202c33] border border-[#222e35] rounded-lg text-sm text-[#e9edef] focus:outline-none focus:border-[#00a884]"
+                  className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
                 />
               </div>
 
               <button
                 type="submit"
                 disabled={saving}
-                className="py-2.5 px-4 bg-[#00a884] hover:bg-[#02906f] text-white rounded-lg text-xs font-medium transition-all"
+                className="py-2.5 px-4 bg-wa-green hover:bg-wa-green-dark text-white rounded-lg text-xs font-medium transition-all"
               >
                 {saving ? 'Saving...' : 'Save Profile Changes'}
               </button>
             </form>
 
             {/* Privacy & Limits */}
-            <div className="pt-4 border-t border-[#222e35] space-y-3">
-              <h3 className="text-xs font-semibold text-[#8696a0] uppercase tracking-wider flex items-center gap-2">
-                <Shield className="w-4 h-4 text-[#00a884]" />
+            <div className="pt-4 border-t border-wa-border space-y-3">
+              <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
+                <Shield className="w-4 h-4 text-wa-green" />
                 Privacy & Friends Capacity
               </h3>
-              <div className="bg-[#202c33] p-4 rounded-xl border border-[#222e35] flex justify-between items-center">
+              <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border flex justify-between items-center">
                 <div>
-                  <span className="text-sm font-medium text-[#e9edef] block">Maximum Friends Limit</span>
-                  <span className="text-xs text-[#8696a0]">
+                  <span className="text-sm font-medium text-wa-text-primary block">Maximum Friends Limit</span>
+                  <span className="text-xs text-wa-text-secondary">
                     Capacity: {user?.friendCount || 0} of {MAX_FRIENDS_LIMIT} allowed friends.
                   </span>
                 </div>
-                <span className="text-xs font-semibold text-[#00a884] px-2.5 py-1 bg-[#00a884]/15 rounded-lg">
+                <span className="text-xs font-semibold text-wa-green px-2.5 py-1 bg-wa-green/15 rounded-lg">
                   {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT}
                 </span>
               </div>
             </div>
 
             {/* Linked E2EE Devices */}
-            <div className="pt-4 border-t border-[#222e35] space-y-3">
-              <h3 className="text-xs font-semibold text-[#8696a0] uppercase tracking-wider flex items-center gap-2">
-                <Laptop className="w-4 h-4 text-[#00a884]" />
+            <div className="pt-4 border-t border-wa-border space-y-3">
+              <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
+                <Laptop className="w-4 h-4 text-wa-green" />
                 E2EE Linked Devices
               </h3>
               <div className="space-y-2">
                 {devices.length === 0 ? (
-                  <p className="text-xs text-[#8696a0]">No E2EE devices registered yet.</p>
+                  <p className="text-xs text-wa-text-secondary">No E2EE devices registered yet.</p>
                 ) : (
                   devices.map((dev) => (
                     <div
                       key={dev.id}
-                      className="bg-[#202c33] px-3.5 py-2.5 rounded-xl border border-[#222e35] flex items-center justify-between text-xs"
+                      className="bg-wa-bg-header px-3.5 py-2.5 rounded-xl border border-wa-border flex items-center justify-between text-xs"
                     >
                       <div>
-                        <p className="text-[#e9edef] font-medium">
+                        <p className="text-wa-text-primary font-medium">
                           {dev.deviceName} ({dev.platform})
                         </p>
-                        <p className="text-[#8696a0] font-mono text-[10px]">
+                        <p className="text-wa-text-secondary font-mono text-[10px]">
                           {dev.deviceId} • {dev.availablePreKeysCount ?? 0} OTKs
                         </p>
                       </div>
@@ -215,7 +343,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                         <button
                           type="button"
                           onClick={() => handleRevokeDevice(dev.deviceId)}
-                          className="px-2.5 py-1 rounded bg-rose-600/20 text-rose-400 hover:bg-rose-600/30 text-[11px]"
+                          className="px-2.5 py-1 rounded bg-rose-600/20 text-rose-500 hover:bg-rose-600/30 text-[11px]"
                         >
                           Revoke
                         </button>
@@ -227,14 +355,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             </div>
 
             {/* Logout */}
-            <div className="pt-4 border-t border-[#222e35] flex justify-between items-center">
+            <div className="pt-4 border-t border-wa-border flex justify-between items-center">
               <div>
-                <span className="text-sm font-medium text-[#e9edef] block">Log out</span>
-                <span className="text-xs text-[#8696a0]">End your session on this browser</span>
+                <span className="text-sm font-medium text-wa-text-primary block">Log out</span>
+                <span className="text-xs text-wa-text-secondary">End your session on this browser</span>
               </div>
               <button
                 onClick={logout}
-                className="px-4 py-2 bg-[#202c33] hover:bg-[#2a3942] text-[#e9edef] border border-[#222e35] rounded-lg text-xs font-medium flex items-center gap-2 transition-colors"
+                className="px-4 py-2 bg-wa-bg-header hover:bg-wa-bg-active text-wa-text-primary border border-wa-border rounded-lg text-xs font-medium flex items-center gap-2 transition-colors"
               >
                 <LogOut className="w-4 h-4" />
                 Log out
@@ -242,14 +370,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             </div>
 
             {/* MASTER PERMANENT ACCOUNT DELETION BUTTON */}
-            <div className="pt-6 border-t border-rose-500/20 bg-rose-950/20 -mx-6 -mb-6 p-6">
+            <div className="pt-6 border-t border-rose-500/20 bg-rose-500/10 -mx-6 -mb-6 p-6">
               <div className="flex items-start gap-3">
-                <div className="p-2.5 bg-rose-600/20 text-rose-400 rounded-lg shrink-0 mt-0.5">
+                <div className="p-2.5 bg-rose-600/20 text-rose-500 rounded-lg shrink-0 mt-0.5">
                   <AlertOctagon className="w-5 h-5" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-medium text-[#e9edef]">Delete account</h4>
-                  <p className="text-xs text-[#8696a0] mt-1 leading-relaxed">
+                  <h4 className="text-sm font-medium text-wa-text-primary">Delete account</h4>
+                  <p className="text-xs text-wa-text-secondary mt-1 leading-relaxed">
                     Completely and irreversibly erases all personal data, chats, friendships, call history,
                     media files, and sessions.
                   </p>
@@ -269,25 +397,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
       {/* MASTER ACCOUNT DELETION CONFIRMATION MODAL */}
       {showDeleteModal && (
-        <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-[60] flex items-center justify-center p-4 select-none">
-          <div className="bg-[#202c33] border border-rose-500/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden p-6 text-center">
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[60] flex items-center justify-center p-4 select-none">
+          <div className="bg-wa-bg-header border border-rose-500/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden p-6 text-center">
             <div className="w-16 h-16 rounded-full bg-rose-600/20 text-rose-500 flex items-center justify-center mx-auto mb-4 ring-4 ring-rose-500/30">
               <AlertOctagon className="w-8 h-8" />
             </div>
 
-            <h3 className="text-xl font-medium text-[#e9edef] mb-2">Permanent Account Deletion</h3>
+            <h3 className="text-xl font-medium text-wa-text-primary mb-2">Permanent Account Deletion</h3>
 
             {deletionError && (
-              <div className="mb-4 p-3 bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs rounded-lg">
+              <div className="mb-4 p-3 bg-rose-500/20 border border-rose-500/40 text-rose-500 text-xs rounded-lg">
                 {deletionError}
               </div>
             )}
 
             {deletionStep === 'WARNING' ? (
               <div className="space-y-4 text-left">
-                <div className="p-4 bg-[#111b21] border border-[#222e35] rounded-xl space-y-2 text-xs text-[#e9edef]">
-                  <p className="font-semibold text-rose-400">⚠️ This action CANNOT be undone!</p>
-                  <ul className="list-disc pl-4 space-y-1 text-[#8696a0]">
+                <div className="p-4 bg-wa-bg-panel border border-wa-border rounded-xl space-y-2 text-xs text-wa-text-primary">
+                  <p className="font-semibold text-rose-500">⚠️ This action CANNOT be undone!</p>
+                  <ul className="list-disc pl-4 space-y-1 text-wa-text-secondary">
                     <li>All your messages & attachments will be hard-deleted.</li>
                     <li>Your friend list will be completely wiped.</li>
                     <li>All group memberships will be terminated.</li>
@@ -299,7 +427,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   <button
                     type="button"
                     onClick={() => setShowDeleteModal(false)}
-                    className="flex-1 py-2.5 bg-[#2a3942] text-[#e9edef] rounded-lg font-medium text-xs hover:bg-[#374248] transition-colors"
+                    className="flex-1 py-2.5 bg-wa-bg-active text-wa-text-primary rounded-lg font-medium text-xs hover:opacity-90 transition-colors"
                   >
                     Cancel
                   </button>
@@ -315,17 +443,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               </div>
             ) : (
               <form onSubmit={handleConfirmMasterDeletion} className="space-y-4 text-left">
-                <p className="text-xs text-[#8696a0]">
+                <p className="text-xs text-wa-text-secondary">
                   Enter the 6-digit verification code sent to your phone number <strong>{user?.phoneNumber}</strong> and type the confirmation phrase.
                 </p>
 
                 {devOtp && (
-                  <div className="p-2 bg-[#00a884]/10 border border-[#00a884]/20 rounded-lg text-[#00a884] text-xs flex justify-between items-center">
+                  <div className="p-2 bg-wa-green/10 border border-wa-green/20 rounded-lg text-wa-green text-xs flex justify-between items-center">
                     <span>Dev OTP: <strong>{devOtp}</strong></span>
                     <button
                       type="button"
                       onClick={() => setDeletionOtp(devOtp)}
-                      className="px-2 py-0.5 bg-[#00a884] text-white font-medium rounded text-[10px]"
+                      className="px-2 py-0.5 bg-wa-green text-white font-medium rounded text-[10px]"
                     >
                       Fill
                     </button>
@@ -333,7 +461,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-[#8696a0] mb-1">
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-1">
                     6-Digit Verification Code
                   </label>
                   <input
@@ -343,15 +471,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     value={deletionOtp}
                     onChange={(e) => setDeletionOtp(e.target.value)}
                     placeholder="123456"
-                    className="w-full px-3 py-2.5 bg-[#111b21] border border-[#222e35] rounded-lg text-center text-[#e9edef] tracking-widest font-mono font-bold focus:outline-none focus:border-rose-500"
+                    className="w-full px-3 py-2.5 bg-wa-bg-panel border border-wa-border rounded-lg text-center text-wa-text-primary tracking-widest font-mono font-bold focus:outline-none focus:border-rose-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-[#8696a0] mb-1">
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-1">
                     Type exact confirmation phrase:
                   </label>
-                  <p className="text-[11px] font-mono text-rose-400 bg-[#111b21] p-2 rounded-lg border border-[#222e35] mb-2 select-all">
+                  <p className="text-[11px] font-mono text-rose-500 bg-wa-bg-panel p-2 rounded-lg border border-wa-border mb-2 select-all">
                     {ACCOUNT_DELETION_CONFIRM_PHRASE}
                   </p>
                   <input
@@ -360,7 +488,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     value={confirmationPhrase}
                     onChange={(e) => setConfirmationPhrase(e.target.value)}
                     placeholder={ACCOUNT_DELETION_CONFIRM_PHRASE}
-                    className="w-full px-3 py-2.5 bg-[#111b21] border border-[#222e35] rounded-lg text-[#e9edef] text-xs font-mono focus:outline-none focus:border-rose-500"
+                    className="w-full px-3 py-2.5 bg-wa-bg-panel border border-wa-border rounded-lg text-wa-text-primary text-xs font-mono focus:outline-none focus:border-rose-500"
                   />
                 </div>
 
@@ -371,7 +499,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       setDeletionStep('WARNING');
                       setShowDeleteModal(false);
                     }}
-                    className="flex-1 py-2.5 bg-[#2a3942] text-[#e9edef] rounded-lg font-medium text-xs hover:bg-[#374248] transition-colors"
+                    className="flex-1 py-2.5 bg-wa-bg-active text-wa-text-primary rounded-lg font-medium text-xs hover:opacity-90 transition-colors"
                   >
                     Cancel
                   </button>

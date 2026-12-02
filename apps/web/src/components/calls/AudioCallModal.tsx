@@ -79,9 +79,9 @@ export const AudioCallModal: React.FC = () => {
   return (
     <>
       {callNotice && (
-        <div className="fixed top-4 right-4 z-50 bg-[#202c33] border border-[#00a884]/40 text-[#e9edef] px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-3 text-xs">
+        <div className="fixed top-4 right-4 z-50 bg-wa-bg-header border border-wa-green/40 text-wa-text-primary px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-3 text-xs">
           <span>{callNotice}</span>
-          <button onClick={clearCallNotice} className="text-[#8696a0] hover:text-white">
+          <button onClick={clearCallNotice} className="text-wa-text-secondary hover:text-white">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -90,20 +90,20 @@ export const AudioCallModal: React.FC = () => {
       {/* 1. Incoming Call Prompt */}
       {incomingCall && (
         <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-[#202c33] border border-[#222e35] rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl">
-            <div className="w-20 h-20 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center mx-auto mb-4 ring-4 ring-[#00a884]/30">
+          <div className="bg-wa-bg-header border border-wa-border rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl">
+            <div className="w-20 h-20 rounded-full bg-wa-green/20 text-wa-green flex items-center justify-center mx-auto mb-4 ring-4 ring-wa-green/30">
               {incomingCall.isGroupInvite ? (
                 <Users className="w-10 h-10 animate-pulse" />
               ) : (
                 <Phone className="w-10 h-10 animate-pulse" />
               )}
             </div>
-            <h3 className="text-xl font-medium text-[#e9edef] mb-1">
+            <h3 className="text-xl font-medium text-wa-text-primary mb-1">
               {incomingCall.isGroupInvite
                 ? 'Group Audio Call Invitation'
                 : incomingCall.callRecord?.caller?.profile?.displayName || 'Incoming Audio Call'}
             </h3>
-            <p className="text-sm text-[#8696a0] mb-8">
+            <p className="text-sm text-wa-text-secondary mb-8">
               {incomingCall.isGroupInvite
                 ? 'Encrypted LiveKit SFU voice session'
                 : 'Zookd Messenger encrypted WebRTC audio call'}
@@ -120,7 +120,7 @@ export const AudioCallModal: React.FC = () => {
               <button
                 onClick={acceptCall}
                 title="Accept"
-                className="w-14 h-14 rounded-full bg-[#00a884] hover:bg-[#02906f] text-white font-bold flex items-center justify-center shadow-lg shadow-[#00a884]/30 transition-all"
+                className="w-14 h-14 rounded-full bg-wa-green hover:bg-wa-green-dark text-white font-bold flex items-center justify-center shadow-lg shadow-wa-green/30 transition-all"
               >
                 <Phone className="w-6 h-6" />
               </button>
@@ -131,9 +131,9 @@ export const AudioCallModal: React.FC = () => {
 
       {/* 2. Active Call Window */}
       {activeCall && (
-        <div className="fixed bottom-6 right-6 bg-[#202c33] border border-[#222e35] rounded-3xl p-5 shadow-2xl z-50 w-84 text-center ring-1 ring-[#00a884]/25">
-          <div className="flex items-center justify-between text-[11px] text-[#8696a0] mb-3">
-            <span className="inline-flex items-center gap-1 text-[#00a884]">
+        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-border rounded-3xl p-5 shadow-2xl z-50 w-84 text-center ring-1 ring-wa-green/25">
+          <div className="flex items-center justify-between text-[11px] text-wa-text-secondary mb-3">
+            <span className="inline-flex items-center gap-1 text-wa-green">
               <ShieldCheck className="w-3.5 h-3.5" />
               {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'P2P Encrypted'}
             </span>
@@ -152,7 +152,7 @@ export const AudioCallModal: React.FC = () => {
             </span>
           </div>
 
-          <div className="w-14 h-14 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center mx-auto mb-2.5">
+          <div className="w-14 h-14 rounded-full bg-wa-green/20 text-wa-green flex items-center justify-center mx-auto mb-2.5">
             {callMode === CallMode.SFU_GROUP ? (
               <Users className="w-7 h-7" />
             ) : (
@@ -160,26 +160,26 @@ export const AudioCallModal: React.FC = () => {
             )}
           </div>
 
-          <h4 className="text-base font-medium text-[#e9edef]">
+          <h4 className="text-base font-medium text-wa-text-primary">
             {callMode === CallMode.SFU_GROUP
               ? `Group Call (${sfuParticipants.length || 1})`
               : activeCall.callerId === user?.id
               ? activeCall.recipient?.profile?.displayName || 'Friend'
               : activeCall.caller?.profile?.displayName || 'Friend'}
           </h4>
-          <p className="text-xs text-[#00a884] font-mono mt-1">
+          <p className="text-xs text-wa-green font-mono mt-1">
             {isConnected ? formatDuration(duration) : activeCall.status}
           </p>
 
           {/* Active SFU Participants */}
           {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
-            <div className="mt-3 max-h-28 overflow-y-auto bg-[#111b21] rounded-xl p-2 space-y-1 text-left">
+            <div className="mt-3 max-h-28 overflow-y-auto bg-wa-bg-panel rounded-xl p-2 space-y-1 text-left">
               {sfuParticipants.map((p) => (
                 <div key={p.userId} className="flex items-center justify-between text-xs px-2 py-1">
-                  <span className={`truncate ${p.isSpeaking ? 'text-[#25d366] font-medium' : 'text-[#e9edef]'}`}>
+                  <span className={`truncate ${p.isSpeaking ? 'text-wa-green-light font-medium' : 'text-wa-text-primary'}`}>
                     {p.name}
                   </span>
-                  <span className="text-[10px] text-[#8696a0]">
+                  <span className="text-[10px] text-wa-text-secondary">
                     {p.isMuted ? 'Muted' : p.isSpeaking ? 'Speaking' : 'Live'}
                   </span>
                 </div>
@@ -189,8 +189,8 @@ export const AudioCallModal: React.FC = () => {
 
           {/* Audio Output Device Picker */}
           {showAudioMenu && audioDevices.length > 0 && (
-            <div className="mt-3 bg-[#111b21] border border-[#2a3942] rounded-xl p-2 text-left text-xs space-y-1">
-              <div className="text-[10px] uppercase text-[#8696a0] px-1">Audio Output</div>
+            <div className="mt-3 bg-wa-bg-panel border border-wa-bg-active rounded-xl p-2 text-left text-xs space-y-1">
+              <div className="text-[10px] uppercase text-wa-text-secondary px-1">Audio Output</div>
               {audioDevices.map((d) => (
                 <button
                   key={d.deviceId}
@@ -200,8 +200,8 @@ export const AudioCallModal: React.FC = () => {
                   }}
                   className={`w-full text-left px-2 py-1 rounded truncate ${
                     selectedSinkId === d.deviceId
-                      ? 'bg-[#00a884]/20 text-[#00a884]'
-                      : 'text-[#e9edef] hover:bg-[#202c33]'
+                      ? 'bg-wa-green/20 text-wa-green'
+                      : 'text-wa-text-primary hover:bg-wa-bg-header'
                   }`}
                 >
                   {d.label || `Speaker (${d.deviceId.slice(0, 6)})`}
@@ -216,7 +216,7 @@ export const AudioCallModal: React.FC = () => {
               onClick={toggleMute}
               title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
               className={`p-3 rounded-full transition-colors ${
-                isMuted ? 'bg-rose-600/20 text-rose-400' : 'bg-[#111b21] text-[#aebac1] hover:text-white'
+                isMuted ? 'bg-rose-600/20 text-rose-400' : 'bg-wa-bg-panel text-wa-text-secondary hover:text-white'
               }`}
             >
               {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
@@ -225,7 +225,7 @@ export const AudioCallModal: React.FC = () => {
             <button
               onClick={openAddParticipant}
               title="Add participant to active call"
-              className="p-3 rounded-full bg-[#111b21] text-[#aebac1] hover:text-[#00a884] transition-colors"
+              className="p-3 rounded-full bg-wa-bg-panel text-wa-text-secondary hover:text-wa-green transition-colors"
             >
               <UserPlus className="w-5 h-5" />
             </button>
@@ -234,7 +234,7 @@ export const AudioCallModal: React.FC = () => {
               <button
                 onClick={() => setShowAudioMenu(!showAudioMenu)}
                 title="Switch audio output device"
-                className="p-3 rounded-full bg-[#111b21] text-[#aebac1] hover:text-white transition-colors"
+                className="p-3 rounded-full bg-wa-bg-panel text-wa-text-secondary hover:text-white transition-colors"
               >
                 <Volume2 className="w-5 h-5" />
               </button>
@@ -254,19 +254,19 @@ export const AudioCallModal: React.FC = () => {
       {/* 3. Add Participant Modal During Active Call */}
       {showAddParticipant && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#202c33] border border-[#222e35] rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
-            <div className="p-4 border-b border-[#222e35] flex items-center justify-between">
-              <h3 className="text-sm font-medium text-[#e9edef] flex items-center gap-2">
-                <UserPlus className="w-4 h-4 text-[#00a884]" />
+          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-wa-border flex items-center justify-between">
+              <h3 className="text-sm font-medium text-wa-text-primary flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-wa-green" />
                 Add Participant to Call
               </h3>
-              <button onClick={() => setShowAddParticipant(false)} className="text-[#8696a0] hover:text-white">
+              <button onClick={() => setShowAddParticipant(false)} className="text-wa-text-secondary hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-3 max-h-72 overflow-y-auto space-y-1.5 bg-[#111b21]">
+            <div className="p-3 max-h-72 overflow-y-auto space-y-1.5 bg-wa-bg-panel">
               {friends.length === 0 ? (
-                <p className="text-xs text-[#8696a0] text-center py-4">No accepted friends available to invite.</p>
+                <p className="text-xs text-wa-text-secondary text-center py-4">No accepted friends available to invite.</p>
               ) : (
                 friends
                   .filter(
@@ -279,13 +279,13 @@ export const AudioCallModal: React.FC = () => {
                     <button
                       key={f.id}
                       onClick={() => handleInviteFriend(f.friendId)}
-                      className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#202c33] hover:bg-[#2a3942] text-left transition-colors"
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl bg-wa-bg-header hover:bg-wa-bg-active text-left transition-colors"
                     >
                       <div>
-                        <p className="text-sm text-[#e9edef]">{f.friend.profile?.displayName || 'Friend'}</p>
-                        <p className="text-xs text-[#8696a0]">@{f.friend.profile?.username}</p>
+                        <p className="text-sm text-wa-text-primary">{f.friend.profile?.displayName || 'Friend'}</p>
+                        <p className="text-xs text-wa-text-secondary">@{f.friend.profile?.username}</p>
                       </div>
-                      <span className="text-xs px-2.5 py-1 rounded-full bg-[#00a884]/20 text-[#00a884] font-medium">
+                      <span className="text-xs px-2.5 py-1 rounded-full bg-wa-green/20 text-wa-green font-medium">
                         Invite
                       </span>
                     </button>

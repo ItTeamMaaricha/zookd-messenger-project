@@ -1,14 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
 import { useRouter } from 'expo-router';
 import { apiClient } from '../_layout';
-import { Friendship } from '@messenger/shared';
+import { Friendship, ThemePalette } from '@messenger/shared';
+import { useMobileTheme } from '../../lib/theme';
 
 export default function NewGroupScreen() {
   const [name, setName] = useState('');
   const [friends, setFriends] = useState<Friendship[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const router = useRouter();
+  const { palette } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
 
   useEffect(() => {
     apiClient.getFriends().then((res) => {
@@ -56,7 +59,7 @@ export default function NewGroupScreen() {
         value={name}
         onChangeText={setName}
         placeholder="Group subject"
-        placeholderTextColor="#8696a0"
+        placeholderTextColor={palette.textSecondary}
       />
 
       <Text style={styles.label}>SELECT MEMBERS ({selectedIds.length})</Text>
@@ -84,37 +87,38 @@ export default function NewGroupScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#111b21', padding: 16 },
-  input: {
-    backgroundColor: '#1f2c34',
-    borderRadius: 12,
-    padding: 14,
-    color: '#e9edef',
-    marginBottom: 16,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  label: { color: '#8696a0', fontSize: 11, fontWeight: 'bold', marginBottom: 8 },
-  item: {
-    padding: 14,
-    backgroundColor: '#1f2c34',
-    borderRadius: 10,
-    marginBottom: 6,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  itemSelected: {
-    backgroundColor: 'rgba(0, 168, 132, 0.25)',
-    borderColor: '#00a884',
-  },
-  itemName: { color: '#e9edef', fontSize: 14, fontWeight: '500' },
-  createBtn: {
-    backgroundColor: '#00a884',
-    paddingVertical: 14,
-    borderRadius: 24,
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  createBtnText: { color: '#ffffff', fontWeight: 'bold' },
-});
+const createStyles = (palette: ThemePalette) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: palette.bgPanel, padding: 16 },
+    input: {
+      backgroundColor: palette.bgHeader,
+      borderRadius: 12,
+      padding: 14,
+      color: palette.textPrimary,
+      marginBottom: 16,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    label: { color: palette.textSecondary, fontSize: 11, fontWeight: 'bold', marginBottom: 8 },
+    item: {
+      padding: 14,
+      backgroundColor: palette.bgHeader,
+      borderRadius: 10,
+      marginBottom: 6,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    itemSelected: {
+      backgroundColor: `${palette.primaryColor.primary}33`,
+      borderColor: palette.primaryColor.primary,
+    },
+    itemName: { color: palette.textPrimary, fontSize: 14, fontWeight: '500' },
+    createBtn: {
+      backgroundColor: palette.primaryColor.primary,
+      paddingVertical: 14,
+      borderRadius: 24,
+      alignItems: 'center',
+      marginTop: 12,
+    },
+    createBtnText: { color: '#ffffff', fontWeight: 'bold' },
+  });

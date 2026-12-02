@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import Svg, { Path, Defs, LinearGradient, Stop } from 'react-native-svg';
 import { BRAND_CONFIG } from '@messenger/shared';
+import { useMobileTheme } from '../lib/theme';
 
 export { BRAND_CONFIG };
 export const APP_NAME = BRAND_CONFIG.displayName;
@@ -26,8 +27,9 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   showTagline = false,
   color,
 }) => {
-  const primaryColor = color || BRAND_CONFIG.colors.primary;
-  const secondaryColor = BRAND_CONFIG.colors.primaryLight;
+  const { palette } = useMobileTheme();
+  const primaryColor = color || palette.primaryColor.primary;
+  const secondaryColor = color || palette.primaryColor.primaryLight;
 
   const IconSvg = (
     <Svg
@@ -56,8 +58,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   if (variant === 'text') {
     return (
       <View style={styles.row}>
-        <Text style={styles.brandBold}>zookd </Text>
-        <Text style={styles.brandLight}>messenger</Text>
+        <Text style={[styles.brandBold, { color: primaryColor }]}>zookd </Text>
+        <Text style={[styles.brandLight, { color: palette.textPrimary }]}>messenger</Text>
       </View>
     );
   }
@@ -68,11 +70,11 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         {IconSvg}
         <View style={styles.stackedTextContainer}>
           <View style={styles.row}>
-            <Text style={[styles.brandBold, styles.largeText]}>zookd </Text>
-            <Text style={[styles.brandLight, styles.largeText]}>messenger</Text>
+            <Text style={[styles.brandBold, styles.largeText, { color: primaryColor }]}>zookd </Text>
+            <Text style={[styles.brandLight, styles.largeText, { color: palette.textPrimary }]}>messenger</Text>
           </View>
           {showTagline && (
-            <Text style={styles.tagline}>{BRAND_CONFIG.tagline}</Text>
+            <Text style={[styles.tagline, { color: palette.textSecondary }]}>{BRAND_CONFIG.tagline}</Text>
           )}
         </View>
       </View>
@@ -85,8 +87,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       {IconSvg}
       <View style={styles.headerTextWrap}>
         <Text style={styles.headerTitle}>
-          <Text style={styles.brandBold}>zookd </Text>
-          <Text style={styles.brandLight}>messenger</Text>
+          <Text style={[styles.brandBold, { color: primaryColor }]}>zookd </Text>
+          <Text style={[styles.brandLight, { color: palette.textPrimary }]}>messenger</Text>
         </Text>
       </View>
     </View>

@@ -405,6 +405,8 @@ export class AuthService {
               ...user.profile,
               lastSeenAt: user.profile.lastSeenAt?.toISOString() || null,
               lastSeenPrivacy: user.profile.lastSeenPrivacy as any,
+              themeMode: (user.profile.themeMode || 'DARK') as any,
+              primaryColor: (user.profile.primaryColor || 'emerald') as any,
             }
           : null,
       },
@@ -464,6 +466,8 @@ export class AuthService {
                 ...session.user.profile,
                 lastSeenAt: session.user.profile.lastSeenAt?.toISOString() || null,
                 lastSeenPrivacy: session.user.profile.lastSeenPrivacy as any,
+                themeMode: (session.user.profile.themeMode || 'DARK') as any,
+                primaryColor: (session.user.profile.primaryColor || 'emerald') as any,
               }
             : null,
         },

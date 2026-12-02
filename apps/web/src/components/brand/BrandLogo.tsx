@@ -34,8 +34,8 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
     xl: 64,
   }[size];
 
-  const primaryColor = color || BRAND_CONFIG.colors.primary;
-  const accentColor = BRAND_CONFIG.colors.accent;
+  const primaryColor = color || 'rgb(var(--wa-primary-rgb))';
+  const secondaryColor = color ? color : 'rgb(var(--wa-primary-light-rgb))';
 
   // Icon SVG
   const IconSvg = (
@@ -50,10 +50,10 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       <defs>
         <linearGradient id="zookdBrandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
           <stop offset="0%" stopColor={primaryColor} />
-          <stop offset="100%" stopColor={BRAND_CONFIG.colors.primaryLight} />
+          <stop offset="100%" stopColor={secondaryColor} />
         </linearGradient>
         <filter id="zookdGlow" x="-10%" y="-10%" width="120%" height="120%">
-          <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor={primaryColor} floodOpacity="0.3" />
+          <feDropShadow dx="0" dy="2" stdDeviation="3" floodColor="#000000" floodOpacity="0.2" />
         </filter>
       </defs>
       {/* Outer Glow & Shadow Base */}
@@ -69,15 +69,15 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   const BrandText = (
     <div className="flex flex-col leading-tight select-none">
       <div className="flex items-center gap-1.5">
-        <span className="font-extrabold tracking-tight text-[#e9edef] text-[18px]">
+        <span className="font-extrabold tracking-tight text-wa-text-primary text-[18px]">
           zookd
         </span>
-        <span className="font-light tracking-wide text-[#00a884] text-[18px]">
+        <span className="font-light tracking-wide text-wa-green text-[18px]">
           messenger
         </span>
       </div>
       {showTagline && (
-        <span className="text-[12px] text-[#8696a0] font-normal tracking-normal mt-0.5">
+        <span className="text-[12px] text-wa-text-secondary font-normal tracking-normal mt-0.5">
           {BRAND_CONFIG.tagline}
         </span>
       )}
@@ -97,12 +97,12 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
       <div className={`flex flex-col items-center text-center gap-3 select-none ${className}`}>
         {IconSvg}
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#e9edef] flex items-center justify-center gap-1.5">
-            <span className="font-extrabold text-[#e9edef]">zookd</span>
-            <span className="font-light text-[#00a884]">messenger</span>
+          <h1 className="text-2xl font-bold tracking-tight text-wa-text-primary flex items-center justify-center gap-1.5">
+            <span className="font-extrabold text-wa-text-primary">zookd</span>
+            <span className="font-light text-wa-green">messenger</span>
           </h1>
           {showTagline && (
-            <p className="text-sm text-[#8696a0] mt-1 max-w-xs">{BRAND_CONFIG.tagline}</p>
+            <p className="text-sm text-wa-text-secondary mt-1 max-w-xs">{BRAND_CONFIG.tagline}</p>
           )}
         </div>
       </div>

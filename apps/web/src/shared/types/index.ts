@@ -7,6 +7,7 @@ import {
   FriendRequestStatus,
   GroupRole,
 } from '../constants/index.js';
+import { PrimaryColorId, ThemeMode } from '../constants/brand.js';
 
 export interface User {
   id: string;
@@ -29,6 +30,8 @@ export interface UserProfile {
   isOnlineVisible: boolean;
   lastSeenPrivacy: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
   readReceiptsEnabled: boolean;
+  themeMode?: ThemeMode;
+  primaryColor?: PrimaryColorId;
 }
 
 export interface Friendship {

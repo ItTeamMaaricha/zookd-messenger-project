@@ -20,6 +20,15 @@ export class UsersController {
     }
   }
 
+  async updateAppearance(req: Request, res: Response): Promise<void> {
+    try {
+      const updated = await usersService.updateAppearance(req.user!.id, req.body);
+      res.status(200).json({ success: true, data: updated });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
   async searchUsers(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const query = (req.query.query as string) || '';

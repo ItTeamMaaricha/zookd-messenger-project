@@ -1,11 +1,12 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiClient, socketManager, useAuth } from '../_layout';
-import { Conversation, ConversationType, Message } from '@messenger/shared';
+import { Conversation, ConversationType, Message, ThemePalette } from '@messenger/shared';
 import { ArrowLeft, Phone, Send, CheckCheck } from 'lucide-react-native';
 import { mobileE2ee } from '../../lib/e2eeMobile';
+import { useMobileTheme } from '../../lib/theme';
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -19,6 +20,8 @@ export default function ChatScreen() {
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { user } = useAuth();
   const router = useRouter();
+  const { palette } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
 
   useEffect(() => {
     if (!user) return;
@@ -201,7 +204,7 @@ export default function ChatScreen() {
             onPress={() => router.back()}
             accessibilityLabel="Back"
           >
-            <ArrowLeft color="#e9edef" size={22} />
+            <ArrowLeft color={palette.textPrimary} size={22} />
           </TouchableOpacity>
 
           <View style={styles.avatar}>
@@ -232,12 +235,12 @@ export default function ChatScreen() {
             onPress={handleCall}
             accessibilityLabel="Audio Call"
           >
-            <Phone color="#00a884" size={20} />
+            <Phone color={palette.primaryColor.primary} size={20} />
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Messages List on WhatsApp Dark Wallpaper */}
+      {/* Messages List on WhatsApp Wallpaper */}
       <FlatList
         data={messages}
         inverted
@@ -247,11 +250,11 @@ export default function ChatScreen() {
           const isMe = item.senderId === user?.id;
           return (
             <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
-              <Text style={styles.bubbleText}>
+              <Text style={[styles.bubbleText, isMe && { color: palette.bubbleOutText }]}>
                 {decryptedMap[item.id] ?? item.content}
               </Text>
               <View style={styles.timeRow}>
-                <Text style={styles.bubbleTime}>
+                <Text style={[styles.bubbleTime, isMe && { color: palette.bubbleOutMuted }]}>
                   {new Date(item.createdAt).toLocaleTimeString([], {
                     hour: '2-digit',
                     minute: '2-digit',
@@ -259,7 +262,7 @@ export default function ChatScreen() {
                   })}
                 </Text>
                 {isMe && (
-                  <CheckCheck color="#53bdeb" size={14} style={{ marginLeft: 4 }} />
+                  <CheckCheck color={palette.blueCheck} size={14} style={{ marginLeft: 4 }} />
                 )}
               </View>
             </View>
@@ -275,7 +278,7 @@ export default function ChatScreen() {
             value={text}
             onChangeText={handleTextChange}
             placeholder="Message"
-            placeholderTextColor="#8696a0"
+            placeholderTextColor={palette.textSecondary}
           />
         </View>
         <TouchableOpacity style={styles.sendBtn} onPress={handleSend}>
@@ -286,138 +289,141 @@ export default function ChatScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#0b141a',
-  },
-  header: {
-    height: 60,
-    backgroundColor: '#1f2c34',
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#222e35',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 10,
-  },
-  headerLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-  },
-  backBtn: {
-    padding: 6,
-    marginRight: 4,
-  },
-  avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: '#6b7c85',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 10,
-    position: 'relative',
-  },
-  avatarText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  onlineBadge: {
-    position: 'absolute',
-    bottom: -1,
-    right: -1,
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: '#25d366',
-    borderWidth: 1.5,
-    borderColor: '#1f2c34',
-  },
-  headerInfo: {
-    flex: 1,
-  },
-  headerTitle: {
-    color: '#e9edef',
-    fontSize: 16,
-    fontWeight: '500',
-  },
-  headerSubtitle: {
-    color: '#8696a0',
-    fontSize: 12,
-  },
-  onlineSubtitle: {
-    color: '#00a884',
-    fontWeight: '500',
-  },
-  callBtn: {
-    padding: 10,
-  },
-  messagesList: {
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-  },
-  bubble: {
-    maxWidth: '82%',
-    paddingHorizontal: 12,
-    paddingTop: 8,
-    paddingBottom: 6,
-    borderRadius: 10,
-    marginVertical: 3,
-  },
-  bubbleMe: {
-    backgroundColor: '#005c4b',
-    alignSelf: 'flex-end',
-    borderTopRightRadius: 2,
-  },
-  bubbleThem: {
-    backgroundColor: '#202c33',
-    alignSelf: 'flex-start',
-    borderTopLeftRadius: 2,
-  },
-  bubbleText: {
-    color: '#e9edef',
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  timeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    alignSelf: 'flex-end',
-    marginTop: 2,
-  },
-  bubbleTime: {
-    fontSize: 11,
-    color: '#8696a0',
-  },
-  inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 8,
-    paddingTop: 6,
-    backgroundColor: '#0b141a',
-  },
-  inputWrapper: {
-    flex: 1,
-    backgroundColor: '#202c33',
-    borderRadius: 24,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-  },
-  input: {
-    color: '#e9edef',
-    fontSize: 15,
-    padding: 0,
-  },
-  sendBtn: {
-    backgroundColor: '#00a884',
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-});
+const createStyles = (palette: ThemePalette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: palette.bgChat,
+    },
+    header: {
+      height: 60,
+      backgroundColor: palette.bgHeader,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 10,
+    },
+    headerLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flex: 1,
+    },
+    backBtn: {
+      padding: 6,
+      marginRight: 4,
+    },
+    avatar: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: '#6b7c85',
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginRight: 10,
+      position: 'relative',
+    },
+    avatarText: {
+      color: '#ffffff',
+      fontSize: 16,
+      fontWeight: 'bold',
+    },
+    onlineBadge: {
+      position: 'absolute',
+      bottom: -1,
+      right: -1,
+      width: 10,
+      height: 10,
+      borderRadius: 5,
+      backgroundColor: palette.primaryColor.primaryLight,
+      borderWidth: 1.5,
+      borderColor: palette.bgHeader,
+    },
+    headerInfo: {
+      flex: 1,
+    },
+    headerTitle: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontWeight: '500',
+    },
+    headerSubtitle: {
+      color: palette.textSecondary,
+      fontSize: 12,
+    },
+    onlineSubtitle: {
+      color: palette.primaryColor.primary,
+      fontWeight: '500',
+    },
+    callBtn: {
+      padding: 10,
+    },
+    messagesList: {
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+    },
+    bubble: {
+      maxWidth: '82%',
+      paddingHorizontal: 12,
+      paddingTop: 8,
+      paddingBottom: 6,
+      borderRadius: 10,
+      marginVertical: 3,
+    },
+    bubbleMe: {
+      backgroundColor: palette.bubbleOut,
+      alignSelf: 'flex-end',
+      borderTopRightRadius: 2,
+    },
+    bubbleThem: {
+      backgroundColor: palette.bubbleIn,
+      alignSelf: 'flex-start',
+      borderTopLeftRadius: 2,
+    },
+    bubbleText: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      lineHeight: 20,
+    },
+    timeRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      alignSelf: 'flex-end',
+      marginTop: 2,
+    },
+    bubbleTime: {
+      fontSize: 11,
+      color: palette.textSecondary,
+    },
+    inputContainer: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 8,
+      paddingTop: 6,
+      backgroundColor: palette.bgChat,
+    },
+    inputWrapper: {
+      flex: 1,
+      backgroundColor: palette.bgInput,
+      borderRadius: 24,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      borderWidth: palette.isDark ? 0 : 0.5,
+      borderColor: palette.border,
+    },
+    input: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      padding: 0,
+    },
+    sendBtn: {
+      backgroundColor: palette.primaryColor.primary,
+      width: 46,
+      height: 46,
+      borderRadius: 23,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+  });

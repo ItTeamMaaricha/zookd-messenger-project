@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -13,16 +13,41 @@ import { useAuth, apiClient } from '../_layout';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   MAX_FRIENDS_LIMIT,
+  ThemePalette,
 } from '@messenger/shared';
-import { AlertOctagon, Trash2 } from 'lucide-react-native';
+import { useMobileTheme } from '../../lib/theme';
+import { Check, Moon, Sun, Palette } from 'lucide-react-native';
 
 export default function SettingsScreen() {
   const { user, logout } = useAuth();
+  const {
+    themeMode,
+    primaryColor,
+    colorOptions,
+    palette,
+    savingAppearance,
+    setThemeMode,
+    setPrimaryColor,
+  } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
+
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionOtp, setDeletionOtp] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [appearanceSaved, setAppearanceSaved] = useState(false);
+
+  const handleAppearance = async (action: () => Promise<void>) => {
+    setAppearanceSaved(false);
+    try {
+      await action();
+      setAppearanceSaved(true);
+      setTimeout(() => setAppearanceSaved(false), 1800);
+    } catch (err: any) {
+      Alert.alert('Appearance Error', err?.message || 'Failed to save appearance preference');
+    }
+  };
 
   const handleRequestDeletion = async () => {
     try {
@@ -66,6 +91,79 @@ export default function SettingsScreen() {
           <Text style={styles.name}>{user?.profile?.displayName}</Text>
           <Text style={styles.username}>@{user?.profile?.username}</Text>
           <Text style={styles.phone}>{user?.phoneNumber}</Text>
+        </View>
+      </View>
+
+      {/* Appearance & Theme Settings */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenter}>
+            <Palette color={palette.primaryColor.primary} size={16} />
+            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>APPEARANCE</Text>
+          </View>
+          {(savingAppearance || appearanceSaved) && (
+            <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>
+              {savingAppearance ? 'Saving...' : 'Saved ✓'}
+            </Text>
+          )}
+        </View>
+
+        <Text style={styles.subLabel}>Theme Mode</Text>
+        <View style={styles.modeRow}>
+          <TouchableOpacity
+            style={[
+              styles.modeBtn,
+              themeMode === 'DARK' && {
+                borderColor: palette.primaryColor.primary,
+                backgroundColor: `${palette.primaryColor.primary}1F`,
+              },
+            ]}
+            onPress={() => handleAppearance(() => setThemeMode('DARK'))}
+          >
+            <Moon color={themeMode === 'DARK' ? palette.primaryColor.primary : palette.textSecondary} size={16} />
+            <Text style={styles.modeBtnText}>Dark</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.modeBtn,
+              themeMode === 'LIGHT' && {
+                borderColor: palette.primaryColor.primary,
+                backgroundColor: `${palette.primaryColor.primary}1F`,
+              },
+            ]}
+            onPress={() => handleAppearance(() => setThemeMode('LIGHT'))}
+          >
+            <Sun color={themeMode === 'LIGHT' ? palette.primaryColor.primary : palette.textSecondary} size={16} />
+            <Text style={styles.modeBtnText}>Light</Text>
+          </TouchableOpacity>
+        </View>
+
+        <Text style={[styles.subLabel, { marginTop: 12 }]}>Primary Color</Text>
+        <View style={styles.swatchGrid}>
+          {colorOptions.map((opt) => {
+            const selected = primaryColor === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                style={[
+                  styles.swatchChip,
+                  selected && {
+                    borderColor: palette.primaryColor.primary,
+                    backgroundColor: `${palette.primaryColor.primary}1A`,
+                  },
+                ]}
+                onPress={() => handleAppearance(() => setPrimaryColor(opt.id))}
+              >
+                <View style={[styles.swatchDot, { backgroundColor: opt.primary }]}>
+                  {selected && <Check color="#ffffff" size={12} />}
+                </View>
+                <Text style={styles.swatchLabel} numberOfLines={1}>
+                  {opt.label}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
         </View>
       </View>
 
@@ -116,7 +214,7 @@ export default function SettingsScreen() {
               value={deletionOtp}
               onChangeText={setDeletionOtp}
               placeholder="6-Digit OTP"
-              placeholderTextColor="#8696a0"
+              placeholderTextColor={palette.textSecondary}
               keyboardType="number-pad"
             />
 
@@ -126,7 +224,7 @@ export default function SettingsScreen() {
               value={confirmPhrase}
               onChangeText={setConfirmPhrase}
               placeholder={ACCOUNT_DELETION_CONFIRM_PHRASE}
-              placeholderTextColor="#8696a0"
+              placeholderTextColor={palette.textSecondary}
             />
 
             <View style={styles.modalActions}>
@@ -153,111 +251,173 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#111b21', padding: 16 },
-  card: {
-    backgroundColor: '#1f2c34',
-    padding: 16,
-    borderRadius: 14,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    marginBottom: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-  },
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#6b7c85',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  avatarText: {
-    color: '#ffffff',
-    fontSize: 22,
-    fontWeight: 'bold',
-  },
-  name: { color: '#e9edef', fontSize: 17, fontWeight: '500' },
-  username: { color: '#8696a0', fontSize: 13, marginTop: 1 },
-  phone: { color: '#00a884', fontSize: 13, fontFamily: 'monospace', marginTop: 3 },
-  cardTitle: { color: '#8696a0', fontSize: 11, fontWeight: 'bold', letterSpacing: 0.5 },
-  cardValue: { color: '#e9edef', fontSize: 15, fontWeight: '500', marginTop: 4 },
-  logoutBtn: {
-    backgroundColor: '#1f2c34',
-    paddingVertical: 14,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginBottom: 24,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  logoutBtnText: { color: '#ef4444', fontWeight: '600', fontSize: 15 },
-  dangerZone: {
-    backgroundColor: 'rgba(239, 68, 68, 0.08)',
-    borderColor: 'rgba(239, 68, 68, 0.25)',
-    borderWidth: 0.5,
-    padding: 16,
-    borderRadius: 14,
-    marginBottom: 40,
-  },
-  dangerTitle: { color: '#ef4444', fontSize: 11, fontWeight: 'bold', letterSpacing: 0.5 },
-  dangerDesc: { color: '#8696a0', fontSize: 12, marginTop: 4, marginBottom: 14, lineHeight: 18 },
-  deleteBtn: {
-    backgroundColor: '#ef4444',
-    paddingVertical: 12,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  deleteBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
-  modalBg: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.85)',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  modalCard: {
-    backgroundColor: '#1f2c34',
-    padding: 20,
-    borderRadius: 16,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  modalTitle: { color: '#e9edef', fontSize: 17, fontWeight: '600', textAlign: 'center' },
-  modalSubtitle: { color: '#8696a0', fontSize: 12, textAlign: 'center', marginVertical: 8 },
-  devOtpBanner: {
-    backgroundColor: 'rgba(0, 168, 132, 0.1)',
-    padding: 8,
-    borderRadius: 8,
-    marginBottom: 10,
-  },
-  devOtpText: { color: '#00a884', fontSize: 12, textAlign: 'center', fontWeight: 'bold' },
-  modalInput: {
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 8,
-    padding: 12,
-    color: '#e9edef',
-    marginBottom: 12,
-  },
-  phraseLabel: { color: '#ef4444', fontSize: 11, marginBottom: 4, fontWeight: 'bold' },
-  modalActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
-  cancelBtn: {
-    flex: 1,
-    backgroundColor: '#202c33',
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  cancelBtnText: { color: '#8696a0', fontWeight: '600', fontSize: 13 },
-  confirmDeleteBtn: {
-    flex: 1,
-    backgroundColor: '#ef4444',
-    paddingVertical: 12,
-    borderRadius: 8,
-    alignItems: 'center',
-  },
-  confirmDeleteText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
-});
+const createStyles = (palette: ThemePalette) =>
+  StyleSheet.create({
+    container: { flex: 1, backgroundColor: palette.bgPanel, padding: 16 },
+    card: {
+      backgroundColor: palette.bgHeader,
+      padding: 16,
+      borderRadius: 14,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      marginBottom: 14,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+    },
+    sectionCard: {
+      backgroundColor: palette.bgHeader,
+      padding: 16,
+      borderRadius: 14,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      marginBottom: 14,
+    },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 10,
+    },
+    rowCenter: { flexDirection: 'row', alignItems: 'center' },
+    savedBadge: { fontSize: 12, fontWeight: '600' },
+    subLabel: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: '500',
+      marginBottom: 8,
+    },
+    modeRow: { flexDirection: 'row', gap: 10 },
+    modeBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+      paddingVertical: 10,
+      borderRadius: 10,
+      backgroundColor: palette.bgPanel,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    modeBtnText: { color: palette.textPrimary, fontSize: 13, fontWeight: '600' },
+    swatchGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    swatchChip: {
+      width: '48%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 10,
+      backgroundColor: palette.bgPanel,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    swatchDot: {
+      width: 20,
+      height: 20,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    swatchLabel: { color: palette.textPrimary, fontSize: 12, fontWeight: '500', flex: 1 },
+    avatar: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+      backgroundColor: '#6b7c85',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    avatarText: {
+      color: '#ffffff',
+      fontSize: 22,
+      fontWeight: 'bold',
+    },
+    name: { color: palette.textPrimary, fontSize: 17, fontWeight: '500' },
+    username: { color: palette.textSecondary, fontSize: 13, marginTop: 1 },
+    phone: { color: palette.primaryColor.primary, fontSize: 13, fontFamily: 'monospace', marginTop: 3 },
+    cardTitle: { color: palette.textSecondary, fontSize: 11, fontWeight: 'bold', letterSpacing: 0.5 },
+    cardValue: { color: palette.textPrimary, fontSize: 15, fontWeight: '500', marginTop: 4 },
+    logoutBtn: {
+      backgroundColor: palette.bgHeader,
+      paddingVertical: 14,
+      borderRadius: 12,
+      alignItems: 'center',
+      marginBottom: 24,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    logoutBtnText: { color: '#ef4444', fontWeight: '600', fontSize: 15 },
+    dangerZone: {
+      backgroundColor: 'rgba(239, 68, 68, 0.08)',
+      borderColor: 'rgba(239, 68, 68, 0.25)',
+      borderWidth: 0.5,
+      padding: 16,
+      borderRadius: 14,
+      marginBottom: 40,
+    },
+    dangerTitle: { color: '#ef4444', fontSize: 11, fontWeight: 'bold', letterSpacing: 0.5 },
+    dangerDesc: { color: palette.textSecondary, fontSize: 12, marginTop: 4, marginBottom: 14, lineHeight: 18 },
+    deleteBtn: {
+      backgroundColor: '#ef4444',
+      paddingVertical: 12,
+      borderRadius: 10,
+      alignItems: 'center',
+    },
+    deleteBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
+    modalBg: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.8)',
+      justifyContent: 'center',
+      padding: 20,
+    },
+    modalCard: {
+      backgroundColor: palette.bgHeader,
+      padding: 20,
+      borderRadius: 16,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    modalTitle: { color: palette.textPrimary, fontSize: 17, fontWeight: '600', textAlign: 'center' },
+    modalSubtitle: { color: palette.textSecondary, fontSize: 12, textAlign: 'center', marginVertical: 8 },
+    devOtpBanner: {
+      backgroundColor: `${palette.primaryColor.primary}1F`,
+      padding: 8,
+      borderRadius: 8,
+      marginBottom: 10,
+    },
+    devOtpText: { color: palette.primaryColor.primary, fontSize: 12, textAlign: 'center', fontWeight: 'bold' },
+    modalInput: {
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 8,
+      padding: 12,
+      color: palette.textPrimary,
+      marginBottom: 12,
+    },
+    phraseLabel: { color: '#ef4444', fontSize: 11, marginBottom: 4, fontWeight: 'bold' },
+    modalActions: { flexDirection: 'row', gap: 10, marginTop: 8 },
+    cancelBtn: {
+      flex: 1,
+      backgroundColor: palette.bgActive,
+      paddingVertical: 12,
+      borderRadius: 8,
+      alignItems: 'center',
+    },
+    cancelBtnText: { color: palette.textSecondary, fontWeight: '600', fontSize: 13 },
+    confirmDeleteBtn: {
+      flex: 1,
+      backgroundColor: '#ef4444',
+      paddingVertical: 12,
+      borderRadius: 8,
+      alignItems: 'center',
+    },
+    confirmDeleteText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
+  });

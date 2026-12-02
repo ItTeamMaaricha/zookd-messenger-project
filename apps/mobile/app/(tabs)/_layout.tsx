@@ -2,22 +2,24 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { MessageSquare, Users, Archive, Settings } from 'lucide-react-native';
 import { BrandLogo } from '../../components/BrandLogo';
+import { useMobileTheme } from '../../lib/theme';
 
 export default function TabLayout() {
+  const { palette } = useMobileTheme();
   return (
     <Tabs
       screenOptions={{
         tabBarStyle: {
-          backgroundColor: '#1f2c34',
-          borderTopColor: '#222e35',
+          backgroundColor: palette.bgHeader,
+          borderTopColor: palette.border,
           height: 60,
           paddingBottom: 8,
           paddingTop: 8,
         },
-        tabBarActiveTintColor: '#00a884',
-        tabBarInactiveTintColor: '#8696a0',
-        headerStyle: { backgroundColor: '#1f2c34' },
-        headerTintColor: '#e9edef',
+        tabBarActiveTintColor: palette.primaryColor.primary,
+        tabBarInactiveTintColor: palette.textSecondary,
+        headerStyle: { backgroundColor: palette.bgHeader },
+        headerTintColor: palette.textPrimary,
       }}
     >
       <Tabs.Screen

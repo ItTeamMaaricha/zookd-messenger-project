@@ -293,6 +293,20 @@ async function run() {
     await evictedPromise;
     assert(!fs.existsSync(localFilePath), 'Encrypted attachment physically purged on Master Account Deletion');
     console.log('✅ PASS: Encrypted Media + Master Account Deletion physical purge & socket eviction verified');
+
+    // 8. User Appearance Preference (Dark/Light themeMode + Primary Color) persistence
+    const setLightRes = await req('/users/me/appearance', {
+      method: 'PATCH',
+      body: JSON.stringify({ themeMode: 'LIGHT', primaryColor: 'ocean' }),
+    }, aliceAuth.accessToken);
+    assert(setLightRes.status === 200 && setLightRes.data.data.themeMode === 'LIGHT' && setLightRes.data.data.primaryColor === 'ocean', 'PATCH /users/me/appearance updated preferences');
+    const meCheck = await req('/users/me', {}, aliceAuth.accessToken);
+    assert(meCheck.status === 200 && meCheck.data.data.profile.themeMode === 'LIGHT' && meCheck.data.data.profile.primaryColor === 'ocean', 'GET /users/me reflects persisted themeMode & primaryColor');
+    await req('/users/me/appearance', {
+      method: 'PATCH',
+      body: JSON.stringify({ themeMode: 'DARK', primaryColor: 'emerald' }),
+    }, aliceAuth.accessToken);
+    console.log('✅ PASS: Backend appearance preference (themeMode + primaryColor) persisted & restored');
   } finally {
     await req(`/devices/${aBundle.deviceId}`, { method: 'DELETE' }, aliceAuth.accessToken).catch(() => {});
     await req(`/devices/${bBundle.deviceId}`, { method: 'DELETE' }, bobAuth.accessToken).catch(() => {});

@@ -56,3 +56,198 @@ export const BRAND_CONFIG: BrandConfig = {
     path: 'M50 8C26.8 8 8 25.9 8 48c0 7.9 2.4 15.3 6.6 21.6L8 92l23.4-6.1C37.2 89.2 43.4 90 50 90c23.2 0 42-17.9 42-40S73.2 8 50 8zm-8 25h26c1.1 0 2 .9 2 2 0 .5-.2 1-.6 1.4L48 57h20c1.1 0 2 .9 2 2s-.9 2-2 2H42c-1.1 0-2-.9-2-2 0-.5.2-1 .6-1.4L62 39H42c-1.1 0-2-.9-2-2s.9-2 2-2z',
   },
 };
+
+export type ThemeMode = 'DARK' | 'LIGHT';
+
+export type PrimaryColorId =
+  | 'emerald'
+  | 'ocean'
+  | 'indigo'
+  | 'violet'
+  | 'rose'
+  | 'amber';
+
+export interface PrimaryColorOption {
+  id: PrimaryColorId;
+  label: string;
+  primary: string;
+  primaryRgb: string;
+  primaryDark: string;
+  primaryDarkRgb: string;
+  primaryLight: string;
+  primaryLightRgb: string;
+  bubbleOutDark: string;
+  bubbleOutDarkRgb: string;
+  bubbleOutLight: string;
+  bubbleOutLightRgb: string;
+}
+
+export const DEFAULT_THEME_MODE: ThemeMode = 'DARK';
+export const DEFAULT_PRIMARY_COLOR: PrimaryColorId = 'emerald';
+
+export const THEME_PRIMARY_COLORS: PrimaryColorOption[] = [
+  {
+    id: 'emerald',
+    label: 'WhatsApp Emerald',
+    primary: '#00a884',
+    primaryRgb: '0 168 132',
+    primaryDark: '#008069',
+    primaryDarkRgb: '0 128 105',
+    primaryLight: '#25d366',
+    primaryLightRgb: '37 211 102',
+    bubbleOutDark: '#005c4b',
+    bubbleOutDarkRgb: '0 92 75',
+    bubbleOutLight: '#d9fdd3',
+    bubbleOutLightRgb: '217 253 211',
+  },
+  {
+    id: 'ocean',
+    label: 'Ocean Blue',
+    primary: '#0284c7',
+    primaryRgb: '2 132 199',
+    primaryDark: '#0369a1',
+    primaryDarkRgb: '3 105 161',
+    primaryLight: '#38bdf8',
+    primaryLightRgb: '56 189 248',
+    bubbleOutDark: '#0c4a6e',
+    bubbleOutDarkRgb: '12 74 110',
+    bubbleOutLight: '#dbeafe',
+    bubbleOutLightRgb: '219 234 254',
+  },
+  {
+    id: 'indigo',
+    label: 'Royal Indigo',
+    primary: '#6366f1',
+    primaryRgb: '99 102 241',
+    primaryDark: '#4f46e5',
+    primaryDarkRgb: '79 70 229',
+    primaryLight: '#818cf8',
+    primaryLightRgb: '129 140 248',
+    bubbleOutDark: '#312e81',
+    bubbleOutDarkRgb: '49 46 129',
+    bubbleOutLight: '#e0e7ff',
+    bubbleOutLightRgb: '224 231 255',
+  },
+  {
+    id: 'violet',
+    label: 'Electric Violet',
+    primary: '#9333ea',
+    primaryRgb: '147 51 234',
+    primaryDark: '#7e22ce',
+    primaryDarkRgb: '126 34 206',
+    primaryLight: '#a855f7',
+    primaryLightRgb: '168 85 247',
+    bubbleOutDark: '#581c87',
+    bubbleOutDarkRgb: '88 28 135',
+    bubbleOutLight: '#f3e8ff',
+    bubbleOutLightRgb: '243 232 255',
+  },
+  {
+    id: 'rose',
+    label: 'Crimson Rose',
+    primary: '#e11d48',
+    primaryRgb: '225 29 72',
+    primaryDark: '#be123c',
+    primaryDarkRgb: '190 18 60',
+    primaryLight: '#fb7185',
+    primaryLightRgb: '251 113 133',
+    bubbleOutDark: '#881337',
+    bubbleOutDarkRgb: '136 19 55',
+    bubbleOutLight: '#ffe4e6',
+    bubbleOutLightRgb: '255 228 230',
+  },
+  {
+    id: 'amber',
+    label: 'Warm Amber',
+    primary: '#d97706',
+    primaryRgb: '217 119 6',
+    primaryDark: '#b45309',
+    primaryDarkRgb: '180 83 9',
+    primaryLight: '#f59e0b',
+    primaryLightRgb: '245 158 11',
+    bubbleOutDark: '#78350f',
+    bubbleOutDarkRgb: '120 53 15',
+    bubbleOutLight: '#fef3c7',
+    bubbleOutLightRgb: '254 243 199',
+  },
+];
+
+export const getPrimaryColorOption = (colorId?: string | null): PrimaryColorOption => {
+  return (
+    THEME_PRIMARY_COLORS.find((opt) => opt.id === colorId) || THEME_PRIMARY_COLORS[0]
+  );
+};
+
+export interface ThemePalette {
+  mode: ThemeMode;
+  isDark: boolean;
+  primaryColor: PrimaryColorOption;
+  bgPanel: string;
+  bgChat: string;
+  bgHeader: string;
+  bgActive: string;
+  bgHover: string;
+  bgInput: string;
+  bubbleIn: string;
+  bubbleOut: string;
+  bubbleOutText: string;
+  bubbleOutMuted: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  border: string;
+  blueCheck: string;
+}
+
+export const getThemePalette = (
+  mode?: ThemeMode | string | null,
+  primaryColorId?: PrimaryColorId | string | null
+): ThemePalette => {
+  const normalizedMode: ThemeMode = mode === 'LIGHT' ? 'LIGHT' : 'DARK';
+  const isDark = normalizedMode === 'DARK';
+  const color = getPrimaryColorOption(primaryColorId);
+
+  if (isDark) {
+    return {
+      mode: normalizedMode,
+      isDark: true,
+      primaryColor: color,
+      bgPanel: '#111b21',
+      bgChat: '#0b141a',
+      bgHeader: '#202c33',
+      bgActive: '#2a3942',
+      bgHover: '#202c33',
+      bgInput: '#2a3942',
+      bubbleIn: '#202c33',
+      bubbleOut: color.bubbleOutDark,
+      bubbleOutText: '#e9edef',
+      bubbleOutMuted: 'rgba(255, 255, 255, 0.65)',
+      textPrimary: '#e9edef',
+      textSecondary: '#8696a0',
+      textMuted: '#667781',
+      border: '#222e35',
+      blueCheck: '#53bdeb',
+    };
+  }
+
+  return {
+    mode: normalizedMode,
+    isDark: false,
+    primaryColor: color,
+    bgPanel: '#ffffff',
+    bgChat: '#efeae2',
+    bgHeader: '#f0f2f5',
+    bgActive: '#e9edef',
+    bgHover: '#f5f6f6',
+    bgInput: '#ffffff',
+    bubbleIn: '#ffffff',
+    bubbleOut: color.bubbleOutLight,
+    bubbleOutText: '#111b21',
+    bubbleOutMuted: '#54656f',
+    textPrimary: '#111b21',
+    textSecondary: '#54656f',
+    textMuted: '#667781',
+    border: '#d1d7db',
+    blueCheck: '#53bdeb',
+  };
+};

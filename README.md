@@ -282,3 +282,4 @@ Verified suites cover:
 - **[100% Free Production Hosting Guide](./docs/deployment/FREE_HOSTING_GUIDE.md)**, **[Deployment Overview](./docs/architecture/deployment.md)** & **[Production Deployment Guide](./docs/deployment/DEPLOYMENT_GUIDE.md)**
 - **[Testing Overview](./docs/testing.md)**, **[Testing Strategy](./docs/testing/TESTING_STRATEGY.md)** & **[Troubleshooting](./docs/troubleshooting.md)**
 - **[Implementation Status](./docs/IMPLEMENTATION_STATUS.md)**
+- **[Theming & Appearance Guide (Dark/Light & Colors)](./docs/theming.md)**

@@ -247,6 +247,14 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  async updateAppearance(appearance: {
+    themeMode?: 'DARK' | 'LIGHT';
+    primaryColor?: string;
+  }): Promise<ApiResponse<UserProfile>> {
+    const res = await this.http.patch('/users/me/appearance', appearance);
+    return res.data;
+  }
+
   async searchUsers(query: string): Promise<ApiResponse<User[]>> {
     const res = await this.http.get('/users/search', { params: { query } });
     return res.data;

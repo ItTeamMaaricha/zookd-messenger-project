@@ -2,6 +2,45 @@
 @tailwind components;
 @tailwind utilities;
 
+:root,
+html[data-theme='dark'] {
+  --wa-primary-rgb: 0 168 132;
+  --wa-primary-dark-rgb: 0 128 105;
+  --wa-primary-light-rgb: 37 211 102;
+  --wa-bubble-out-rgb: 0 92 75;
+  --wa-bubble-out-text-rgb: 233 237 239;
+  --wa-bubble-out-muted: rgba(255, 255, 255, 0.65);
+
+  --wa-bg-chat-rgb: 11 20 26;
+  --wa-bg-panel-rgb: 17 27 33;
+  --wa-bg-header-rgb: 32 44 51;
+  --wa-bg-active-rgb: 42 57 66;
+  --wa-bg-hover-rgb: 32 44 51;
+  --wa-bg-input-rgb: 42 57 66;
+  --wa-bubble-in-rgb: 32 44 51;
+  --wa-text-primary-rgb: 233 237 239;
+  --wa-text-secondary-rgb: 134 150 160;
+  --wa-text-muted-rgb: 102 119 129;
+  --wa-border-rgb: 34 46 53;
+}
+
+html[data-theme='light'] {
+  --wa-bubble-out-text-rgb: 17 27 33;
+  --wa-bubble-out-muted: #54656f;
+
+  --wa-bg-chat-rgb: 239 234 226;
+  --wa-bg-panel-rgb: 255 255 255;
+  --wa-bg-header-rgb: 240 242 245;
+  --wa-bg-active-rgb: 233 237 239;
+  --wa-bg-hover-rgb: 245 246 246;
+  --wa-bg-input-rgb: 255 255 255;
+  --wa-bubble-in-rgb: 255 255 255;
+  --wa-text-primary-rgb: 17 27 33;
+  --wa-text-secondary-rgb: 84 101 111;
+  --wa-text-muted-rgb: 102 119 129;
+  --wa-border-rgb: 209 215 219;
+}
+
 /* WhatsApp Web Custom Scrollbar */
 ::-webkit-scrollbar {
   width: 6px;
@@ -23,11 +62,17 @@
 
 /* Authentic WhatsApp Chat Background Wallpaper Pattern */
 .whatsapp-chat-bg {
-  background-color: #0b141a;
+  background-color: rgb(var(--wa-bg-chat-rgb));
   background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-                    radial-gradient(rgba(255, 255, 255, 0.03) 1px, #0b141a 1px);
+                    radial-gradient(rgba(255, 255, 255, 0.03) 1px, rgb(var(--wa-bg-chat-rgb)) 1px);
   background-size: 24px 24px;
   background-position: 0 0, 12px 12px;
+}
+
+html[data-theme='light'] .whatsapp-chat-bg {
+  background-color: rgb(var(--wa-bg-chat-rgb));
+  background-image: radial-gradient(rgba(17, 27, 33, 0.06) 1px, transparent 1px),
+                    radial-gradient(rgba(17, 27, 33, 0.04) 1px, rgb(var(--wa-bg-chat-rgb)) 1px);
 }
 
 /* WhatsApp Message Bubble tail pseudo-elements */
@@ -40,7 +85,7 @@
   height: 0;
   border-style: solid;
   border-width: 0 0 10px 10px;
-  border-color: transparent transparent transparent #005c4b;
+  border-color: transparent transparent transparent rgb(var(--wa-bubble-out-rgb));
 }
 
 .wa-bubble-tail-in::after {
@@ -52,7 +97,5 @@
   height: 0;
   border-style: solid;
   border-width: 0 10px 10px 0;
-  border-color: transparent #202c33 transparent transparent;
+  border-color: transparent rgb(var(--wa-bubble-in-rgb)) transparent transparent;
 }
-
-

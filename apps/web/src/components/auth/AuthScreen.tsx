@@ -259,9 +259,9 @@ export const AuthScreen: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center p-4 select-none relative overflow-hidden">
+    <div className="min-h-screen bg-wa-bg-panel flex flex-col items-center justify-center p-4 select-none relative overflow-hidden">
       {/* Background WhatsApp Accent Glow */}
-      <div className="w-full max-w-md bg-[#202c33] border border-[#222e35] rounded-2xl p-8 shadow-2xl relative z-10">
+      <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl p-8 shadow-2xl relative z-10">
         <div className="text-center mb-6">
           <BrandLogo variant="stacked" size={56} showTagline={true} />
         </div>
@@ -284,9 +284,9 @@ export const AuthScreen: React.FC = () => {
         )}
 
         {devOtp && (
-          <div className="mb-5 p-3 bg-[#00a884]/20 border border-[#00a884]/40 rounded-xl flex items-center justify-between gap-3 shadow-lg">
+          <div className="mb-5 p-3 bg-wa-green/20 border border-wa-green/40 rounded-xl flex items-center justify-between gap-3 shadow-lg">
             <div className="text-left">
-              <span className="block text-[11px] text-[#00a884] font-semibold uppercase tracking-wider">
+              <span className="block text-[11px] text-wa-green font-semibold uppercase tracking-wider">
                 Demo Verification Code
               </span>
               <strong className="font-mono text-base font-bold tracking-widest text-white">{devOtp}</strong>
@@ -294,7 +294,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setOtp(devOtp)}
-              className="text-xs bg-[#00a884] hover:bg-[#02906f] text-white font-semibold px-3 py-1.5 rounded-lg shadow transition-all cursor-pointer"
+              className="text-xs bg-wa-green hover:bg-wa-green-dark text-white font-semibold px-3 py-1.5 rounded-lg shadow transition-all cursor-pointer"
             >
               Autofill Code
             </button>
@@ -305,13 +305,13 @@ export const AuthScreen: React.FC = () => {
         {mode === 'LOGIN' && (
           <form onSubmit={handleLogin} className="space-y-4">
             <div className="text-center mb-2">
-              <h2 className="text-base font-semibold text-[#e9edef]">Sign In to Your Account</h2>
-              <p className="text-xs text-[#8696a0] mt-0.5">Enter your phone number and password</p>
+              <h2 className="text-base font-semibold text-wa-text-primary">Sign In to Your Account</h2>
+              <p className="text-xs text-wa-text-secondary mt-0.5">Enter your phone number and password</p>
             </div>
 
             {/* Country Selector */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Country / Region
               </label>
               <button
@@ -320,16 +320,16 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-wa-bg-active border border-wa-border hover:border-wa-green rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg shrink-0">{selectedCountry.flag}</span>
-                  <span className="text-[#e9edef] text-sm font-medium truncate">
+                  <span className="text-wa-text-primary text-sm font-medium truncate">
                     {selectedCountry.name}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
-                  <span className="text-sm font-mono text-[#00a884]">{selectedCountry.dialCode}</span>
+                <div className="flex items-center gap-1.5 text-wa-text-secondary group-hover:text-wa-green shrink-0">
+                  <span className="text-sm font-mono text-wa-green">{selectedCountry.dialCode}</span>
                   <ChevronDown className="w-4 h-4" />
                 </div>
               </button>
@@ -337,11 +337,11 @@ export const AuthScreen: React.FC = () => {
 
             {/* Phone Number */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
-              <div className="flex items-center bg-[#2a3942] border border-[#222e35] focus-within:border-[#00a884] rounded-lg overflow-hidden transition-colors">
-                <div className="px-3 py-2.5 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
+              <div className="flex items-center bg-wa-bg-active border border-wa-border focus-within:border-wa-green rounded-lg overflow-hidden transition-colors">
+                <div className="px-3 py-2.5 text-sm font-mono font-medium text-wa-green border-r border-wa-border select-none bg-wa-bg-header/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>
                 <input
@@ -351,7 +351,7 @@ export const AuthScreen: React.FC = () => {
                   placeholder={selectedCountry.format || '1234567890'}
                   required
                   autoFocus
-                  className="w-full bg-transparent px-3.5 py-2.5 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none font-mono"
+                  className="w-full bg-transparent px-3.5 py-2.5 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none font-mono"
                 />
               </div>
             </div>
@@ -359,13 +359,13 @@ export const AuthScreen: React.FC = () => {
             {/* Password */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider">
+                <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider">
                   Password
                 </label>
                 <button
                   type="button"
                   onClick={() => handleModeChange('FORGOT_PHONE')}
-                  className="text-xs text-[#00a884] hover:underline"
+                  className="text-xs text-wa-green hover:underline"
                 >
                   Forgot password?
                 </button>
@@ -377,12 +377,12 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
                   required
-                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3.5 py-2.5 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none transition-colors"
+                  className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3.5 py-2.5 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-wa-text-secondary hover:text-wa-text-primary"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -393,7 +393,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4 || !password}
-              className="w-full py-3 mt-2 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 mt-2 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Signing in...'
@@ -407,12 +407,12 @@ export const AuthScreen: React.FC = () => {
 
             {/* Switch to Signup */}
             <div className="pt-3 text-center">
-              <p className="text-xs text-[#8696a0]">
+              <p className="text-xs text-wa-text-secondary">
                 Don't have an account?{' '}
                 <button
                   type="button"
                   onClick={() => handleModeChange('SIGNUP_PHONE')}
-                  className="text-[#00a884] hover:underline font-medium inline-flex items-center gap-1 ml-1"
+                  className="text-wa-green hover:underline font-medium inline-flex items-center gap-1 ml-1"
                 >
                   <UserPlus className="w-3.5 h-3.5" />
                   Sign up
@@ -426,13 +426,13 @@ export const AuthScreen: React.FC = () => {
         {mode === 'SIGNUP_PHONE' && (
           <form onSubmit={handleSendSignupOtp} className="space-y-4">
             <div className="text-center mb-2">
-              <h2 className="text-base font-semibold text-[#e9edef]">Create an Account</h2>
-              <p className="text-xs text-[#8696a0] mt-0.5">We will send a verification code to your number</p>
+              <h2 className="text-base font-semibold text-wa-text-primary">Create an Account</h2>
+              <p className="text-xs text-wa-text-secondary mt-0.5">We will send a verification code to your number</p>
             </div>
 
             {/* Country Selector */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Country / Region
               </label>
               <button
@@ -441,16 +441,16 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-wa-bg-active border border-wa-border hover:border-wa-green rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg shrink-0">{selectedCountry.flag}</span>
-                  <span className="text-[#e9edef] text-sm font-medium truncate">
+                  <span className="text-wa-text-primary text-sm font-medium truncate">
                     {selectedCountry.name}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
-                  <span className="text-sm font-mono text-[#00a884]">{selectedCountry.dialCode}</span>
+                <div className="flex items-center gap-1.5 text-wa-text-secondary group-hover:text-wa-green shrink-0">
+                  <span className="text-sm font-mono text-wa-green">{selectedCountry.dialCode}</span>
                   <ChevronDown className="w-4 h-4" />
                 </div>
               </button>
@@ -458,11 +458,11 @@ export const AuthScreen: React.FC = () => {
 
             {/* Phone Number */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
-              <div className="flex items-center bg-[#2a3942] border border-[#222e35] focus-within:border-[#00a884] rounded-lg overflow-hidden transition-colors">
-                <div className="px-3 py-2.5 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
+              <div className="flex items-center bg-wa-bg-active border border-wa-border focus-within:border-wa-green rounded-lg overflow-hidden transition-colors">
+                <div className="px-3 py-2.5 text-sm font-mono font-medium text-wa-green border-r border-wa-border select-none bg-wa-bg-header/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>
                 <input
@@ -472,10 +472,10 @@ export const AuthScreen: React.FC = () => {
                   placeholder={selectedCountry.format || '1234567890'}
                   required
                   autoFocus
-                  className="w-full bg-transparent px-3.5 py-2.5 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none font-mono"
+                  className="w-full bg-transparent px-3.5 py-2.5 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none font-mono"
                 />
               </div>
-              <p className="text-xs text-[#8696a0] mt-1.5 flex items-center gap-1">
+              <p className="text-xs text-wa-text-secondary mt-1.5 flex items-center gap-1">
                 <Smartphone className="w-3.5 h-3.5" />
                 <span>You'll receive an SMS code to verify your phone number</span>
               </p>
@@ -484,7 +484,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4}
-              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Sending code...'
@@ -500,7 +500,7 @@ export const AuthScreen: React.FC = () => {
               type="button"
               onClick={() => handleSendSignupOtp(undefined, true)}
               disabled={loading || nationalNumber.trim().length < 4}
-              className="w-full py-2 bg-[#2a3942]/60 hover:bg-[#2a3942] text-[#00a884] border border-[#00a884]/30 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
+              className="w-full py-2 bg-wa-bg-active/60 hover:bg-wa-bg-active text-wa-green border border-wa-green/30 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
             >
               <span>⚡ Get Instant Test Code (Show On Screen)</span>
             </button>
@@ -509,9 +509,9 @@ export const AuthScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleModeChange('LOGIN')}
-                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+                className="text-xs text-wa-text-secondary hover:text-wa-green"
               >
-                Already have an account? <strong className="text-[#00a884]">Sign In</strong>
+                Already have an account? <strong className="text-wa-green">Sign In</strong>
               </button>
             </div>
           </form>
@@ -521,13 +521,13 @@ export const AuthScreen: React.FC = () => {
         {mode === 'SIGNUP_OTP' && (
           <form onSubmit={handleSignupSubmit} className="space-y-4">
             <div className="text-center mb-2">
-              <p className="text-xs text-[#8696a0]">Verifying phone number</p>
-              <p className="text-sm font-bold font-mono text-[#00a884] mt-0.5">{fullPhoneNumber}</p>
+              <p className="text-xs text-wa-text-secondary">Verifying phone number</p>
+              <p className="text-sm font-bold font-mono text-wa-green mt-0.5">{fullPhoneNumber}</p>
             </div>
 
             {/* 6-Digit OTP */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1 text-center">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1 text-center">
                 6-Digit Verification Code
               </label>
               <input
@@ -538,27 +538,27 @@ export const AuthScreen: React.FC = () => {
                 placeholder="------"
                 required
                 autoFocus
-                className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-3 py-2 text-center text-xl tracking-[0.3em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
+                className="w-full bg-wa-bg-active border border-wa-border rounded-lg px-3 py-2 text-center text-xl tracking-[0.3em] text-wa-text-primary placeholder-wa-text-secondary font-mono focus:outline-none focus:border-wa-green transition-colors"
               />
             </div>
 
             {/* Display Name */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
-                Your Name <span className="text-[#8696a0] font-normal normal-case">(optional)</span>
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1">
+                Your Name <span className="text-wa-text-secondary font-normal normal-case">(optional)</span>
               </label>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="e.g. Alex Carter"
-                className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3 py-2 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none"
               />
             </div>
 
             {/* Password */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1">
                 Create Password
               </label>
               <div className="relative">
@@ -568,12 +568,12 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
                   required
-                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                  className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3 py-2 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-wa-text-secondary hover:text-wa-text-primary"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -582,7 +582,7 @@ export const AuthScreen: React.FC = () => {
 
             {/* Confirm Password */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1">
                 Confirm Password
               </label>
               <div className="relative">
@@ -592,12 +592,12 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"
                   required
-                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                  className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3 py-2 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-wa-text-secondary hover:text-wa-text-primary"
                 >
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -607,7 +607,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || otp.length !== 6 || password.length < 6 || !confirmPassword}
-              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Creating Account...'
@@ -623,7 +623,7 @@ export const AuthScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setMode('SIGNUP_PHONE')}
-                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+                className="text-xs text-wa-text-secondary hover:text-wa-green"
               >
                 Wrong number? Change phone number
               </button>
@@ -635,13 +635,13 @@ export const AuthScreen: React.FC = () => {
         {mode === 'FORGOT_PHONE' && (
           <form onSubmit={handleSendForgotOtp} className="space-y-4">
             <div className="text-center mb-2">
-              <h2 className="text-base font-semibold text-[#e9edef]">Reset Your Password</h2>
-              <p className="text-xs text-[#8696a0] mt-0.5">Enter your phone number to receive a reset code</p>
+              <h2 className="text-base font-semibold text-wa-text-primary">Reset Your Password</h2>
+              <p className="text-xs text-wa-text-secondary mt-0.5">Enter your phone number to receive a reset code</p>
             </div>
 
             {/* Country Selector */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Country / Region
               </label>
               <button
@@ -650,16 +650,16 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-[#2a3942] border border-[#222e35] hover:border-[#00a884] rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-wa-bg-active border border-wa-border hover:border-wa-green rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg shrink-0">{selectedCountry.flag}</span>
-                  <span className="text-[#e9edef] text-sm font-medium truncate">
+                  <span className="text-wa-text-primary text-sm font-medium truncate">
                     {selectedCountry.name}
                   </span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[#8696a0] group-hover:text-[#00a884] shrink-0">
-                  <span className="text-sm font-mono text-[#00a884]">{selectedCountry.dialCode}</span>
+                <div className="flex items-center gap-1.5 text-wa-text-secondary group-hover:text-wa-green shrink-0">
+                  <span className="text-sm font-mono text-wa-green">{selectedCountry.dialCode}</span>
                   <ChevronDown className="w-4 h-4" />
                 </div>
               </button>
@@ -667,11 +667,11 @@ export const AuthScreen: React.FC = () => {
 
             {/* Phone Number */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1.5">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
-              <div className="flex items-center bg-[#2a3942] border border-[#222e35] focus-within:border-[#00a884] rounded-lg overflow-hidden transition-colors">
-                <div className="px-3 py-2.5 text-sm font-mono font-medium text-[#00a884] border-r border-[#222e35] select-none bg-[#202c33]/50 shrink-0">
+              <div className="flex items-center bg-wa-bg-active border border-wa-border focus-within:border-wa-green rounded-lg overflow-hidden transition-colors">
+                <div className="px-3 py-2.5 text-sm font-mono font-medium text-wa-green border-r border-wa-border select-none bg-wa-bg-header/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>
                 <input
@@ -681,7 +681,7 @@ export const AuthScreen: React.FC = () => {
                   placeholder={selectedCountry.format || '1234567890'}
                   required
                   autoFocus
-                  className="w-full bg-transparent px-3.5 py-2.5 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none font-mono"
+                  className="w-full bg-transparent px-3.5 py-2.5 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none font-mono"
                 />
               </div>
             </div>
@@ -689,7 +689,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4}
-              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Sending code...'
@@ -705,7 +705,7 @@ export const AuthScreen: React.FC = () => {
               type="button"
               onClick={() => handleSendForgotOtp(undefined, true)}
               disabled={loading || nationalNumber.trim().length < 4}
-              className="w-full py-2 bg-[#2a3942]/60 hover:bg-[#2a3942] text-[#00a884] border border-[#00a884]/30 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
+              className="w-full py-2 bg-wa-bg-active/60 hover:bg-wa-bg-active text-wa-green border border-wa-green/30 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 disabled:opacity-40"
             >
               <span>⚡ Get Instant Test Code (Show On Screen)</span>
             </button>
@@ -714,9 +714,9 @@ export const AuthScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => handleModeChange('LOGIN')}
-                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+                className="text-xs text-wa-text-secondary hover:text-wa-green"
               >
-                Remember your password? <strong className="text-[#00a884]">Sign In</strong>
+                Remember your password? <strong className="text-wa-green">Sign In</strong>
               </button>
             </div>
           </form>
@@ -726,15 +726,15 @@ export const AuthScreen: React.FC = () => {
         {mode === 'FORGOT_OTP' && (
           <form onSubmit={handleResetSubmit} className="space-y-4">
             <div className="text-center mb-2">
-              <h2 className="text-base font-semibold text-[#e9edef]">Set New Password</h2>
-              <p className="text-xs text-[#8696a0] mt-0.5">
-                Verification code sent to <span className="font-mono text-[#00a884]">{fullPhoneNumber}</span>
+              <h2 className="text-base font-semibold text-wa-text-primary">Set New Password</h2>
+              <p className="text-xs text-wa-text-secondary mt-0.5">
+                Verification code sent to <span className="font-mono text-wa-green">{fullPhoneNumber}</span>
               </p>
             </div>
 
             {/* 6-Digit OTP */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1 text-center">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1 text-center">
                 6-Digit Verification Code
               </label>
               <input
@@ -745,13 +745,13 @@ export const AuthScreen: React.FC = () => {
                 placeholder="------"
                 required
                 autoFocus
-                className="w-full bg-[#2a3942] border border-[#222e35] rounded-lg px-3 py-2 text-center text-xl tracking-[0.3em] text-[#e9edef] placeholder-[#8696a0] font-mono focus:outline-none focus:border-[#00a884] transition-colors"
+                className="w-full bg-wa-bg-active border border-wa-border rounded-lg px-3 py-2 text-center text-xl tracking-[0.3em] text-wa-text-primary placeholder-wa-text-secondary font-mono focus:outline-none focus:border-wa-green transition-colors"
               />
             </div>
 
             {/* New Password */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1">
                 New Password
               </label>
               <div className="relative">
@@ -761,12 +761,12 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="At least 6 characters"
                   required
-                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                  className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3 py-2 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-wa-text-secondary hover:text-wa-text-primary"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -775,7 +775,7 @@ export const AuthScreen: React.FC = () => {
 
             {/* Confirm New Password */}
             <div>
-              <label className="block text-xs font-semibold text-[#8696a0] uppercase tracking-wider mb-1">
+              <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1">
                 Confirm New Password
               </label>
               <div className="relative">
@@ -785,12 +785,12 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter new password"
                   required
-                  className="w-full bg-[#2a3942] border border-[#222e35] focus:border-[#00a884] rounded-lg px-3 py-2 pr-10 text-[#e9edef] placeholder-[#8696a0] text-sm focus:outline-none"
+                  className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3 py-2 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none"
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8696a0] hover:text-[#e9edef]"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-wa-text-secondary hover:text-wa-text-primary"
                 >
                   {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -800,7 +800,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || otp.length !== 6 || password.length < 6 || !confirmPassword}
-              className="w-full py-3 bg-[#00a884] hover:bg-[#02906f] text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Resetting...'
@@ -816,7 +816,7 @@ export const AuthScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setMode('FORGOT_PHONE')}
-                className="text-xs text-[#8696a0] hover:text-[#00a884]"
+                className="text-xs text-wa-text-secondary hover:text-wa-green"
               >
                 Change phone number
               </button>
@@ -825,8 +825,8 @@ export const AuthScreen: React.FC = () => {
         )}
 
         {/* Security Footer */}
-        <div className="mt-6 pt-5 border-t border-[#222e35] text-center flex items-center justify-center gap-2 text-xs text-[#8696a0]">
-          <Lock className="w-3.5 h-3.5 text-[#8696a0]" />
+        <div className="mt-6 pt-5 border-t border-wa-border text-center flex items-center justify-center gap-2 text-xs text-wa-text-secondary">
+          <Lock className="w-3.5 h-3.5 text-wa-text-secondary" />
           <span>End-to-end encrypted messaging</span>
         </div>
       </div>
@@ -834,32 +834,32 @@ export const AuthScreen: React.FC = () => {
       {/* Country Selection Modal */}
       {isCountryModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#202c33] border border-[#222e35] rounded-2xl shadow-2xl flex flex-col max-h-[80vh] overflow-hidden">
+          <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl shadow-2xl flex flex-col max-h-[80vh] overflow-hidden">
             {/* Header */}
-            <div className="p-4 border-b border-[#222e35] flex items-center justify-between">
-              <h3 className="text-base font-semibold text-[#e9edef]">Choose a country</h3>
+            <div className="p-4 border-b border-wa-border flex items-center justify-between">
+              <h3 className="text-base font-semibold text-wa-text-primary">Choose a country</h3>
               <button
                 onClick={() => setIsCountryModalOpen(false)}
-                className="p-1.5 text-[#8696a0] hover:text-white rounded-lg hover:bg-[#2a3942] transition-colors"
+                className="p-1.5 text-wa-text-secondary hover:text-white rounded-lg hover:bg-wa-bg-active transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Search Input */}
-            <div className="p-3 border-b border-[#222e35]">
-              <div className="flex items-center gap-2 bg-[#2a3942] rounded-lg px-3 py-2 text-sm">
-                <Search className="w-4 h-4 text-[#8696a0] shrink-0" />
+            <div className="p-3 border-b border-wa-border">
+              <div className="flex items-center gap-2 bg-wa-bg-active rounded-lg px-3 py-2 text-sm">
+                <Search className="w-4 h-4 text-wa-text-secondary shrink-0" />
                 <input
                   type="text"
                   value={countrySearch}
                   onChange={(e) => setCountrySearch(e.target.value)}
                   placeholder="Search country or code..."
                   autoFocus
-                  className="w-full bg-transparent text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+                  className="w-full bg-transparent text-wa-text-primary placeholder-wa-text-secondary focus:outline-none"
                 />
                 {countrySearch && (
-                  <button onClick={() => setCountrySearch('')} className="text-[#8696a0] hover:text-white">
+                  <button onClick={() => setCountrySearch('')} className="text-wa-text-secondary hover:text-white">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
@@ -867,9 +867,9 @@ export const AuthScreen: React.FC = () => {
             </div>
 
             {/* Country List */}
-            <div className="flex-1 overflow-y-auto divide-y divide-[#222e35]/50">
+            <div className="flex-1 overflow-y-auto divide-y divide-wa-border/50">
               {filteredCountries.length === 0 ? (
-                <div className="p-8 text-center text-sm text-[#8696a0]">
+                <div className="p-8 text-center text-sm text-wa-text-secondary">
                   No countries found matching "{countrySearch}"
                 </div>
               ) : (
@@ -882,15 +882,15 @@ export const AuthScreen: React.FC = () => {
                         setSelectedCountry(c);
                         setIsCountryModalOpen(false);
                       }}
-                      className={`w-full px-4 py-3 flex items-center justify-between text-left transition-colors hover:bg-[#2a3942] ${
-                        isSelected ? 'bg-[#2a3942]/70 text-[#00a884]' : 'text-[#e9edef]'
+                      className={`w-full px-4 py-3 flex items-center justify-between text-left transition-colors hover:bg-wa-bg-active ${
+                        isSelected ? 'bg-wa-bg-active/70 text-wa-green' : 'text-wa-text-primary'
                       }`}
                     >
                       <div className="flex items-center gap-3">
                         <span className="text-xl">{c.flag}</span>
                         <span className="text-sm font-medium">{c.name}</span>
                       </div>
-                      <span className="text-sm font-mono text-[#00a884] font-medium">
+                      <span className="text-sm font-mono text-wa-green font-medium">
                         {c.dialCode}
                       </span>
                     </button>

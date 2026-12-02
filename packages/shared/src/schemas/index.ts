@@ -161,7 +161,18 @@ export const updateProfileSchema = z.object({
   isOnlineVisible: z.boolean().optional(),
   lastSeenPrivacy: z.enum(['EVERYONE', 'FRIENDS_ONLY', 'NOBODY']).optional(),
   readReceiptsEnabled: z.boolean().optional(),
+  themeMode: z.enum(['DARK', 'LIGHT']).optional(),
+  primaryColor: z.enum(['emerald', 'ocean', 'indigo', 'violet', 'rose', 'amber']).optional(),
 });
+
+export const updateAppearanceSchema = z
+  .object({
+    themeMode: z.enum(['DARK', 'LIGHT']).optional(),
+    primaryColor: z.enum(['emerald', 'ocean', 'indigo', 'violet', 'rose', 'amber']).optional(),
+  })
+  .refine((d) => d.themeMode !== undefined || d.primaryColor !== undefined, {
+    message: 'Either themeMode or primaryColor is required',
+  });
 
 export const friendRequestSchema = z.object({
   recipientId: z.string().uuid({ message: 'Valid recipient ID is required' }),

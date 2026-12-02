@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-client';
 import { User } from '@messenger/shared';
 import { mobileE2ee } from '../lib/e2eeMobile';
+import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 
 const resolveHostUrl = (url: string): string => {
   if (Platform.OS === 'android' && url.includes('localhost')) {
@@ -39,6 +40,31 @@ interface AuthContextType {
 }
 
 export const AuthContext = createContext<AuthContextType | null>(null);
+
+function AppStack() {
+  const { palette } = useMobileTheme();
+  return (
+    <>
+      <StatusBar style={palette.isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: palette.bgHeader },
+          headerTintColor: palette.textPrimary,
+          contentStyle: { backgroundColor: palette.bgPanel },
+        }}
+      >
+        <Stack.Screen name="index" options={{ headerShown: false }} />
+        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+        <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
+        <Stack.Screen name="(auth)/otp" options={{ headerShown: false }} />
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
+        <Stack.Screen name="call/[id]" options={{ title: 'Audio Call', headerShown: false }} />
+        <Stack.Screen name="group/new" options={{ title: 'New Group' }} />
+      </Stack>
+    </>
+  );
+}
 
 export default function RootLayout() {
   const [user, setUser] = useState<User | null>(null);
@@ -132,23 +158,9 @@ export default function RootLayout() {
 
   return (
     <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
-      <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: '#1f2c34' },
-          headerTintColor: '#e9edef',
-          contentStyle: { backgroundColor: '#111b21' },
-        }}
-      >
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-        <Stack.Screen name="(auth)/login" options={{ headerShown: false }} />
-        <Stack.Screen name="(auth)/otp" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
-        <Stack.Screen name="call/[id]" options={{ title: 'Audio Call', headerShown: false }} />
-        <Stack.Screen name="group/new" options={{ title: 'New Group' }} />
-      </Stack>
+      <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
+        <AppStack />
+      </MobileThemeProvider>
     </AuthContext.Provider>
   );
 }

@@ -44,22 +44,22 @@ export const ChatList: React.FC<ChatListProps> = ({
   });
 
   return (
-    <div className="w-[380px] md:w-[420px] bg-[#111b21] border-r border-[#222e35] flex flex-col h-full shrink-0 select-none">
+    <div className="w-[380px] md:w-[420px] bg-wa-bg-panel border-r border-wa-border flex flex-col h-full shrink-0 select-none">
       {/* 1. Top Header with Zookd Messenger Brand */}
-      <div className="h-[60px] px-4 bg-[#202c33] flex items-center justify-between border-b border-[#222e35]">
+      <div className="h-[60px] px-4 bg-wa-bg-header flex items-center justify-between border-b border-wa-border">
         <BrandLogo variant="full" size={26} />
-        <div className="flex items-center gap-1 text-[#aebac1]">
+        <div className="flex items-center gap-1 text-wa-text-secondary">
           <button
             onClick={openNewGroupModal}
             title="New community / group"
-            className="p-2 hover:bg-[#374248] hover:text-[#e9edef] rounded-full transition-colors"
+            className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors"
           >
             <Users className="w-5 h-5" />
           </button>
           <button
             onClick={openFriendsModal}
             title="New chat"
-            className="p-2 hover:bg-[#374248] hover:text-[#e9edef] rounded-full transition-colors"
+            className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors"
           >
             <MessageSquarePlus className="w-5 h-5" />
           </button>
@@ -67,33 +67,33 @@ export const ChatList: React.FC<ChatListProps> = ({
       </div>
 
       {/* 2. WhatsApp Search Bar */}
-      <div className="p-3 bg-[#111b21] border-b border-[#222e35]/60 flex items-center gap-2">
-        <div className="relative flex-1 bg-[#202c33] rounded-lg flex items-center px-3 py-1.5">
-          <Search className="w-4 h-4 text-[#8696a0] mr-2 shrink-0" />
+      <div className="p-3 bg-wa-bg-panel border-b border-wa-border/60 flex items-center gap-2">
+        <div className="relative flex-1 bg-wa-bg-header rounded-lg flex items-center px-3 py-1.5">
+          <Search className="w-4 h-4 text-wa-text-secondary mr-2 shrink-0" />
           <input
             type="text"
             placeholder="Search or start new chat"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full bg-transparent text-sm text-[#e9edef] placeholder-[#8696a0] focus:outline-none"
+            className="w-full bg-transparent text-sm text-wa-text-primary placeholder-wa-text-secondary focus:outline-none"
           />
         </div>
         <button
           title="Filter chats"
-          className="p-2 text-[#8696a0] hover:text-[#e9edef] rounded-lg hover:bg-[#202c33] transition-colors shrink-0"
+          className="p-2 text-wa-text-secondary hover:text-wa-text-primary rounded-lg hover:bg-wa-bg-header transition-colors shrink-0"
         >
           <Filter className="w-4 h-4" />
         </button>
       </div>
 
       {/* 3. Filter Chips (All, Unread, Groups) */}
-      <div className="px-3 py-2 flex items-center gap-2 border-b border-[#222e35]/40 overflow-x-auto text-xs">
+      <div className="px-3 py-2 flex items-center gap-2 border-b border-wa-border/40 overflow-x-auto text-xs">
         <button
           onClick={() => setActiveFilter('ALL')}
           className={`px-3 py-1 rounded-full font-medium transition-colors ${
             activeFilter === 'ALL'
-              ? 'bg-[#00a884]/20 text-[#00a884]'
-              : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942]'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
           All
@@ -102,8 +102,8 @@ export const ChatList: React.FC<ChatListProps> = ({
           onClick={() => setActiveFilter('UNREAD')}
           className={`px-3 py-1 rounded-full font-medium transition-colors ${
             activeFilter === 'UNREAD'
-              ? 'bg-[#00a884]/20 text-[#00a884]'
-              : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942]'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
           Unread
@@ -112,8 +112,8 @@ export const ChatList: React.FC<ChatListProps> = ({
           onClick={() => setActiveFilter('GROUPS')}
           className={`px-3 py-1 rounded-full font-medium transition-colors ${
             activeFilter === 'GROUPS'
-              ? 'bg-[#00a884]/20 text-[#00a884]'
-              : 'bg-[#202c33] text-[#8696a0] hover:bg-[#2a3942]'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
           Groups
@@ -123,11 +123,11 @@ export const ChatList: React.FC<ChatListProps> = ({
       {/* 4. WhatsApp Conversations List */}
       <div className="flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
-          <div className="p-8 text-center text-[#8696a0]">
+          <div className="p-8 text-center text-wa-text-secondary">
             <p className="text-sm">No chats found</p>
             <button
               onClick={openFriendsModal}
-              className="mt-3 text-xs text-[#00a884] hover:underline block mx-auto font-medium"
+              className="mt-3 text-xs text-wa-green hover:underline block mx-auto font-medium"
             >
               Start chatting with a friend
             </button>
@@ -147,10 +147,10 @@ export const ChatList: React.FC<ChatListProps> = ({
               <div
                 key={c.id}
                 onClick={() => onSelectConversation(c.id)}
-                className={`h-[72px] px-3.5 flex items-center gap-3.5 cursor-pointer transition-colors relative border-b border-[#222e35]/50 ${
+                className={`h-[72px] px-3.5 flex items-center gap-3.5 cursor-pointer transition-colors relative border-b border-wa-border/50 ${
                   isSelected
-                    ? 'bg-[#2a3942]'
-                    : 'hover:bg-[#202c33]'
+                    ? 'bg-wa-bg-active'
+                    : 'hover:bg-wa-bg-header'
                 }`}
               >
                 {/* 48px Circular Avatar with WhatsApp green online ring */}
@@ -163,16 +163,16 @@ export const ChatList: React.FC<ChatListProps> = ({
                     )}
                   </div>
                   {isOnline && (
-                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-[#25d366] ring-2 ring-[#111b21]" />
+                    <span className="absolute bottom-0 right-0 w-3.5 h-3.5 rounded-full bg-wa-green-light ring-2 ring-wa-bg-panel" />
                   )}
                 </div>
 
                 {/* Chat Summary Details */}
                 <div className="flex-1 min-w-0 pr-1">
                   <div className="flex justify-between items-baseline mb-0.5">
-                    <h3 className="text-[16px] font-normal text-[#e9edef] truncate">{title}</h3>
+                    <h3 className="text-[16px] font-normal text-wa-text-primary truncate">{title}</h3>
                     {lastMsg && (
-                      <span className="text-[12px] text-[#8696a0] shrink-0 ml-2">
+                      <span className="text-[12px] text-wa-text-secondary shrink-0 ml-2">
                         {new Date(lastMsg.createdAt).toLocaleTimeString([], {
                           hour: '2-digit',
                           minute: '2-digit',
@@ -182,9 +182,9 @@ export const ChatList: React.FC<ChatListProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center justify-between text-[13.5px] text-[#8696a0] truncate">
+                  <div className="flex items-center justify-between text-[13.5px] text-wa-text-secondary truncate">
                     {isTyping ? (
-                      <span className="text-[#25d366] font-normal animate-pulse">typing...</span>
+                      <span className="text-wa-green-light font-normal animate-pulse">typing...</span>
                     ) : lastMsg ? (
                       <div className="flex items-center truncate">
                         {lastMsg.senderId === currentUserId && (
@@ -195,10 +195,10 @@ export const ChatList: React.FC<ChatListProps> = ({
                         </span>
                       </div>
                     ) : (
-                      <span className="text-[#667781] italic">No messages yet</span>
+                      <span className="text-wa-text-muted italic">No messages yet</span>
                     )}
                     {c.unreadCount && c.unreadCount > 0 ? (
-                      <span className="ml-2 px-1.5 py-0.5 min-w-[20px] text-center rounded-full bg-[#00a884] text-[#111b21] text-[11px] font-bold shrink-0">
+                      <span className="ml-2 px-1.5 py-0.5 min-w-[20px] text-center rounded-full bg-wa-green text-white text-[11px] font-bold shrink-0">
                         {c.unreadCount}
                       </span>
                     ) : null}

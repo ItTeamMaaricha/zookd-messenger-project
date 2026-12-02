@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   View,
   Text,
@@ -14,8 +14,12 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../_layout';
 import { BrandLogo } from '../../components/BrandLogo';
 import { Eye, EyeOff, ShieldCheck, KeyRound, ArrowLeft } from 'lucide-react-native';
+import { ThemePalette } from '@messenger/shared';
+import { useMobileTheme } from '../../lib/theme';
 
 export default function OtpScreen() {
+  const { palette } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const { phoneNumber, mode = 'SIGNUP', devOtp } = useLocalSearchParams<{
     phoneNumber: string;
     mode?: string;
@@ -95,7 +99,7 @@ export default function OtpScreen() {
             onPress={() => router.back()}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <ArrowLeft color="#8696a0" size={20} />
+            <ArrowLeft color={palette.textSecondary} size={20} />
             <Text style={styles.backBtnText}>Back</Text>
           </TouchableOpacity>
 
@@ -136,7 +140,7 @@ export default function OtpScreen() {
             value={otp}
             onChangeText={(text) => setOtp(text.replace(/[^\d]/g, ''))}
             placeholder="------"
-            placeholderTextColor="#8696a0"
+            placeholderTextColor={palette.textSecondary}
             keyboardType="number-pad"
             maxLength={6}
             autoFocus
@@ -153,7 +157,7 @@ export default function OtpScreen() {
                 value={displayName}
                 onChangeText={setDisplayName}
                 placeholder="e.g. Alex Carter"
-                placeholderTextColor="#8696a0"
+                placeholderTextColor={palette.textSecondary}
               />
             </View>
           )}
@@ -171,7 +175,7 @@ export default function OtpScreen() {
                     value={password}
                     onChangeText={setPassword}
                     placeholder="At least 6 characters"
-                    placeholderTextColor="#8696a0"
+                    placeholderTextColor={palette.textSecondary}
                     secureTextEntry={!showPassword}
                   />
                   <TouchableOpacity
@@ -179,9 +183,9 @@ export default function OtpScreen() {
                     style={styles.eyeBtn}
                   >
                     {showPassword ? (
-                      <EyeOff color="#8696a0" size={20} />
+                      <EyeOff color={palette.textSecondary} size={20} />
                     ) : (
-                      <Eye color="#8696a0" size={20} />
+                      <Eye color={palette.textSecondary} size={20} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -195,7 +199,7 @@ export default function OtpScreen() {
                     value={confirmPassword}
                     onChangeText={setConfirmPassword}
                     placeholder="Re-enter password"
-                    placeholderTextColor="#8696a0"
+                    placeholderTextColor={palette.textSecondary}
                     secureTextEntry={!showConfirmPassword}
                   />
                   <TouchableOpacity
@@ -203,9 +207,9 @@ export default function OtpScreen() {
                     style={styles.eyeBtn}
                   >
                     {showConfirmPassword ? (
-                      <EyeOff color="#8696a0" size={20} />
+                      <EyeOff color={palette.textSecondary} size={20} />
                     ) : (
-                      <Eye color="#8696a0" size={20} />
+                      <Eye color={palette.textSecondary} size={20} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -253,155 +257,156 @@ export default function OtpScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#111b21',
-  },
-  scrollContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 16,
-  },
-  card: {
-    backgroundColor: '#1f2c34',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  backBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 16,
-    gap: 4,
-  },
-  backBtnText: {
-    color: '#8696a0',
-    fontSize: 14,
-  },
-  brandWrapper: {
-    alignItems: 'center',
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#e9edef',
-    textAlign: 'center',
-  },
-  subtitle: {
-    fontSize: 13,
-    color: '#8696a0',
-    textAlign: 'center',
-    marginTop: 6,
-    marginBottom: 16,
-    lineHeight: 18,
-  },
-  phoneNumberHighlight: {
-    color: '#00a884',
-    fontWeight: '600',
-  },
-  devBanner: {
-    backgroundColor: 'rgba(0, 168, 132, 0.1)',
-    borderColor: 'rgba(0, 168, 132, 0.3)',
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 10,
-    marginBottom: 16,
-  },
-  devBannerText: {
-    color: '#00a884',
-    fontSize: 12,
-    textAlign: 'center',
-    fontWeight: '500',
-  },
-  inputLabel: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: '#8696a0',
-    marginBottom: 6,
-    letterSpacing: 0.5,
-  },
-  optionalText: {
-    fontWeight: 'normal',
-    color: '#8696a0',
-  },
-  otpInput: {
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    color: '#e9edef',
-    fontSize: 22,
-    textAlign: 'center',
-    letterSpacing: 8,
-    fontFamily: 'monospace',
-    fontWeight: 'bold',
-    marginBottom: 16,
-  },
-  fieldWrapper: {
-    marginBottom: 14,
-  },
-  textInput: {
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: '#e9edef',
-    fontSize: 15,
-  },
-  passwordRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  passwordInput: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: '#e9edef',
-    fontSize: 15,
-  },
-  eyeBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  errorText: {
-    color: '#f43f5e',
-    backgroundColor: 'rgba(244, 63, 94, 0.1)',
-    padding: 10,
-    borderRadius: 10,
-    fontSize: 12,
-    textAlign: 'center',
-    marginBottom: 14,
-  },
-  button: {
-    backgroundColor: '#00a884',
-    paddingVertical: 14,
-    borderRadius: 24,
-    alignItems: 'center',
-    marginTop: 16,
-  },
-  btnInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.45,
-  },
-  buttonText: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-});
+const createStyles = (palette: ThemePalette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: palette.bgPanel,
+    },
+    scrollContainer: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      padding: 16,
+    },
+    card: {
+      backgroundColor: palette.bgHeader,
+      borderRadius: 20,
+      padding: 24,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    backBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      marginBottom: 16,
+      gap: 4,
+    },
+    backBtnText: {
+      color: palette.textSecondary,
+      fontSize: 14,
+    },
+    brandWrapper: {
+      alignItems: 'center',
+      marginBottom: 12,
+    },
+    title: {
+      fontSize: 20,
+      fontWeight: 'bold',
+      color: palette.textPrimary,
+      textAlign: 'center',
+    },
+    subtitle: {
+      fontSize: 13,
+      color: palette.textSecondary,
+      textAlign: 'center',
+      marginTop: 6,
+      marginBottom: 16,
+      lineHeight: 18,
+    },
+    phoneNumberHighlight: {
+      color: palette.primaryColor.primary,
+      fontWeight: '600',
+    },
+    devBanner: {
+      backgroundColor: `${palette.primaryColor.primary}1A`,
+      borderColor: `${palette.primaryColor.primary}4D`,
+      borderWidth: 1,
+      borderRadius: 8,
+      padding: 10,
+      marginBottom: 16,
+    },
+    devBannerText: {
+      color: palette.primaryColor.primary,
+      fontSize: 12,
+      textAlign: 'center',
+      fontWeight: '500',
+    },
+    inputLabel: {
+      fontSize: 11,
+      fontWeight: 'bold',
+      color: palette.textSecondary,
+      marginBottom: 6,
+      letterSpacing: 0.5,
+    },
+    optionalText: {
+      fontWeight: 'normal',
+      color: palette.textSecondary,
+    },
+    otpInput: {
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 16,
+      color: palette.textPrimary,
+      fontSize: 22,
+      textAlign: 'center',
+      letterSpacing: 8,
+      fontFamily: 'monospace',
+      fontWeight: 'bold',
+      marginBottom: 16,
+    },
+    fieldWrapper: {
+      marginBottom: 14,
+    },
+    textInput: {
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      color: palette.textPrimary,
+      fontSize: 15,
+    },
+    passwordRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 12,
+      overflow: 'hidden',
+    },
+    passwordInput: {
+      flex: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      color: palette.textPrimary,
+      fontSize: 15,
+    },
+    eyeBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    errorText: {
+      color: '#f43f5e',
+      backgroundColor: 'rgba(244, 63, 94, 0.1)',
+      padding: 10,
+      borderRadius: 10,
+      fontSize: 12,
+      textAlign: 'center',
+      marginBottom: 14,
+    },
+    button: {
+      backgroundColor: palette.primaryColor.primary,
+      paddingVertical: 14,
+      borderRadius: 24,
+      alignItems: 'center',
+      marginTop: 16,
+    },
+    btnInner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    buttonDisabled: {
+      opacity: 0.45,
+    },
+    buttonText: {
+      color: '#ffffff',
+      fontWeight: 'bold',
+      fontSize: 15,
+    },
+  });

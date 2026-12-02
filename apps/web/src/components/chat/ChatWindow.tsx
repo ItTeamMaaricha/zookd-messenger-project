@@ -132,7 +132,7 @@ const EncryptedVoicePlayer: React.FC<{
       <button
         type="button"
         onClick={loadAndToggle}
-        className="w-8 h-8 rounded-full bg-[#00a884] text-white flex items-center justify-center shrink-0"
+        className="w-8 h-8 rounded-full bg-wa-green text-white flex items-center justify-center shrink-0"
       >
         {loading ? (
           <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -150,13 +150,13 @@ const EncryptedVoicePlayer: React.FC<{
             return (
               <div
                 key={idx}
-                className={`flex-1 rounded-full transition-colors ${filled ? 'bg-[#25d366]' : 'bg-[#8696a0]/40'}`}
+                className={`flex-1 rounded-full transition-colors ${filled ? 'bg-wa-green-light' : 'bg-wa-text-secondary/40'}`}
                 style={{ height: `${Math.max(20, Math.min(100, h))}%` }}
               />
             );
           })}
         </div>
-        <div className="flex items-center justify-between text-[10px] text-[#aebac1]">
+        <div className="flex items-center justify-between text-[10px] text-wa-text-secondary">
           <span>
             {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}
           </span>
@@ -240,11 +240,11 @@ const EncryptedMediaCard: React.FC<{
   }
 
   return (
-    <div className="flex items-center gap-3 bg-black/20 border border-white/10 rounded-xl px-3 py-2 my-1 min-w-[220px]">
-      <FileText className="w-6 h-6 text-[#00a884] shrink-0" />
+    <div className="flex items-center gap-3 bg-black/10 border border-wa-border/50 rounded-xl px-3 py-2 my-1 min-w-[220px]">
+      <FileText className="w-6 h-6 text-wa-green shrink-0" />
       <div className="flex-1 min-w-0">
-        <p className="text-xs font-medium text-[#e9edef] truncate">{pointer.fileName}</p>
-        <p className="text-[10px] text-[#8696a0]">
+        <p className="text-xs font-medium text-wa-text-primary truncate">{pointer.fileName}</p>
+        <p className="text-[10px] text-wa-text-secondary">
           {(pointer.fileSize / 1024).toFixed(1)} KB • AES-256-GCM
           {loading ? ` • ${progress}%` : error ? ` • ${error}` : ''}
         </p>
@@ -262,7 +262,7 @@ const EncryptedMediaCard: React.FC<{
         <a
           href={objectUrl}
           download={pointer.fileName}
-          className="p-1.5 rounded-lg bg-[#00a884]/20 text-[#00a884] hover:bg-[#00a884]/30"
+          className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30"
           title="Save decrypted file"
         >
           <Download className="w-4 h-4" />
@@ -271,7 +271,7 @@ const EncryptedMediaCard: React.FC<{
         <button
           type="button"
           onClick={startDecryptDownload}
-          className="p-1.5 rounded-lg bg-[#00a884]/20 text-[#00a884] hover:bg-[#00a884]/30"
+          className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30"
           title="Decrypt & download"
         >
           <Download className="w-4 h-4" />
@@ -582,32 +582,32 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   if (!conversation) {
     return (
-      <div className="flex-1 bg-[#111b21] border-l border-[#222e35] flex flex-col items-center justify-center p-8 text-center select-none relative">
+      <div className="flex-1 bg-wa-bg-panel border-l border-wa-border flex flex-col items-center justify-center p-8 text-center select-none relative">
         <div className="max-w-md flex flex-col items-center">
           <div className="mb-6 flex items-center justify-center">
             <BrandLogo variant="icon" size={80} />
           </div>
-          <h2 className="text-[32px] font-light text-[#e9edef] tracking-wide mb-3">
-            <span className="font-extrabold text-[#e9edef]">zookd </span>
-            <span className="font-light text-[#00a884]">messenger</span>
+          <h2 className="text-[32px] font-light text-wa-text-primary tracking-wide mb-3">
+            <span className="font-extrabold text-wa-text-primary">zookd </span>
+            <span className="font-light text-wa-green">messenger</span>
           </h2>
-          <p className="text-[14px] text-[#8696a0] leading-6 mb-8 max-w-sm">
+          <p className="text-[14px] text-wa-text-secondary leading-6 mb-8 max-w-sm">
             {BRAND_CONFIG.tagline} Connect with up to 100 verified friends with X3DH + Double Ratchet E2EE, encrypted media, voice notes, and P2P/SFU calls.
           </p>
-          <div className="flex items-center gap-2 text-xs text-[#667781] mt-8">
-            <Lock className="w-3.5 h-3.5 text-[#00a884]" />
+          <div className="flex items-center gap-2 text-xs text-wa-text-muted mt-8">
+            <Lock className="w-3.5 h-3.5 text-wa-green" />
             <span>End-to-end encrypted (X25519 + Double Ratchet + AES-256-GCM)</span>
           </div>
         </div>
-        <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-[#00a884]" />
+        <div className="absolute bottom-0 left-0 right-0 h-1.5 bg-wa-green" />
       </div>
     );
   }
 
   return (
-    <div className="flex-1 bg-[#0b141a] flex flex-col h-full relative overflow-hidden border-l border-[#222e35]">
+    <div className="flex-1 bg-wa-bg-chat flex flex-col h-full relative overflow-hidden border-l border-wa-border">
       {/* 1. Chat Header */}
-      <div className="h-[60px] px-4 bg-[#202c33] border-b border-[#222e35] flex items-center justify-between z-10 select-none shrink-0">
+      <div className="h-[60px] px-4 bg-wa-bg-header border-b border-wa-border flex items-center justify-between z-10 select-none shrink-0">
         <div
           className="flex items-center gap-3.5 cursor-pointer min-w-0"
           onClick={() => !isGroup && openSafetyVerification()}
@@ -632,27 +632,27 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               )}
             </div>
             {!isGroup && otherParticipant?.user?.profile?.isOnline && (
-              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-[#25d366] ring-2 ring-[#202c33]" />
+              <span className="absolute bottom-0 right-0 w-3 h-3 rounded-full bg-wa-green-light ring-2 ring-wa-bg-header" />
             )}
           </div>
 
           <div className="min-w-0">
-            <h3 className="text-[16px] font-normal text-[#e9edef] truncate leading-tight flex items-center gap-1.5">
+            <h3 className="text-[16px] font-normal text-wa-text-primary truncate leading-tight flex items-center gap-1.5">
               {title}
-              <Lock className="w-3.5 h-3.5 text-[#00a884] shrink-0" />
+              <Lock className="w-3.5 h-3.5 text-wa-green shrink-0" />
             </h3>
-            <p className={`text-[13px] leading-tight mt-0.5 truncate ${isTyping ? 'text-[#25d366]' : 'text-[#8696a0]'}`}>
+            <p className={`text-[13px] leading-tight mt-0.5 truncate ${isTyping ? 'text-wa-green-light' : 'text-wa-text-secondary'}`}>
               {subtitle}
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-[#aebac1]">
+        <div className="flex items-center gap-2 text-wa-text-secondary">
           {!isGroup && otherParticipant ? (
             <button
               onClick={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
               title="Voice call"
-              className="p-2 hover:bg-[#374248] hover:text-[#e9edef] rounded-full transition-colors"
+              className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors"
             >
               <Phone className="w-5 h-5" />
             </button>
@@ -660,7 +660,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             <button
               onClick={() => initiateGroupAudioCall(conversation.id)}
               title="Start group SFU voice call"
-              className="p-2 hover:bg-[#374248] hover:text-[#00a884] rounded-full transition-colors flex items-center gap-1"
+              className="p-2 hover:bg-wa-bg-active hover:text-wa-green rounded-full transition-colors flex items-center gap-1"
             >
               <Users className="w-4 h-4" />
               <Phone className="w-4 h-4" />
@@ -674,7 +674,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             }}
             title="Search in chat"
             className={`p-2 rounded-full transition-colors ${
-              showSearch ? 'bg-[#00a884]/20 text-[#00a884]' : 'hover:bg-[#374248] hover:text-[#e9edef]'
+              showSearch ? 'bg-wa-green/20 text-wa-green' : 'hover:bg-wa-bg-active hover:text-wa-text-primary'
             }`}
           >
             <Search className="w-5 h-5" />
@@ -683,7 +683,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <button
             onClick={() => onArchiveToggle(conversation.id, !!conversation.isArchived)}
             title={conversation.isArchived ? 'Unarchive chat' : 'Archive chat'}
-            className="p-2 hover:bg-[#374248] hover:text-[#e9edef] rounded-full transition-colors"
+            className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors"
           >
             <Archive className="w-5 h-5" />
           </button>
@@ -692,20 +692,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* In-Chat Decrypted Search Bar */}
       {showSearch && (
-        <div className="px-4 py-2 bg-[#182229] border-b border-[#222e35] flex items-center gap-2 text-xs">
-          <Search className="w-4 h-4 text-[#8696a0]" />
+        <div className="px-4 py-2 bg-wa-bg-header border-b border-wa-border flex items-center gap-2 text-xs">
+          <Search className="w-4 h-4 text-wa-text-secondary" />
           <input
             type="text"
             autoFocus
             placeholder="Search decrypted messages in this chat..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="flex-1 bg-transparent text-[#e9edef] focus:outline-none"
+            className="flex-1 bg-transparent text-wa-text-primary focus:outline-none"
           />
           {searchQuery && (
-            <span className="text-[#8696a0]">{filteredMessages.length} matches</span>
+            <span className="text-wa-text-secondary">{filteredMessages.length} matches</span>
           )}
-          <button onClick={() => { setShowSearch(false); setSearchQuery(''); }} className="text-[#8696a0] hover:text-white">
+          <button onClick={() => { setShowSearch(false); setSearchQuery(''); }} className="text-wa-text-secondary hover:text-wa-text-primary">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -713,17 +713,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Pinned Message Banner */}
       {pinnedMessages.length > 0 && (
-        <div className="px-4 py-2 bg-[#182229] border-b border-[#222e35] flex items-center justify-between text-xs">
+        <div className="px-4 py-2 bg-wa-bg-header border-b border-wa-border flex items-center justify-between text-xs">
           <div className="flex items-center gap-2 min-w-0">
-            <Pin className="w-3.5 h-3.5 text-[#00a884] shrink-0" />
-            <span className="text-[#e9edef] truncate">
+            <Pin className="w-3.5 h-3.5 text-wa-green shrink-0" />
+            <span className="text-wa-text-primary truncate">
               {decryptedMap.get(pinnedMessages[pinnedMessages.length - 1].id)?.text ||
                 pinnedMessages[pinnedMessages.length - 1].content}
             </span>
           </div>
           <button
             onClick={() => onPinMessage(pinnedMessages[pinnedMessages.length - 1].id, false)}
-            className="text-[#8696a0] hover:text-white ml-2"
+            className="text-wa-text-secondary hover:text-wa-text-primary ml-2"
             title="Unpin"
           >
             <X className="w-3.5 h-3.5" />
@@ -737,9 +737,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <button
             type="button"
             onClick={() => !isGroup && openSafetyVerification()}
-            className="bg-[#182229] border border-[#222e35]/70 text-[#ffd279] text-[12px] px-3.5 py-1.5 rounded-lg max-w-md text-center shadow-sm flex items-center gap-2 hover:border-[#00a884]/40"
+            className="bg-wa-bg-header border border-wa-border/70 text-amber-600 dark:text-[#ffd279] text-[12px] px-3.5 py-1.5 rounded-lg max-w-md text-center shadow-sm flex items-center gap-2 hover:border-wa-green/40"
           >
-            <Lock className="w-3.5 h-3.5 text-[#ffd279] shrink-0" />
+            <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-[#ffd279] shrink-0" />
             <span>
               Messages and attachments are end-to-end encrypted. Tap to verify safety numbers.
             </span>
@@ -748,7 +748,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
         {filteredMessages.length === 0 ? (
           <div className="flex justify-center my-6 select-none">
-            <div className="bg-[#182229] text-[#8696a0] text-xs px-4 py-2 rounded-lg border border-[#222e35] text-center shadow-sm">
+            <div className="bg-wa-bg-header text-wa-text-secondary text-xs px-4 py-2 rounded-lg border border-wa-border text-center shadow-sm">
               {searchQuery ? 'No matching messages.' : 'No messages yet. Send an encrypted message to start!'}
             </div>
           </div>
@@ -769,31 +769,33 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <div key={m.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group my-1`}>
                 <div
                   className={`relative max-w-[85%] md:max-w-[65%] px-3 py-1.5 rounded-lg shadow-sm text-[14.2px] leading-relaxed break-words select-text ${
-                    isMe ? 'bg-[#005c4b] text-[#e9edef] rounded-tr-none' : 'bg-[#202c33] text-[#e9edef] rounded-tl-none'
+                    isMe
+                      ? 'bg-wa-bubble-out text-wa-bubble-out-text rounded-tr-none'
+                      : 'bg-wa-bubble-in text-wa-text-primary rounded-tl-none'
                   }`}
                 >
                   {isGroup && !isMe && (
-                    <span className="text-[12.5px] font-medium text-[#25d366] block mb-0.5">
+                    <span className="text-[12.5px] font-medium text-wa-green block mb-0.5">
                       {m.sender?.profile?.displayName || 'Member'}
                     </span>
                   )}
 
                   {m.forwardedFromId && !isDeleted && (
-                    <span className="text-[11px] italic text-[#aebac1] flex items-center gap-1 mb-0.5">
+                    <span className={`text-[11px] italic flex items-center gap-1 mb-0.5 ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}`}>
                       <Forward className="w-3 h-3" /> Forwarded
                     </span>
                   )}
 
                   {m.replyTo && !isDeleted && (
                     <div
-                      className={`rounded p-2 text-xs border-l-4 border-[#25d366] mb-1.5 ${
-                        isMe ? 'bg-[#025144]' : 'bg-[#182229]'
+                      className={`rounded p-2 text-xs border-l-4 border-wa-green mb-1.5 ${
+                        isMe ? 'bg-black/15' : 'bg-wa-bg-panel'
                       }`}
                     >
-                      <span className="font-medium text-[#25d366] block text-[11px]">
+                      <span className="font-medium text-wa-green block text-[11px]">
                         {m.replyTo.sender?.profile?.displayName || 'Replied message'}
                       </span>
-                      <span className="truncate block text-[#d1d7db]">
+                      <span className={`truncate block ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}`}>
                         {decryptedMap.get(m.replyTo.id)?.text || m.replyTo.content}
                       </span>
                     </div>
@@ -816,11 +818,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   )}
 
                   {(!mediaPointer || (displayText && displayText !== mediaPointer.fileName)) && (
-                    <span className={`${isDeleted ? 'italic text-[#8696a0]' : ''}`}>{displayText}</span>
+                    <span className={`${isDeleted ? `italic ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}` : ''}`}>{displayText}</span>
                   )}
 
-                  <span className="float-right inline-flex items-center gap-1 text-[11px] text-[#8696a0] ml-3 mt-1.5 select-none shrink-0">
-                    {m.isPinned && !isDeleted && <Pin className="w-3 h-3 text-[#00a884]" />}
+                  <span className={`float-right inline-flex items-center gap-1 text-[11px] ml-3 mt-1.5 select-none shrink-0 ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}`}>
+                    {m.isPinned && !isDeleted && <Pin className="w-3 h-3 text-wa-green" />}
                     {m.isStarred && !isDeleted && <Star className="w-3 h-3 text-amber-400 fill-amber-400" />}
                     {m.isEdited && !isDeleted && <span className="italic mr-0.5">edited</span>}
                     <span>
@@ -838,40 +840,40 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                     <div
                       className={`absolute -top-7 ${
                         isMe ? 'right-0' : 'left-0'
-                      } hidden group-hover:flex items-center gap-0.5 bg-[#202c33] border border-[#222e35] rounded-lg p-1 text-[#8696a0] shadow-xl z-20`}
+                      } hidden group-hover:flex items-center gap-0.5 bg-wa-bg-header border border-wa-border rounded-lg p-1 text-wa-text-secondary shadow-xl z-20`}
                     >
                       <button
                         onClick={() => setReactingMessageId(reactingMessageId === m.id ? null : m.id)}
                         title="React"
-                        className="p-1 hover:text-[#e9edef] hover:bg-[#374248] rounded"
+                        className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
                       >
                         <Smile className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => setReplyingTo({ msg: m, text: displayText })}
                         title="Reply"
-                        className="p-1 hover:text-[#e9edef] hover:bg-[#374248] rounded"
+                        className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
                       >
                         <CornerUpLeft className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => setForwardingPayload({ payload: dec || { v: 1, text: displayText }, source: m })}
                         title="Forward"
-                        className="p-1 hover:text-[#e9edef] hover:bg-[#374248] rounded"
+                        className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
                       >
                         <Forward className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => onPinMessage(m.id, !m.isPinned)}
                         title={m.isPinned ? 'Unpin' : 'Pin'}
-                        className="p-1 hover:text-[#00a884] hover:bg-[#374248] rounded"
+                        className="p-1 hover:text-wa-green hover:bg-wa-bg-active rounded"
                       >
                         <Pin className="w-3.5 h-3.5" />
                       </button>
                       <button
                         onClick={() => onStarMessage(m.id, !m.isStarred)}
                         title={m.isStarred ? 'Unstar' : 'Star'}
-                        className="p-1 hover:text-amber-400 hover:bg-[#374248] rounded"
+                        className="p-1 hover:text-amber-400 hover:bg-wa-bg-active rounded"
                       >
                         <Star className="w-3.5 h-3.5" />
                       </button>
@@ -883,14 +885,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                               setInputText(displayText);
                             }}
                             title="Edit"
-                            className="p-1 hover:text-[#e9edef] hover:bg-[#374248] rounded"
+                            className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
                           <button
                             onClick={() => onDeleteMessage(m.id, true)}
                             title="Delete for everyone"
-                            className="p-1 hover:text-rose-400 hover:bg-[#374248] rounded"
+                            className="p-1 hover:text-rose-400 hover:bg-wa-bg-active rounded"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -899,7 +901,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       <button
                         onClick={() => onDeleteMessage(m.id, false)}
                         title="Delete for me"
-                        className="p-1 hover:text-rose-300 hover:bg-[#374248] rounded text-[10px]"
+                        className="p-1 hover:text-rose-300 hover:bg-wa-bg-active rounded text-[10px]"
                       >
                         Hide
                       </button>
@@ -908,7 +910,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
                   {/* Quick Reaction Selector */}
                   {reactingMessageId === m.id && (
-                    <div className="absolute -top-14 right-0 bg-[#202c33] border border-[#2a3942] rounded-full px-2 py-1 flex items-center gap-1 shadow-xl z-30">
+                    <div className="absolute -top-14 right-0 bg-wa-bg-header border border-wa-bg-active rounded-full px-2 py-1 flex items-center gap-1 shadow-xl z-30">
                       {QUICK_EMOJIS.map((emoji) => (
                         <button
                           key={emoji}
@@ -932,7 +934,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       <button
                         key={emoji}
                         onClick={() => onToggleReaction(m.id, emoji)}
-                        className="text-xs bg-[#202c33] border border-[#2a3942] rounded-full px-2 py-0.5 text-[#e9edef] hover:border-[#00a884]"
+                        className="text-xs bg-wa-bg-header border border-wa-bg-active rounded-full px-2 py-0.5 text-wa-text-primary hover:border-wa-green"
                       >
                         {emoji} {count > 1 ? count : ''}
                       </button>
@@ -945,7 +947,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         )}
 
         {isTyping && (
-          <div className="flex items-center gap-2 text-xs text-[#25d366] bg-[#202c33] border border-[#222e35] px-3.5 py-2 rounded-lg rounded-tl-none w-fit shadow-sm my-2">
+          <div className="flex items-center gap-2 text-xs text-wa-green-light bg-wa-bg-header border border-wa-border px-3.5 py-2 rounded-lg rounded-tl-none w-fit shadow-sm my-2">
             <span>{typingUser || 'Friend'} is typing...</span>
           </div>
         )}
@@ -955,14 +957,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Upload Progress Banner */}
       {uploadProgress !== null && (
-        <div className="bg-[#182229] px-4 py-2 border-t border-[#222e35] flex items-center justify-between text-xs text-[#e9edef]">
+        <div className="bg-wa-bg-header px-4 py-2 border-t border-wa-border flex items-center justify-between text-xs text-wa-text-primary">
           <div className="flex-1 mr-3">
             <div className="flex justify-between mb-1">
               <span>Encrypting & uploading attachment...</span>
               <span>{uploadProgress}%</span>
             </div>
-            <div className="h-1.5 bg-[#2a3942] rounded-full overflow-hidden">
-              <div className="h-full bg-[#00a884] transition-all" style={{ width: `${uploadProgress}%` }} />
+            <div className="h-1.5 bg-wa-bg-active rounded-full overflow-hidden">
+              <div className="h-full bg-wa-green transition-all" style={{ width: `${uploadProgress}%` }} />
             </div>
           </div>
           <button
@@ -977,28 +979,28 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Reply / Edit Banner */}
       {replyingTo && (
-        <div className="bg-[#202c33] px-4 py-2 border-t border-[#222e35] flex items-center justify-between text-xs text-[#e9edef]">
-          <div className="border-l-4 border-[#25d366] pl-2.5">
-            <span className="font-medium text-[#25d366] block">
+        <div className="bg-wa-bg-header px-4 py-2 border-t border-wa-border flex items-center justify-between text-xs text-wa-text-primary">
+          <div className="border-l-4 border-wa-green-light pl-2.5">
+            <span className="font-medium text-wa-green-light block">
               Replying to {replyingTo.msg.sender?.profile?.displayName || 'Friend'}
             </span>
-            <p className="truncate text-[#8696a0] max-w-md">{replyingTo.text}</p>
+            <p className="truncate text-wa-text-secondary max-w-md">{replyingTo.text}</p>
           </div>
-          <button onClick={() => setReplyingTo(null)} className="text-[#8696a0] hover:text-white p-1">
+          <button onClick={() => setReplyingTo(null)} className="text-wa-text-secondary hover:text-white p-1">
             <X className="w-4 h-4" />
           </button>
         </div>
       )}
 
       {editingMessage && (
-        <div className="bg-[#202c33] px-4 py-2 border-t border-[#222e35] flex items-center justify-between text-xs text-[#e9edef]">
-          <div className="border-l-4 border-[#00a884] pl-2.5">
-            <span className="font-medium text-[#00a884] block">Editing Encrypted Message</span>
-            <p className="truncate text-[#8696a0] max-w-md">
+        <div className="bg-wa-bg-header px-4 py-2 border-t border-wa-border flex items-center justify-between text-xs text-wa-text-primary">
+          <div className="border-l-4 border-wa-green pl-2.5">
+            <span className="font-medium text-wa-green block">Editing Encrypted Message</span>
+            <p className="truncate text-wa-text-secondary max-w-md">
               {decryptedMap.get(editingMessage.id)?.text || editingMessage.content}
             </p>
           </div>
-          <button onClick={() => { setEditingMessage(null); setInputText(''); }} className="text-[#8696a0] hover:text-white p-1">
+          <button onClick={() => { setEditingMessage(null); setInputText(''); }} className="text-wa-text-secondary hover:text-white p-1">
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1006,19 +1008,19 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Voice Note Preview Banner */}
       {previewVoice && (
-        <div className="bg-[#202c33] px-4 py-2.5 border-t border-[#222e35] flex items-center justify-between gap-3">
+        <div className="bg-wa-bg-header px-4 py-2.5 border-t border-wa-border flex items-center justify-between gap-3">
           <audio src={previewVoice.url} controls className="h-8 flex-1" />
           <button
             type="button"
             onClick={cancelVoiceRecording}
-            className="px-3 py-1.5 rounded-lg bg-[#2a3942] text-rose-400 text-xs"
+            className="px-3 py-1.5 rounded-lg bg-wa-bg-active text-rose-400 text-xs"
           >
             Discard
           </button>
           <button
             type="button"
             onClick={() => sendVoiceBlob(previewVoice.blob, previewVoice.duration)}
-            className="px-3 py-1.5 rounded-lg bg-[#00a884] text-white text-xs font-medium"
+            className="px-3 py-1.5 rounded-lg bg-wa-green text-white text-xs font-medium"
           >
             Send Voice
           </button>
@@ -1027,7 +1029,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Emoji Picker Bar */}
       {showEmojiPicker && (
-        <div className="bg-[#202c33] px-4 py-2 border-t border-[#222e35] flex items-center gap-2">
+        <div className="bg-wa-bg-header px-4 py-2 border-t border-wa-border flex items-center gap-2">
           {QUICK_EMOJIS.map((emoji) => (
             <button
               key={emoji}
@@ -1042,7 +1044,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       )}
 
       {/* 4. Bottom Input Bar */}
-      <form onSubmit={handleSend} className="px-4 py-2.5 bg-[#202c33] border-t border-[#222e35] flex items-center gap-2 shrink-0">
+      <form onSubmit={handleSend} className="px-4 py-2.5 bg-wa-bg-header border-t border-wa-border flex items-center gap-2 shrink-0">
         <input
           type="file"
           multiple
@@ -1053,20 +1055,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         />
 
         {isRecording ? (
-          <div className="flex-1 flex items-center justify-between bg-[#2a3942] rounded-xl px-4 py-2 text-sm text-[#e9edef]">
+          <div className="flex-1 flex items-center justify-between bg-wa-bg-active rounded-xl px-4 py-2 text-sm text-wa-text-primary">
             <div className="flex items-center gap-2.5">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse" />
               <span className="font-mono text-xs">
                 Recording {Math.floor(recordSeconds / 60)}:{String(recordSeconds % 60).padStart(2, '0')}
               </span>
-              {isRecordingLocked && <span className="text-[11px] text-[#00a884]">(Locked)</span>}
+              {isRecordingLocked && <span className="text-[11px] text-wa-green">(Locked)</span>}
             </div>
             <div className="flex items-center gap-2">
               {!isRecordingLocked && (
                 <button
                   type="button"
                   onClick={() => setIsRecordingLocked(true)}
-                  className="text-xs px-2 py-1 rounded bg-[#202c33] text-[#00a884]"
+                  className="text-xs px-2 py-1 rounded bg-wa-bg-header text-wa-green"
                 >
                   Lock
                 </button>
@@ -1074,14 +1076,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <button
                 type="button"
                 onClick={cancelVoiceRecording}
-                className="text-xs px-2 py-1 rounded bg-[#202c33] text-rose-400"
+                className="text-xs px-2 py-1 rounded bg-wa-bg-header text-rose-400"
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => stopVoiceRecording(true)}
-                className="text-xs px-2 py-1 rounded bg-[#202c33] text-[#e9edef]"
+                className="text-xs px-2 py-1 rounded bg-wa-bg-header text-wa-text-primary"
                 title="Preview recording"
               >
                 <Square className="w-3.5 h-3.5" />
@@ -1089,7 +1091,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <button
                 type="button"
                 onClick={() => stopVoiceRecording(false)}
-                className="p-2 rounded-full bg-[#00a884] text-white"
+                className="p-2 rounded-full bg-wa-green text-white"
                 title="Send voice message"
               >
                 <Send className="w-4 h-4" />
@@ -1103,7 +1105,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               onClick={() => setShowEmojiPicker(!showEmojiPicker)}
               title="Emojis"
               className={`p-2 rounded-full transition-colors shrink-0 ${
-                showEmojiPicker ? 'text-[#00a884]' : 'text-[#8696a0] hover:text-[#d1d7db]'
+                showEmojiPicker ? 'text-wa-green' : 'text-wa-text-secondary hover:text-wa-text-secondary'
               }`}
             >
               <Smile className="w-6 h-6" />
@@ -1113,25 +1115,25 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               title="Attach encrypted document or media"
-              className="p-2 text-[#8696a0] hover:text-[#d1d7db] rounded-full transition-colors shrink-0"
+              className="p-2 text-wa-text-secondary hover:text-wa-text-secondary rounded-full transition-colors shrink-0"
             >
               <Paperclip className="w-6 h-6 rotate-45" />
             </button>
 
-            <div className="flex-1 bg-[#2a3942] rounded-lg px-4 py-2 flex items-center">
+            <div className="flex-1 bg-wa-bg-active rounded-lg px-4 py-2 flex items-center">
               <input
                 type="text"
                 value={inputText}
                 onChange={handleInputChange}
                 placeholder="Type an encrypted message"
-                className="w-full bg-transparent text-[#d1d7db] placeholder-[#8696a0] text-[15px] focus:outline-none"
+                className="w-full bg-transparent text-wa-text-secondary placeholder-wa-text-secondary text-[15px] focus:outline-none"
               />
             </div>
 
             {inputText.trim() ? (
               <button
                 type="submit"
-                className="p-2.5 bg-[#00a884] hover:bg-[#02906f] text-white rounded-full transition-all shadow-md shrink-0 flex items-center justify-center"
+                className="p-2.5 bg-wa-green hover:bg-wa-green-dark text-white rounded-full transition-all shadow-md shrink-0 flex items-center justify-center"
                 title="Send"
               >
                 <Send className="w-5 h-5 ml-0.5" />
@@ -1141,7 +1143,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 type="button"
                 onClick={startVoiceRecording}
                 title="Record encrypted voice message"
-                className="p-2.5 text-[#8696a0] hover:text-[#00a884] rounded-full transition-colors shrink-0"
+                className="p-2.5 text-wa-text-secondary hover:text-wa-green rounded-full transition-colors shrink-0"
               >
                 <Mic className="w-6 h-6" />
               </button>
@@ -1153,14 +1155,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       {/* Forward Message Modal */}
       {forwardingPayload && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#202c33] border border-[#222e35] rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
-            <div className="p-4 border-b border-[#222e35] flex items-center justify-between">
-              <h3 className="text-sm font-medium text-[#e9edef]">Forward Encrypted Message To</h3>
-              <button onClick={() => setForwardingPayload(null)} className="text-[#8696a0] hover:text-white">
+          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-wa-border flex items-center justify-between">
+              <h3 className="text-sm font-medium text-wa-text-primary">Forward Encrypted Message To</h3>
+              <button onClick={() => setForwardingPayload(null)} className="text-wa-text-secondary hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-3 max-h-72 overflow-y-auto space-y-1.5 bg-[#111b21]">
+            <div className="p-3 max-h-72 overflow-y-auto space-y-1.5 bg-wa-bg-panel">
               {conversations.map((c) => {
                 const label =
                   c.type === ConversationType.GROUP
@@ -1173,7 +1175,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                       await onForwardMessage(c.id, forwardingPayload.payload, forwardingPayload.source);
                       setForwardingPayload(null);
                     }}
-                    className="w-full text-left px-3 py-2.5 rounded-xl bg-[#202c33] hover:bg-[#2a3942] text-sm text-[#e9edef]"
+                    className="w-full text-left px-3 py-2.5 rounded-xl bg-wa-bg-header hover:bg-wa-bg-active text-sm text-wa-text-primary"
                   >
                     {label}
                   </button>
@@ -1187,18 +1189,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       {/* Safety Number Verification Modal */}
       {showSafetyModal && (
         <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-[#202c33] border border-[#222e35] rounded-2xl w-full max-w-md p-6 text-center shadow-2xl space-y-4">
-            <ShieldCheck className="w-12 h-12 text-[#00a884] mx-auto" />
-            <h3 className="text-lg font-medium text-[#e9edef]">Verify Security Code</h3>
-            <p className="text-xs text-[#8696a0]">
+          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-md p-6 text-center shadow-2xl space-y-4">
+            <ShieldCheck className="w-12 h-12 text-wa-green mx-auto" />
+            <h3 className="text-lg font-medium text-wa-text-primary">Verify Security Code</h3>
+            <p className="text-xs text-wa-text-secondary">
               Compare this 60-digit safety number with {title} to verify end-to-end encryption keys:
             </p>
-            <div className="bg-[#111b21] border border-[#2a3942] rounded-xl p-4 font-mono text-sm text-[#00a884] tracking-widest leading-7">
+            <div className="bg-wa-bg-panel border border-wa-bg-active rounded-xl p-4 font-mono text-sm text-wa-green tracking-widest leading-7">
               {safetyNumber || 'Peer has not registered an active E2EE device key yet.'}
             </div>
             <button
               onClick={() => setShowSafetyModal(false)}
-              className="w-full py-2.5 bg-[#00a884] hover:bg-[#02906f] text-white rounded-lg text-sm font-medium"
+              className="w-full py-2.5 bg-wa-green hover:bg-wa-green-dark text-white rounded-lg text-sm font-medium"
             >
               Done
             </button>

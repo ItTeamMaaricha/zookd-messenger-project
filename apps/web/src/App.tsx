@@ -335,9 +335,9 @@ export const App: React.FC = () => {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen bg-[#111b21] flex flex-col items-center justify-center text-[#00a884] gap-4 select-none">
-        <div className="w-10 h-10 border-2 border-[#00a884] border-t-transparent rounded-full animate-spin" />
-        <p className="text-sm font-medium text-[#8696a0]">{APP_NAME}</p>
+      <div className="min-h-screen bg-wa-bg-panel flex flex-col items-center justify-center text-wa-green gap-4 select-none">
+        <div className="w-10 h-10 border-2 border-wa-green border-t-transparent rounded-full animate-spin" />
+        <p className="text-sm font-medium text-wa-text-secondary">{APP_NAME}</p>
       </div>
     );
   }
@@ -349,7 +349,7 @@ export const App: React.FC = () => {
   const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[#111b21] select-none font-sans">
+    <div className="flex h-screen w-screen overflow-hidden bg-wa-bg-panel select-none font-sans">
       {/* 1. Sidebar Rail */}
       <SidebarRail
         currentTab={currentTab}

@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { apiClient } from '../_layout';
-import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT } from '@messenger/shared';
-import { UserPlus, UserCheck, Check, X, MessageSquare, Phone } from 'lucide-react-native';
+import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT, ThemePalette } from '@messenger/shared';
+import { Phone } from 'lucide-react-native';
+import { useMobileTheme } from '../../lib/theme';
 
 export default function FriendsScreen() {
   const [friends, setFriends] = useState<Friendship[]>([]);
@@ -12,6 +13,8 @@ export default function FriendsScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const router = useRouter();
+  const { palette } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
 
   const loadData = async () => {
     try {
@@ -127,7 +130,7 @@ export default function FriendsScreen() {
         <TextInput
           style={styles.searchInput}
           placeholder="Search by username or name..."
-          placeholderTextColor="#8696a0"
+          placeholderTextColor={palette.textSecondary}
           value={searchQuery}
           onChangeText={setSearchQuery}
           onSubmitEditing={handleSearch}
@@ -205,7 +208,7 @@ export default function FriendsScreen() {
                   onPress={() => handleStartCall(item.friendId, item.friend.profile?.displayName)}
                   accessibilityLabel="Call friend"
                 >
-                  <Phone color="#00a884" size={18} />
+                  <Phone color={palette.primaryColor.primary} size={18} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.chatBtn}
@@ -222,153 +225,154 @@ export default function FriendsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#111b21',
-    padding: 16,
-  },
-  capacityCard: {
-    backgroundColor: '#1f2c34',
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    marginBottom: 14,
-  },
-  capacityHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 6,
-  },
-  capacityTitle: {
-    color: '#8696a0',
-    fontSize: 11,
-    fontWeight: 'bold',
-  },
-  capacityCount: {
-    color: '#00a884',
-    fontSize: 12,
-    fontWeight: 'bold',
-  },
-  progressBarBg: {
-    height: 4,
-    backgroundColor: '#111b21',
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#00a884',
-  },
-  searchBar: {
-    flexDirection: 'row',
-    gap: 8,
-    marginBottom: 14,
-  },
-  searchInput: {
-    flex: 1,
-    backgroundColor: '#1f2c34',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    color: '#e9edef',
-    fontSize: 14,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  searchButton: {
-    backgroundColor: '#00a884',
-    paddingHorizontal: 16,
-    justifyContent: 'center',
-    borderRadius: 20,
-  },
-  searchButtonText: {
-    color: '#ffffff',
-    fontWeight: '600',
-    fontSize: 13,
-  },
-  section: {
-    marginBottom: 14,
-  },
-  sectionTitle: {
-    color: '#8696a0',
-    fontSize: 11,
-    fontWeight: 'bold',
-    letterSpacing: 0.5,
-    marginBottom: 6,
-  },
-  resultItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#222e35',
-  },
-  friendItem: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#222e35',
-  },
-  friendInfo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  avatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: '#6b7c85',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  avatarText: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: 'bold',
-  },
-  friendName: {
-    color: '#e9edef',
-    fontSize: 15,
-    fontWeight: '500',
-  },
-  friendUsername: {
-    color: '#8696a0',
-    fontSize: 12,
-  },
-  actionBtnSmall: {
-    backgroundColor: '#00a884',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  actionBtnText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  badgeText: {
-    color: '#00a884',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  callBtn: {
-    padding: 8,
-  },
-  chatBtn: {
-    backgroundColor: 'rgba(0, 168, 132, 0.15)',
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-  },
-  chatBtnText: {
-    color: '#00a884',
-    fontSize: 12,
-    fontWeight: '600',
-  },
-});
+const createStyles = (palette: ThemePalette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: palette.bgPanel,
+      padding: 16,
+    },
+    capacityCard: {
+      backgroundColor: palette.bgHeader,
+      padding: 14,
+      borderRadius: 12,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      marginBottom: 14,
+    },
+    capacityHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      marginBottom: 6,
+    },
+    capacityTitle: {
+      color: palette.textSecondary,
+      fontSize: 11,
+      fontWeight: 'bold',
+    },
+    capacityCount: {
+      color: palette.primaryColor.primary,
+      fontSize: 12,
+      fontWeight: 'bold',
+    },
+    progressBarBg: {
+      height: 4,
+      backgroundColor: palette.bgPanel,
+      borderRadius: 2,
+      overflow: 'hidden',
+    },
+    progressBarFill: {
+      height: '100%',
+      backgroundColor: palette.primaryColor.primary,
+    },
+    searchBar: {
+      flexDirection: 'row',
+      gap: 8,
+      marginBottom: 14,
+    },
+    searchInput: {
+      flex: 1,
+      backgroundColor: palette.bgHeader,
+      borderRadius: 20,
+      paddingHorizontal: 16,
+      paddingVertical: 8,
+      color: palette.textPrimary,
+      fontSize: 14,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    searchButton: {
+      backgroundColor: palette.primaryColor.primary,
+      paddingHorizontal: 16,
+      justifyContent: 'center',
+      borderRadius: 20,
+    },
+    searchButtonText: {
+      color: '#ffffff',
+      fontWeight: '600',
+      fontSize: 13,
+    },
+    section: {
+      marginBottom: 14,
+    },
+    sectionTitle: {
+      color: palette.textSecondary,
+      fontSize: 11,
+      fontWeight: 'bold',
+      letterSpacing: 0.5,
+      marginBottom: 6,
+    },
+    resultItem: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 10,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    friendItem: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      paddingVertical: 10,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    friendInfo: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+    },
+    avatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: '#6b7c85',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    avatarText: {
+      color: '#ffffff',
+      fontSize: 16,
+      fontWeight: 'bold',
+    },
+    friendName: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: '500',
+    },
+    friendUsername: {
+      color: palette.textSecondary,
+      fontSize: 12,
+    },
+    actionBtnSmall: {
+      backgroundColor: palette.primaryColor.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      borderRadius: 16,
+    },
+    actionBtnText: {
+      color: '#ffffff',
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    badgeText: {
+      color: palette.primaryColor.primary,
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    callBtn: {
+      padding: 8,
+    },
+    chatBtn: {
+      backgroundColor: `${palette.primaryColor.primary}26`,
+      paddingHorizontal: 14,
+      paddingVertical: 6,
+      borderRadius: 16,
+    },
+    chatBtnText: {
+      color: palette.primaryColor.primary,
+      fontSize: 12,
+      fontWeight: '600',
+    },
+  });

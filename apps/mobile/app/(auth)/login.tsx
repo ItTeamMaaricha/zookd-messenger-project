@@ -20,13 +20,17 @@ import {
   COUNTRIES,
   Country,
   DEFAULT_COUNTRY,
+  ThemePalette,
   formatToE164,
 } from '@messenger/shared';
 import { ChevronDown, Search, X, Eye, EyeOff, Lock, LogIn, UserPlus } from 'lucide-react-native';
+import { useMobileTheme } from '../../lib/theme';
 
 type MobileAuthMode = 'LOGIN' | 'SIGNUP' | 'FORGOT';
 
 export default function LoginScreen() {
+  const { palette } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
   const [mode, setMode] = useState<MobileAuthMode>('LOGIN');
   const [selectedCountry, setSelectedCountry] = useState<Country>(DEFAULT_COUNTRY);
   const [nationalNumber, setNationalNumber] = useState('');
@@ -193,7 +197,7 @@ export default function LoginScreen() {
               </View>
               <View style={styles.countryRight}>
                 <Text style={styles.countryDialCode}>{selectedCountry.dialCode}</Text>
-                <ChevronDown color="#00a884" size={18} />
+                <ChevronDown color={palette.primaryColor.primary} size={18} />
               </View>
             </TouchableOpacity>
 
@@ -208,7 +212,7 @@ export default function LoginScreen() {
                 value={nationalNumber}
                 onChangeText={setNationalNumber}
                 placeholder={selectedCountry.format || '9876543210'}
-                placeholderTextColor="#8696a0"
+                placeholderTextColor={palette.textSecondary}
                 keyboardType="phone-pad"
                 autoFocus
               />
@@ -232,7 +236,7 @@ export default function LoginScreen() {
                     value={password}
                     onChangeText={setPassword}
                     placeholder="Enter your password"
-                    placeholderTextColor="#8696a0"
+                    placeholderTextColor={palette.textSecondary}
                     secureTextEntry={!showPassword}
                   />
                   <TouchableOpacity
@@ -240,9 +244,9 @@ export default function LoginScreen() {
                     style={styles.eyeBtn}
                   >
                     {showPassword ? (
-                      <EyeOff color="#8696a0" size={20} />
+                      <EyeOff color={palette.textSecondary} size={20} />
                     ) : (
-                      <Eye color="#8696a0" size={20} />
+                      <Eye color={palette.textSecondary} size={20} />
                     )}
                   </TouchableOpacity>
                 </View>
@@ -359,23 +363,23 @@ export default function LoginScreen() {
                 onPress={() => setShowCountryModal(false)}
                 style={styles.closeBtn}
               >
-                <X color="#8696a0" size={22} />
+                <X color={palette.textSecondary} size={22} />
               </TouchableOpacity>
             </View>
 
             <View style={styles.searchRow}>
-              <Search color="#8696a0" size={18} style={{ marginRight: 8 }} />
+              <Search color={palette.textSecondary} size={18} style={{ marginRight: 8 }} />
               <TextInput
                 style={styles.searchInput}
                 value={searchQuery}
                 onChangeText={setSearchQuery}
                 placeholder="Search country or code..."
-                placeholderTextColor="#8696a0"
+                placeholderTextColor={palette.textSecondary}
                 autoFocus
               />
               {searchQuery.length > 0 && (
                 <TouchableOpacity onPress={() => setSearchQuery('')}>
-                  <X color="#8696a0" size={16} />
+                  <X color={palette.textSecondary} size={16} />
                 </TouchableOpacity>
               )}
             </View>
@@ -399,7 +403,7 @@ export default function LoginScreen() {
                       <Text
                         style={[
                           styles.itemName,
-                          isSelected && { color: '#00a884', fontWeight: 'bold' },
+                          isSelected && { color: palette.primaryColor.primary, fontWeight: 'bold' },
                         ]}
                       >
                         {item.name}
@@ -417,264 +421,263 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#111b21',
-  },
-  scrollContainer: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 16,
-  },
-  card: {
-    backgroundColor: '#1f2c34',
-    borderRadius: 20,
-    padding: 24,
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-  },
-  brandWrapper: {
-    alignItems: 'center',
-    marginBottom: 16,
-  },
-  subtitle: {
-    fontSize: 13,
-    color: '#8696a0',
-    textAlign: 'center',
-    marginBottom: 20,
-    lineHeight: 18,
-  },
-  label: {
-    fontSize: 11,
-    fontWeight: 'bold',
-    color: '#8696a0',
-    marginBottom: 8,
-    letterSpacing: 0.5,
-  },
-  passwordHeaderRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 14,
-  },
-  forgotText: {
-    color: '#00a884',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-  countryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    marginBottom: 16,
-  },
-  countryLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 8,
-  },
-  flagEmoji: {
-    fontSize: 22,
-    marginRight: 10,
-  },
-  countryName: {
-    color: '#e9edef',
-    fontSize: 15,
-    fontWeight: '500',
-    flex: 1,
-  },
-  countryRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  countryDialCode: {
-    color: '#00a884',
-    fontSize: 15,
-    fontWeight: '600',
-    marginRight: 4,
-  },
-  phoneInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  passwordInputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#111b21',
-    borderWidth: 0.5,
-    borderColor: '#222e35',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  dialCodeBox: {
-    paddingHorizontal: 12,
-    paddingVertical: 14,
-    borderRightWidth: 0.5,
-    borderRightColor: '#222e35',
-    backgroundColor: 'rgba(32, 44, 51, 0.5)',
-  },
-  dialCodeText: {
-    color: '#00a884',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  input: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: '#e9edef',
-    fontSize: 15,
-  },
-  eyeBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  hint: {
-    fontSize: 11,
-    color: '#8696a0',
-    marginTop: 10,
-    marginBottom: 16,
-    lineHeight: 16,
-  },
-  errorText: {
-    color: '#f43f5e',
-    backgroundColor: 'rgba(244, 63, 94, 0.1)',
-    padding: 10,
-    borderRadius: 10,
-    fontSize: 12,
-    textAlign: 'center',
-    marginBottom: 14,
-  },
-  button: {
-    backgroundColor: '#00a884',
-    paddingVertical: 14,
-    borderRadius: 24,
-    alignItems: 'center',
-    marginTop: 20,
-  },
-  btnInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.45,
-  },
-  buttonText: {
-    color: '#ffffff',
-    fontWeight: 'bold',
-    fontSize: 15,
-  },
-  toggleRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 18,
-    gap: 6,
-  },
-  toggleText: {
-    color: '#8696a0',
-    fontSize: 13,
-  },
-  toggleLink: {
-    color: '#00a884',
-    fontSize: 13,
-    fontWeight: '600',
-  },
-
-  // Modal Styles
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.7)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: '#1f2c34',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    maxHeight: '85%',
-    flex: 1,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 16,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#222e35',
-  },
-  modalTitle: {
-    color: '#e9edef',
-    fontSize: 17,
-    fontWeight: 'bold',
-  },
-  closeBtn: {
-    padding: 4,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#111b21',
-    marginHorizontal: 16,
-    marginVertical: 12,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-  },
-  searchInput: {
-    flex: 1,
-    color: '#e9edef',
-    fontSize: 15,
-  },
-  separator: {
-    height: 0.5,
-    backgroundColor: '#222e35',
-    marginLeft: 54,
-  },
-  countryItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-  },
-  countryItemSelected: {
-    backgroundColor: 'rgba(0, 168, 132, 0.1)',
-  },
-  countryItemLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flex: 1,
-    marginRight: 10,
-  },
-  itemFlag: {
-    fontSize: 24,
-    marginRight: 14,
-  },
-  itemName: {
-    color: '#e9edef',
-    fontSize: 15,
-    fontWeight: '500',
-    flex: 1,
-  },
-  itemDialCode: {
-    color: '#00a884',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-});
+const createStyles = (palette: ThemePalette) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: palette.bgPanel,
+    },
+    scrollContainer: {
+      flexGrow: 1,
+      justifyContent: 'center',
+      padding: 16,
+    },
+    card: {
+      backgroundColor: palette.bgHeader,
+      borderRadius: 20,
+      padding: 24,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    brandWrapper: {
+      alignItems: 'center',
+      marginBottom: 16,
+    },
+    subtitle: {
+      fontSize: 13,
+      color: palette.textSecondary,
+      textAlign: 'center',
+      marginBottom: 20,
+      lineHeight: 18,
+    },
+    label: {
+      fontSize: 11,
+      fontWeight: 'bold',
+      color: palette.textSecondary,
+      marginBottom: 8,
+      letterSpacing: 0.5,
+    },
+    passwordHeaderRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginTop: 14,
+    },
+    forgotText: {
+      color: palette.primaryColor.primary,
+      fontSize: 12,
+      fontWeight: '500',
+    },
+    countryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      marginBottom: 16,
+    },
+    countryLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flex: 1,
+      marginRight: 8,
+    },
+    flagEmoji: {
+      fontSize: 22,
+      marginRight: 10,
+    },
+    countryName: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: '500',
+      flex: 1,
+    },
+    countryRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+    },
+    countryDialCode: {
+      color: palette.primaryColor.primary,
+      fontSize: 15,
+      fontWeight: '600',
+      marginRight: 4,
+    },
+    phoneInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 12,
+      overflow: 'hidden',
+    },
+    passwordInputRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 12,
+      overflow: 'hidden',
+    },
+    dialCodeBox: {
+      paddingHorizontal: 12,
+      paddingVertical: 14,
+      borderRightWidth: 0.5,
+      borderRightColor: palette.border,
+      backgroundColor: palette.bgHeader,
+    },
+    dialCodeText: {
+      color: palette.primaryColor.primary,
+      fontSize: 16,
+      fontWeight: '600',
+    },
+    input: {
+      flex: 1,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      color: palette.textPrimary,
+      fontSize: 15,
+    },
+    eyeBtn: {
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+    },
+    hint: {
+      fontSize: 11,
+      color: palette.textSecondary,
+      marginTop: 10,
+      marginBottom: 16,
+      lineHeight: 16,
+    },
+    errorText: {
+      color: '#f43f5e',
+      backgroundColor: 'rgba(244, 63, 94, 0.1)',
+      padding: 10,
+      borderRadius: 10,
+      fontSize: 12,
+      textAlign: 'center',
+      marginBottom: 14,
+    },
+    button: {
+      backgroundColor: palette.primaryColor.primary,
+      paddingVertical: 14,
+      borderRadius: 24,
+      alignItems: 'center',
+      marginTop: 20,
+    },
+    btnInner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    buttonDisabled: {
+      opacity: 0.45,
+    },
+    buttonText: {
+      color: '#ffffff',
+      fontWeight: 'bold',
+      fontSize: 15,
+    },
+    toggleRow: {
+      flexDirection: 'row',
+      justifyContent: 'center',
+      alignItems: 'center',
+      marginTop: 18,
+      gap: 6,
+    },
+    toggleText: {
+      color: palette.textSecondary,
+      fontSize: 13,
+    },
+    toggleLink: {
+      color: palette.primaryColor.primary,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.7)',
+      justifyContent: 'flex-end',
+    },
+    modalContent: {
+      backgroundColor: palette.bgHeader,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      maxHeight: '85%',
+      flex: 1,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      paddingVertical: 16,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    modalTitle: {
+      color: palette.textPrimary,
+      fontSize: 17,
+      fontWeight: 'bold',
+    },
+    closeBtn: {
+      padding: 4,
+    },
+    searchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: palette.bgPanel,
+      marginHorizontal: 16,
+      marginVertical: 12,
+      borderRadius: 10,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+    },
+    searchInput: {
+      flex: 1,
+      color: palette.textPrimary,
+      fontSize: 15,
+    },
+    separator: {
+      height: 0.5,
+      backgroundColor: palette.border,
+      marginLeft: 54,
+    },
+    countryItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 18,
+      paddingVertical: 14,
+    },
+    countryItemSelected: {
+      backgroundColor: `${palette.primaryColor.primary}1A`,
+    },
+    countryItemLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      flex: 1,
+      marginRight: 10,
+    },
+    itemFlag: {
+      fontSize: 24,
+      marginRight: 14,
+    },
+    itemName: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: '500',
+      flex: 1,
+    },
+    itemDialCode: {
+      color: palette.primaryColor.primary,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+  });

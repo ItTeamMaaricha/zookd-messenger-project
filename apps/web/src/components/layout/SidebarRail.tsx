@@ -31,7 +31,7 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
   const friendCount = user?.friendCount || 0;
 
   return (
-    <aside className="w-16 bg-[#202c33] border-r border-[#222e35] flex flex-col items-center py-3.5 justify-between z-20 shrink-0 select-none">
+    <aside className="w-16 bg-wa-bg-header border-r border-wa-border flex flex-col items-center py-3.5 justify-between z-20 shrink-0 select-none">
       {/* Brand Logo & Primary Navigation */}
       <div className="flex flex-col items-center gap-5 w-full">
         {/* Zookd Messenger Brand Bubble Icon */}
@@ -49,14 +49,14 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
             title="Chats"
             className={`w-full py-2.5 rounded-lg flex flex-col items-center justify-center relative transition-colors ${
               currentTab === 'CHATS'
-                ? 'bg-[#374248] text-[#00a884]'
-                : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                ? 'bg-wa-bg-active text-wa-green'
+                : 'text-wa-text-secondary hover:bg-wa-bg-active hover:text-wa-text-primary'
             }`}
           >
             <MessageSquare className="w-5 h-5" />
             <span className="text-[10px] mt-1 font-medium">Chats</span>
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-[#25d366]" />
+              <span className="absolute top-1.5 right-2 w-2 h-2 rounded-full bg-wa-green-light" />
             )}
           </button>
 
@@ -66,13 +66,13 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
             title="Friends & Contacts"
             className={`w-full py-2.5 rounded-lg flex flex-col items-center justify-center relative transition-colors ${
               currentTab === 'FRIENDS'
-                ? 'bg-[#374248] text-[#00a884]'
-                : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                ? 'bg-wa-bg-active text-wa-green'
+                : 'text-wa-text-secondary hover:bg-wa-bg-active hover:text-wa-text-primary'
             }`}
           >
             <Users className="w-5 h-5" />
             <span className="text-[10px] mt-1 font-medium">Friends</span>
-            <span className="text-[9px] px-1 rounded-full bg-[#111b21] text-[#8696a0] font-medium border border-[#222e35] mt-0.5">
+            <span className="text-[9px] px-1 rounded-full bg-wa-bg-panel text-wa-text-secondary font-medium border border-wa-border mt-0.5">
               {friendCount}/100
             </span>
           </button>
@@ -83,8 +83,8 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
             title="Archived Chats"
             className={`w-full py-2.5 rounded-lg flex flex-col items-center justify-center transition-colors ${
               currentTab === 'ARCHIVED'
-                ? 'bg-[#374248] text-[#00a884]'
-                : 'text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef]'
+                ? 'bg-wa-bg-active text-wa-green'
+                : 'text-wa-text-secondary hover:bg-wa-bg-active hover:text-wa-text-primary'
             }`}
           >
             <Archive className="w-5 h-5" />
@@ -98,7 +98,7 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
         <button
           onClick={openFriendsModal}
           title="Add Friend & Requests"
-          className="w-10 h-10 rounded-lg text-[#aebac1] hover:bg-[#2a3942] hover:text-[#00a884] flex items-center justify-center transition-colors"
+          className="w-10 h-10 rounded-lg text-wa-text-secondary hover:bg-wa-bg-active hover:text-wa-green flex items-center justify-center transition-colors"
         >
           <UserPlus className="w-5 h-5" />
         </button>
@@ -106,14 +106,14 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
         <button
           onClick={openSettingsModal}
           title="Settings"
-          className="w-10 h-10 rounded-lg text-[#aebac1] hover:bg-[#2a3942] hover:text-[#e9edef] flex items-center justify-center transition-colors"
+          className="w-10 h-10 rounded-lg text-wa-text-secondary hover:bg-wa-bg-active hover:text-wa-text-primary flex items-center justify-center transition-colors"
         >
           <Settings className="w-5 h-5" />
         </button>
 
         <div
           onClick={openSettingsModal}
-          className="cursor-pointer relative group w-9 h-9 rounded-full overflow-hidden ring-1 ring-[#222e35] hover:ring-[#00a884] transition-all mt-1"
+          className="cursor-pointer relative group w-9 h-9 rounded-full overflow-hidden ring-1 ring-wa-border hover:ring-wa-green transition-all mt-1"
           title={`${user?.profile?.displayName} (@${user?.profile?.username})`}
         >
           {user?.profile?.avatarUrl ? (

@@ -1,7 +1,24 @@
 import { prisma } from '../../database/prisma.js';
-import { User, UserProfile } from '@messenger/shared';
+import {
+  DEFAULT_PRIMARY_COLOR,
+  DEFAULT_THEME_MODE,
+  PrimaryColorId,
+  ThemeMode,
+  User,
+  UserProfile,
+} from '@messenger/shared';
 
 export class UsersService {
+  private mapProfile(profile: any): UserProfile {
+    return {
+      ...profile,
+      lastSeenAt: profile.lastSeenAt?.toISOString() || null,
+      lastSeenPrivacy: profile.lastSeenPrivacy as any,
+      themeMode: ((profile.themeMode as ThemeMode) || DEFAULT_THEME_MODE),
+      primaryColor: ((profile.primaryColor as PrimaryColorId) || DEFAULT_PRIMARY_COLOR),
+    };
+  }
+
   async getMe(userId: string): Promise<User> {
     const user = await prisma.user.findUnique({
       where: { id: userId },
@@ -23,13 +40,7 @@ export class UsersService {
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
       friendCount: user._count.friendships,
-      profile: user.profile
-        ? {
-            ...user.profile,
-            lastSeenAt: user.profile.lastSeenAt?.toISOString() || null,
-            lastSeenPrivacy: user.profile.lastSeenPrivacy as any,
-          }
-        : null,
+      profile: user.profile ? this.mapProfile(user.profile) : null,
     };
   }
 
@@ -58,6 +69,8 @@ export class UsersService {
         isOnlineVisible: data.isOnlineVisible ?? true,
         lastSeenPrivacy: data.lastSeenPrivacy ?? 'EVERYONE',
         readReceiptsEnabled: data.readReceiptsEnabled ?? true,
+        themeMode: data.themeMode ?? DEFAULT_THEME_MODE,
+        primaryColor: data.primaryColor ?? DEFAULT_PRIMARY_COLOR,
       },
       update: {
         displayName: data.displayName,
@@ -67,14 +80,41 @@ export class UsersService {
         isOnlineVisible: data.isOnlineVisible,
         lastSeenPrivacy: data.lastSeenPrivacy,
         readReceiptsEnabled: data.readReceiptsEnabled,
+        themeMode: data.themeMode,
+        primaryColor: data.primaryColor,
       },
     });
 
-    return {
-      ...updated,
-      lastSeenAt: updated.lastSeenAt?.toISOString() || null,
-      lastSeenPrivacy: updated.lastSeenPrivacy as any,
-    };
+    return this.mapProfile(updated);
+  }
+
+  async updateAppearance(
+    userId: string,
+    data: { themeMode?: ThemeMode; primaryColor?: PrimaryColorId }
+  ): Promise<UserProfile> {
+    const existing = await prisma.userProfile.findUnique({ where: { userId } });
+    if (!existing) {
+      const created = await prisma.userProfile.create({
+        data: {
+          userId,
+          displayName: 'User',
+          username: `user_${Date.now()}`,
+          themeMode: data.themeMode ?? DEFAULT_THEME_MODE,
+          primaryColor: data.primaryColor ?? DEFAULT_PRIMARY_COLOR,
+        },
+      });
+      return this.mapProfile(created);
+    }
+
+    const updated = await prisma.userProfile.update({
+      where: { userId },
+      data: {
+        ...(data.themeMode !== undefined ? { themeMode: data.themeMode } : {}),
+        ...(data.primaryColor !== undefined ? { primaryColor: data.primaryColor } : {}),
+      },
+    });
+
+    return this.mapProfile(updated);
   }
 
   async searchUsers(currentUserId: string, query: string): Promise<any[]> {
