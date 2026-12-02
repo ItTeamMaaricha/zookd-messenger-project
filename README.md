@@ -116,24 +116,32 @@ messenger/
 
 - **Node.js**: v20+ recommended (v18+ minimum)
 - **pnpm**: v12+ (`npm install -g pnpm@12.19.0`)
-- **PostgreSQL**: Local `pg_ctl`/`postgres` binaries (auto-started on port `5433` by `scripts/ensure-db.sh`) **or** Docker Compose
+- **PostgreSQL**: Local `pg_ctl`/`postgres` binaries (auto-started on port `5433` by `scripts/ensure-db.sh` on Linux or `scripts/ensure-db.ps1` on Windows) **or** Docker Compose / Neon.tech
 
 ### 2. Quick One-Command Startup
 
+#### Arch Linux / macOS (Bash)
 ```bash
 pnpm install
 pnpm dev
 ```
 
-`pnpm dev` executes `scripts/dev.sh`, which automatically:
-1. Configures `ANDROID_HOME` for Android Studio emulators if installed.
-2. Copies `.env.example` $\rightarrow$ `.env` $\rightarrow$ `backend/.env` if missing.
-3. Starts local PostgreSQL on port `5433` via `scripts/ensure-db.sh`.
-4. Builds `@messenger/shared` and `@messenger/api-client`, generates Prisma client, pushes schema, and seeds demo accounts.
-5. Starts **Backend (`http://localhost:4000`)**, **Web (`http://localhost:5173`)**, and **Expo Metro (`http://localhost:8081`)** concurrently.
+#### Windows 10 (PowerShell / Command Prompt)
+```powershell
+pnpm install
+pnpm dev:win
+```
+
+`pnpm dev` (via `scripts/dev.sh` on Linux) and `pnpm dev:win` (via `scripts/dev.ps1` on Windows 10) automatically:
+1. Configure `ANDROID_HOME` for Android Studio emulators if installed (`~/Android/Sdk` on Linux, `%LOCALAPPDATA%\Android\Sdk` on Windows).
+2. Copy `.env.example` $\rightarrow$ `.env` $\rightarrow$ `backend/.env` if missing.
+3. Start local PostgreSQL on port `5433` via `scripts/ensure-db.sh` / `scripts/ensure-db.ps1` (or fall back to Docker Postgres on `5432` / skip if a remote Neon `DATABASE_URL` is configured).
+4. Build `@messenger/shared` and `@messenger/api-client`, generate Prisma client, push schema, and seed demo accounts.
+5. Start **Backend (`http://localhost:4000`)**, **Web (`http://localhost:5173`)**, and **Expo Metro (`http://localhost:8081`)** concurrently.
 
 ### 3. Running Services Individually
 
+#### Arch Linux / macOS
 ```bash
 # Start Backend API & WebSocket Server (auto-starts local PostgreSQL on 5433)
 pnpm dev:backend
@@ -145,14 +153,36 @@ pnpm dev:web
 pnpm dev:mobile
 ```
 
+#### Windows 10
+```powershell
+# Start Backend API & WebSocket Server (auto-starts local PostgreSQL on 5433 or Docker/remote DB)
+pnpm dev:backend:win
+
+# Start Web Application (Port 5173)
+pnpm dev:web
+
+# Start Mobile Application (Expo Metro on Port 8081)
+pnpm dev:mobile
+```
+
 ### 4. Switching Web App Between Local & Hosted Backends
 
+#### Arch Linux / macOS
 ```bash
 # Point local web app (http://localhost:5173) to the hosted Render backend
 pnpm use:hosted
 
 # Point local web app back to your local backend (http://localhost:4000)
 pnpm use:local
+```
+
+#### Windows 10
+```powershell
+# Point local web app (http://localhost:5173) to the hosted Render backend
+pnpm use:hosted:win
+
+# Point local web app back to your local backend (http://localhost:4000)
+pnpm use:local:win
 ```
 
 ---
@@ -225,6 +255,7 @@ Verified suites cover:
 - **[100% Free Production Hosting Guide](./docs/deployment/FREE_HOSTING_GUIDE.md)**
 - **[Production Deployment & Operations Guide](./docs/deployment/DEPLOYMENT_GUIDE.md)**
 - **[System Architecture](./docs/architecture/SYSTEM_ARCHITECTURE.md)**
+- **[Technology Stack & Rationale](./docs/TECH_STACK.md)**
 - **[Database Schema & ERD](./docs/database/DATABASE_SCHEMA.md)**
 - **[Phone OTP Flow](./docs/authentication/PHONE_OTP_FLOW.md)**
 - **[100-Friend Limit & Relationship Engine](./docs/friend-system/FRIEND_LIMIT_100.md)**

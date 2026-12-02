@@ -92,13 +92,14 @@ This workspace contains **three Git repositories** tied to separate GitHub remot
 ## 3. Local Development, Database & Environment Switching
 
 ### 3.1 One-Command Startup & Auto-Database Engine
-- **`pnpm dev`**: Executes `scripts/dev.sh`, which:
+- **Arch Linux / macOS (`pnpm dev`)**: Executes `scripts/dev.sh`, which:
   1. Auto-detects `ANDROID_HOME` (`~/Android/Sdk` or `~/Android/sdk`) and adds `platform-tools` + `emulator` to `PATH`.
   2. Copies `.env` to `backend/.env` (creating `.env` from `.env.example` if absent).
   3. Runs `scripts/ensure-db.sh` to auto-initialize/start local PostgreSQL on **port `5433`** (`infrastructure/postgres/data`, clearing any stale `postmaster.pid`).
   4. Builds `@messenger/shared`, `@messenger/api-client`, generates Prisma client, pushes schema, and runs `db:seed`.
   5. Starts Backend (`4000`), Web (`5173`), and Expo Metro (`8081`) via Turborepo.
-- **`pnpm dev:backend`**: Runs `bash scripts/ensure-db.sh` before starting `tsx watch src/server.ts`, ensuring Postgres on port `5433` is always up.
+- **Windows 10 (`pnpm dev:win`)**: Executes `scripts/dev.ps1` + `scripts/ensure-db.ps1` with the same workflow adapted for PowerShell (`%LOCALAPPDATA%\Android\Sdk`, `pg_ctl.exe` lookup or Docker/remote DB fallback).
+- **`pnpm dev:backend` (Linux) / `pnpm dev:backend:win` (Windows 10)**: Runs `scripts/ensure-db.sh` or `scripts/ensure-db.ps1` before starting `tsx watch src/server.ts`.
 - **PostgreSQL Port Note**: Local workspace PostgreSQL uses **port `5433`** (`DATABASE_URL=postgresql://messenger:messenger_password@localhost:5433/messenger_db?schema=public`) in active local `.env`. (`infrastructure/docker/docker-compose.yml` uses port `5432` if Docker Compose is used).
 - **Redis Fallback Parsing**: `backend/src/config/env.ts` MUST parse booleans using `booleanEnv(default)` instead of Zod's `z.coerce.boolean()` (because `z.coerce.boolean()` treats the string `"false"` as `true`!). With `REDIS_ENABLED=false`, the backend cleanly uses the in-memory fallback with zero `ECONNREFUSED 127.0.0.1:6379` log spam.
 
@@ -106,11 +107,13 @@ This workspace contains **three Git repositories** tied to separate GitHub remot
 Use the root package scripts in `package.json`:
 - **Connect Web to Hosted Render API** (`https://zookd-messenger-project.onrender.com`):
   ```bash
-  pnpm use:hosted
+  pnpm use:hosted      # Arch Linux / macOS
+  pnpm use:hosted:win  # Windows 10
   ```
 - **Connect Web to Local Backend API** (`http://localhost:4000`):
   ```bash
-  pnpm use:local
+  pnpm use:local       # Arch Linux / macOS
+  pnpm use:local:win   # Windows 10
   ```
 *(These copy `apps/web/.env.hosted` or `apps/web/.env.local-dev` into `apps/web/.env`; Vite restarts/reloads accordingly).*
 
