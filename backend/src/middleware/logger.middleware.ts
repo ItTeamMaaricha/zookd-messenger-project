@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import { httpRequestDurationSeconds } from '../services/metrics.service.js';
 
 // ANSI escape codes for terminal color formatting
 const colors = {
@@ -52,6 +53,12 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
 
   res.on('finish', () => {
     const duration = Date.now() - start;
+    const routePath = req.route?.path ? `${req.baseUrl}${req.route.path}` : req.path;
+    httpRequestDurationSeconds.observe(
+      { method: req.method, route: routePath || '/', status_code: String(res.statusCode) },
+      duration / 1000
+    );
+
     const mColor = methodColor(req.method);
     const sColor = statusColor(res.statusCode);
 

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { usersController } from './users.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validateRequest } from '../../middleware/validation.middleware.js';
-import { updateProfileSchema } from '@messenger/shared';
+import { updateProfileSchema, registerPushTokenSchema } from '@messenger/shared';
 
 const router = Router();
 
@@ -14,6 +14,10 @@ router.get('/me', (req, res, next) => {
 
 router.patch('/me/profile', validateRequest(updateProfileSchema.partial()), (req, res, next) => {
   usersController.updateProfile(req, res, next);
+});
+
+router.post('/me/push-token', validateRequest(registerPushTokenSchema), (req, res) => {
+  usersController.registerPushToken(req, res);
 });
 
 router.get('/search', (req, res, next) => {

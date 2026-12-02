@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   MAX_FRIENDS_LIMIT,
+  UserDevice,
 } from '@messenger/shared';
 import {
   Settings,
@@ -13,6 +14,7 @@ import {
   X,
   LogOut,
   Check,
+  Laptop,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -34,6 +36,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [deletionLoading, setDeletionLoading] = useState(false);
   const [deletionError, setDeletionError] = useState<string | null>(null);
   const [devOtp, setDevOtp] = useState<string | null>(null);
+  const [devices, setDevices] = useState<UserDevice[]>([]);
+
+  useEffect(() => {
+    if (isOpen) {
+      api.getMyDevices().then((res) => {
+        if (res.success && res.data) setDevices(res.data);
+      }).catch(() => {});
+    }
+  }, [isOpen]);
+
+  const handleRevokeDevice = async (deviceId: string) => {
+    try {
+      await api.revokeDevice(deviceId);
+      setDevices((prev) => prev.map((d) => (d.deviceId === deviceId ? { ...d, isRevoked: true } : d)));
+    } catch (err: any) {
+      alert(err.message || 'Failed to revoke device');
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -163,6 +183,46 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <span className="text-xs font-semibold text-[#00a884] px-2.5 py-1 bg-[#00a884]/15 rounded-lg">
                   {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT}
                 </span>
+              </div>
+            </div>
+
+            {/* Linked E2EE Devices */}
+            <div className="pt-4 border-t border-[#222e35] space-y-3">
+              <h3 className="text-xs font-semibold text-[#8696a0] uppercase tracking-wider flex items-center gap-2">
+                <Laptop className="w-4 h-4 text-[#00a884]" />
+                E2EE Linked Devices
+              </h3>
+              <div className="space-y-2">
+                {devices.length === 0 ? (
+                  <p className="text-xs text-[#8696a0]">No E2EE devices registered yet.</p>
+                ) : (
+                  devices.map((dev) => (
+                    <div
+                      key={dev.id}
+                      className="bg-[#202c33] px-3.5 py-2.5 rounded-xl border border-[#222e35] flex items-center justify-between text-xs"
+                    >
+                      <div>
+                        <p className="text-[#e9edef] font-medium">
+                          {dev.deviceName} ({dev.platform})
+                        </p>
+                        <p className="text-[#8696a0] font-mono text-[10px]">
+                          {dev.deviceId} • {dev.availablePreKeysCount ?? 0} OTKs
+                        </p>
+                      </div>
+                      {dev.isRevoked ? (
+                        <span className="text-[10px] text-rose-400 font-medium">Revoked</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeDevice(dev.deviceId)}
+                          className="px-2.5 py-1 rounded bg-rose-600/20 text-rose-400 hover:bg-rose-600/30 text-[11px]"
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </div>
+                  ))
+                )}
               </div>
             </div>
 

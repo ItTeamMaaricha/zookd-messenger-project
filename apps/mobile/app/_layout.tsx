@@ -4,6 +4,7 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-client';
 import { User } from '@messenger/shared';
+import { mobileE2ee } from '../lib/e2eeMobile';
 
 const resolveHostUrl = (url: string): string => {
   if (Platform.OS === 'android' && url.includes('localhost')) {
@@ -50,6 +51,7 @@ export default function RootLayout() {
       const res = await apiClient.getMe();
       if (res.success && res.data) {
         setUser(res.data);
+        mobileE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch(() => {});
       } else {
         setUser(null);
       }
@@ -85,6 +87,7 @@ export default function RootLayout() {
     const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: 'android' });
     if (!res.success || !res.data) throw new Error(res.message || 'Login failed');
     setUser(res.data.user);
+    mobileE2ee.ensureDeviceRegistered(apiClient, res.data.user.id).catch(() => {});
   };
 
   const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
@@ -94,6 +97,7 @@ export default function RootLayout() {
     });
     if (!res.success || !res.data) throw new Error(res.message || 'Registration failed');
     setUser(res.data.user);
+    mobileE2ee.ensureDeviceRegistered(apiClient, res.data.user.id).catch(() => {});
   };
 
   const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {

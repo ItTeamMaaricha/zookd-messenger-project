@@ -146,6 +146,14 @@ export class UsersService {
       };
     });
   }
+
+  async registerPushToken(userId: string, token: string, platform: string): Promise<void> {
+    await prisma.pushToken.upsert({
+      where: { token },
+      create: { userId, token, platform },
+      update: { userId, platform },
+    });
+  }
 }
 
 export const usersService = new UsersService();

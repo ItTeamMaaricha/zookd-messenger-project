@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Conversation, ConversationType } from '@messenger/shared';
-import { Search, Plus, Users, Check, CheckCheck, MessageSquarePlus, Filter } from 'lucide-react';
+import { Search, Users, CheckCheck, MessageSquarePlus, Filter } from 'lucide-react';
 import { BrandLogo } from '../brand/BrandLogo';
+import { webE2ee } from '../../lib/e2eeClient';
 
 interface ChatListProps {
   conversations: Conversation[];
@@ -28,6 +29,7 @@ export const ChatList: React.FC<ChatListProps> = ({
   const filtered = conversations.filter((c) => {
     // Filter chip check
     if (activeFilter === 'GROUPS' && c.type !== ConversationType.GROUP) return false;
+    if (activeFilter === 'UNREAD' && !(c.unreadCount && c.unreadCount > 0)) return false;
 
     if (!search) return true;
     const query = search.toLowerCase();
@@ -180,7 +182,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                     )}
                   </div>
 
-                  <div className="flex items-center text-[13.5px] text-[#8696a0] truncate">
+                  <div className="flex items-center justify-between text-[13.5px] text-[#8696a0] truncate">
                     {isTyping ? (
                       <span className="text-[#25d366] font-normal animate-pulse">typing...</span>
                     ) : lastMsg ? (
@@ -188,11 +190,18 @@ export const ChatList: React.FC<ChatListProps> = ({
                         {lastMsg.senderId === currentUserId && (
                           <CheckCheck className="w-4 h-4 text-[#53bdeb] mr-1 shrink-0" />
                         )}
-                        <span className="truncate">{lastMsg.content}</span>
+                        <span className="truncate">
+                          {currentUserId ? webE2ee.decryptMessage(currentUserId, lastMsg).text : lastMsg.content}
+                        </span>
                       </div>
                     ) : (
                       <span className="text-[#667781] italic">No messages yet</span>
                     )}
+                    {c.unreadCount && c.unreadCount > 0 ? (
+                      <span className="ml-2 px-1.5 py-0.5 min-w-[20px] text-center rounded-full bg-[#00a884] text-[#111b21] text-[11px] font-bold shrink-0">
+                        {c.unreadCount}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </div>

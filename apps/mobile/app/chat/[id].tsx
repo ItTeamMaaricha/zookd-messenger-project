@@ -5,18 +5,35 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiClient, socketManager, useAuth } from '../_layout';
 import { Conversation, ConversationType, Message } from '@messenger/shared';
 import { ArrowLeft, Phone, Send, CheckCheck } from 'lucide-react-native';
+import { mobileE2ee } from '../../lib/e2eeMobile';
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const insets = useSafeAreaInsets();
   const [conversation, setConversation] = useState<Conversation | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [decryptedMap, setDecryptedMap] = useState<Record<string, string>>({});
   const [text, setText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { user } = useAuth();
   const router = useRouter();
+
+  useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    (async () => {
+      const next: Record<string, string> = {};
+      for (const m of messages) {
+        next[m.id] = await mobileE2ee.decryptMessage(user.id, m);
+      }
+      if (!cancelled) setDecryptedMap(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [messages, user?.id]);
 
   const loadData = async () => {
     try {
@@ -135,12 +152,33 @@ export default function ChatScreen() {
     setText('');
 
     try {
-      const res = await apiClient.sendMessage({
-        conversationId: id,
-        content: sentText,
-        clientGeneratedId,
-      });
+      let res;
+      if (user) {
+        const enc = await mobileE2ee.encryptMessage(
+          apiClient,
+          user.id,
+          id,
+          conversation?.type || ConversationType.PRIVATE,
+          sentText
+        );
+        const useEncrypted = enc.envelopes.length > 0;
+        res = await apiClient.sendMessage({
+          conversationId: id,
+          content: useEncrypted ? '[Encrypted Message]' : sentText,
+          clientGeneratedId,
+          isEncrypted: useEncrypted,
+          senderDeviceId: enc.senderDeviceId,
+          envelopes: enc.envelopes,
+        });
+      } else {
+        res = await apiClient.sendMessage({
+          conversationId: id,
+          content: sentText,
+          clientGeneratedId,
+        });
+      }
       if (res.success && res.data) {
+        setDecryptedMap((prev) => ({ ...prev, [res.data!.id]: sentText }));
         setMessages((prev) => {
           if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
             return prev;
@@ -210,7 +248,7 @@ export default function ChatScreen() {
           return (
             <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
               <Text style={styles.bubbleText}>
-                {item.content}
+                {decryptedMap[item.id] ?? item.content}
               </Text>
               <View style={styles.timeRow}>
                 <Text style={styles.bubbleTime}>

@@ -25,10 +25,12 @@
 
 ### 1.3 Strictly Included vs. Excluded Features
 - **Included Features**:
-  - 1-on-1 real-time messaging (WebSocket instant updates, typing indicators `typing:start` / `typing:stop`, online presence, delivery & read receipts, message editing within 15 min, "Delete for Me", "Delete for Everyone" within 24h, media uploads).
-  - Peer-to-peer **WebRTC Audio Calling** (with Socket.IO SDP/ICE signaling, Google STUN / Coturn TURN fallback, mute, speaker toggle on mobile, timer, call history).
-  - **Group Conversations** (up to 200 members, **friends-only membership restriction**, Admin/Member roles).
-  - **Participant-Specific Chat Archiving** (archiving a chat hides it only for the archiving user; other participants are unaffected).
+  - **End-to-End Encryption (E2EE)**: X3DH + Double Ratchet (1-on-1) and Group Sender Keys via `@noble/curves`, `@noble/hashes`, and `@noble/ciphers` (`packages/shared/src/crypto/e2ee.ts`), `UserDevice` & `OneTimePreKey` management (`/api/v1/devices`), server-blind `[Encrypted Message]` persistence with per-recipient `EncryptedMessageEnvelope`, 60-digit Safety Number verification, `WebE2eeManager` (`apps/web/src/lib/e2eeClient.ts`), and `MobileE2eeManager` (`apps/mobile/lib/e2eeMobile.ts` backed by `expo-secure-store`).
+  - **1-on-1 & Group Real-Time Messaging**: WebSocket instant updates (optional `@socket.io/redis-adapter`), typing indicators (`typing:start` / `typing:stop`), online presence, delivery & read receipts, unread counts, emoji reactions (`MessageReaction`), pinned & starred messages (`MessageStar`), forwarding, in-chat search, message editing within 15 min, "Delete for Me", "Delete for Everyone" within 24h.
+  - **Encrypted Media, Documents & Voice Messages**: Client-side AES-256-GCM encrypted uploads (`<= 50 MB`) with progress/cancel UI and MediaRecorder voice notes (`1x`/`1.5x`/`2x` playback speed), stored via local filesystem or S3/MinIO/R2 (`MediaObject` + presigned upload/download URLs).
+  - **Audio Calling (1-on-1 P2P + Group SFU + Live Escalation)**: Peer-to-peer **WebRTC Audio Calling** (Socket.IO SDP/ICE signaling, Google STUN / Coturn TURN fallback, `getStats()`, `setSinkId`, mute, speaker toggle, timer, call history), **LiveKit SFU Group Audio Calls** (`livekit-server-sdk`, `livekit-client`, `ExternalE2EEKeyProvider` media frame encryption), and seamless live **`P2P -> SFU_GROUP`** call escalation (`CallSession`, `CallParticipant`, `CallInvitation`, `CallEvent`).
+  - **Group Conversations**: Up to 200 members, **friends-only membership restriction**, Admin/Member roles, automatic `GROUP_KEY_ROTATED` events on membership changes.
+  - **Participant-Specific Chat Archiving**: Archiving a chat hides it only for the archiving user; other participants are unaffected.
 - **Explicitly Excluded Features (DO NOT ADD unless asked)**:
   - **NO Stories / Status feature**
   - **NO Video Calling feature** ("for now")
@@ -57,8 +59,8 @@
 - Every user MUST have a **"Permanently Delete My Account"** button in Settings.
 - Requires **OTP re-authentication** (`POST /api/v1/account-deletion/request`) AND exact typed confirmation phrase: **`DELETE MY ACCOUNT PERMANENTLY`** (`POST /api/v1/account-deletion/confirm`).
 - **Zero-PII Irreversible Purge Guarantee**:
-  - Atomically hard-deletes user record in PostgreSQL, cascading through profile, sessions, friendships, friend requests, receipts, call logs, and push tokens.
-  - Transfers Group Admin role (or deletes empty groups), deletes 1-on-1 private conversations, deletes physical avatars and attachments from disk/S3, purges Redis/in-memory cache keys, and disconnects active sockets.
+  - Atomically hard-deletes user record in PostgreSQL, cascading through profile, sessions, `UserDevice`, `OneTimePreKey`, `EncryptedMessageEnvelope`, `MessageReaction`, `MessageStar`, friendships, friend requests, receipts, `CallSession`/`CallParticipant`/`CallInvitation`/`CallRecord`, and push tokens.
+  - Transfers Group Admin role (or deletes empty groups), deletes 1-on-1 private conversations, deletes physical avatars and encrypted/plaintext `MediaObject` attachments from disk/S3/MinIO/R2, purges Redis/in-memory cache keys, and immediately disconnects/evicts active sockets via `SocketServer.getInstance()?.evictUser(userId)` (`account:deleted` event).
   - Creates **only** an anonymous `AccountDeletionAudit` record containing UUID `jobId`, timestamps, and aggregate counts — **ZERO PII**.
   - **The operator MUST NOT be able to recover any deleted user data.** Account resets cleanly as if it never existed.
 
@@ -98,10 +100,10 @@ This workspace contains **three Git repositories** tied to separate GitHub remot
   3. Runs `scripts/ensure-db.sh` to auto-initialize/start local PostgreSQL on **port `5433`** (`infrastructure/postgres/data`, clearing any stale `postmaster.pid`).
   4. Builds `@messenger/shared`, `@messenger/api-client`, generates Prisma client, pushes schema, and runs `db:seed`.
   5. Starts Backend (`4000`), Web (`5173`), and Expo Metro (`8081`) via Turborepo.
-- **Windows 10 (`pnpm dev:win`)**: Executes `scripts/dev.ps1` + `scripts/ensure-db.ps1` with the same workflow adapted for PowerShell (`%LOCALAPPDATA%\Android\Sdk`, `pg_ctl.exe` lookup or Docker/remote DB fallback).
+- **Windows 10 (`pnpm dev:win`)**: Executes `scripts/dev.ps1` + `scripts/ensure-db.ps1` with the same workflow adapted for PowerShell (`%LOCALAPPDATA%\Android\Sdk`, `pg_ctl.exe` lookup using `initdb -E UTF8 --locale=C` / `createdb -E UTF8` or Docker/remote DB fallback, `pnpm exec prisma db push --skip-generate`). `backend/package.json` runs `backend/scripts/ensure-prisma-client.mjs` after `tsc` to avoid Windows Prisma query-engine `EPERM` DLL locks during `pnpm build`.
 - **`pnpm dev:backend` (Linux) / `pnpm dev:backend:win` (Windows 10)**: Runs `scripts/ensure-db.sh` or `scripts/ensure-db.ps1` before starting `tsx watch src/server.ts`.
 - **PostgreSQL Port Note**: Local workspace PostgreSQL uses **port `5433`** (`DATABASE_URL=postgresql://messenger:messenger_password@localhost:5433/messenger_db?schema=public`) in active local `.env`. (`infrastructure/docker/docker-compose.yml` uses port `5432` if Docker Compose is used).
-- **Redis Fallback Parsing**: `backend/src/config/env.ts` MUST parse booleans using `booleanEnv(default)` instead of Zod's `z.coerce.boolean()` (because `z.coerce.boolean()` treats the string `"false"` as `true`!). With `REDIS_ENABLED=false`, the backend cleanly uses the in-memory fallback with zero `ECONNREFUSED 127.0.0.1:6379` log spam.
+- **Redis Fallback Parsing**: `backend/src/config/env.ts` MUST parse booleans using `booleanEnv(default)` instead of Zod's `z.coerce.boolean()` (because `z.coerce.boolean()` treats the string `"false"` as `true`!). With `REDIS_ENABLED=false`, the backend cleanly uses in-memory fallbacks across `redis.service.ts`, `queue.service.ts` (BullMQ), and `SocketServer` (no `@socket.io/redis-adapter`) with zero `ECONNREFUSED 127.0.0.1:6379` log spam.
 
 ### 3.2 Switching Web App Between Local & Hosted Backends
 Use the root package scripts in `package.json`:
@@ -141,19 +143,19 @@ Both `backend/prisma/seed.ts` (CLI reset+seed) and `backend/src/services/seed.se
   - `backend/tsconfig.json` keeps `noImplicitAny: false` or typed Prisma transaction callbacks compatible with Docker `tsc` builds, and `pnpm-workspace.yaml` configures `allowBuilds` for pnpm 12 (`argon2`, `esbuild`, `@prisma/engines`, `prisma`).
   - Dynamic CORS in `backend/src/app.ts` and `backend/src/sockets/socket.server.ts` allows `*`, `CORS_ORIGINS`, `localhost`, `127.0.0.1`, and `*.vercel.app` origins automatically.
 - **Database**: Neon.tech Serverless PostgreSQL 16 (`$0/month` free tier). Container entrypoint automatically runs `npx prisma db push --skip-generate && node dist/server.js`.
-- **Console Logging**:
-  - `backend/src/middleware/logger.middleware.ts` MUST log all HTTP requests with timestamp, color-coded HTTP method, URL, status code, duration (ms), phone/user context, and error reason.
-  - `backend/src/sockets/socket.server.ts` logs WebSocket connections, disconnections, message events, typing events, and WebRTC signaling.
+- **Console Logging & Observability**:
+  - `backend/src/middleware/logger.middleware.ts` MUST log all HTTP requests with timestamp, color-coded HTTP method, URL, status code, duration (ms), phone/user context, and error reason, while recording Prometheus metrics via `metrics.service.ts` (`GET /metrics`) and structured redacted logs via `pino`.
+  - `backend/src/sockets/socket.server.ts` logs WebSocket connections, disconnections, E2EE message/device/key-rotation events, typing events, and 1-on-1 WebRTC / LiveKit SFU call signaling.
 
 ---
 
 ## 5. Engineering & Workflow Standards for Future AI
 
 1. **Always implement real working changes** — never stop at plans, folder stubs, or placeholder functions.
-2. **Real-Time Consistency**: Ensure socket events update messages, typing indicators, receipts, friend requests, and calls immediately in UI without requiring page reloads or re-opening chats.
+2. **Real-Time Consistency**: Ensure socket events update messages, E2EE envelopes, reactions, pins, typing indicators, receipts, friend requests, and calls immediately in UI without requiring page reloads or re-opening chats.
 3. **Keep Documentation Synchronized**:
    - Update [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) after significant phases/changes.
    - Update [`README.md`](README.md) and relevant files in [`docs/`](docs/) whenever routes, scripts, env vars, or workflows change.
    - Keep [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and regenerate [`docs/USER_GUIDE.pdf`](docs/USER_GUIDE.pdf) via `python3 scripts/generate_user_guide_pdf.py` whenever user-facing features change.
    - Keep `AGENTS.md` updated if the project owner gives new permanent rules or architectural changes.
-4. **Verification Gate**: After code changes, run relevant typechecks, builds (`pnpm build`), Vitest suite (`pnpm test`), and backend integration audit (`npx tsx backend/tests/full-backend-audit.ts` against running backend) before reporting completion.
+4. **Verification Gate**: After code changes, run relevant typechecks (`pnpm typecheck`), builds (`pnpm build`), Vitest suite (`pnpm test` — 8 test files / 32 tests), and live backend integration audits (`pnpm --filter @messenger/backend exec tsx tests/full-backend-audit.ts` and `pnpm --filter @messenger/backend exec tsx tests/modernized-e2e-audit.ts` against running backend) before reporting completion.

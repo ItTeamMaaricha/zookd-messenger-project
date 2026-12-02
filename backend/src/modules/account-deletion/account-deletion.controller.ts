@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { accountDeletionService } from './account-deletion.service.js';
+import { SocketServer } from '../../sockets/socket.server.js';
 
 export class AccountDeletionController {
   async requestOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -11,14 +12,16 @@ export class AccountDeletionController {
     }
   }
 
-  async confirmDeletion(req: Request, res: Response, next: NextFunction): Promise<void> {
+  async confirmDeletion(req: Request, res: Response, _next: NextFunction): Promise<void> {
     try {
       const { otp, confirmationPhrase } = req.body;
+      const userId = req.user!.id;
       const result = await accountDeletionService.confirmAndExecuteDeletion(
-        req.user!.id,
+        userId,
         otp,
         confirmationPhrase
       );
+      SocketServer.getInstance()?.evictUser(userId);
       res.status(200).json({ success: true, data: result });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });

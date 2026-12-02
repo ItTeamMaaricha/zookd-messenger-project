@@ -4,6 +4,7 @@ import { env } from './config/env.js';
 import { SocketServer } from './sockets/socket.server.js';
 import { prisma } from './database/prisma.js';
 import { seedDemoAccounts } from './services/seed.service.js';
+import { queueService } from './services/queue.service.js';
 
 const startServer = async () => {
   // Automatically ensure demo accounts exist in database (local or hosted)
@@ -30,6 +31,7 @@ const startServer = async () => {
 
   const shutdown = async () => {
     console.log('\n🛑 Graceful shutdown initiated...');
+    await queueService.close().catch(() => {});
     server.close(async () => {
       await prisma.$disconnect();
       console.log('✅ Server and database connections closed safely.');

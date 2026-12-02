@@ -1,26 +1,74 @@
 import React, { useState, useEffect } from 'react';
 import { useSocket } from '../../context/SocketContext';
-import { Phone, PhoneOff, Mic, MicOff, Volume2, VolumeX } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { CallMode, CallStatus, Friendship } from '@messenger/shared';
+import {
+  Phone,
+  PhoneOff,
+  Mic,
+  MicOff,
+  UserPlus,
+  Users,
+  Wifi,
+  Volume2,
+  X,
+  ShieldCheck,
+} from 'lucide-react';
 
 export const AudioCallModal: React.FC = () => {
-  const { activeCall, incomingCall, acceptCall, rejectCall, endCall } = useSocket();
-  const [isMuted, setIsMuted] = useState(false);
-  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
-  const [duration, setDuration] = useState(0);
+  const { api, user } = useAuth();
+  const {
+    activeCall,
+    incomingCall,
+    callMode,
+    isMuted,
+    networkQuality,
+    sfuParticipants,
+    audioDevices,
+    selectedSinkId,
+    callNotice,
+    acceptCall,
+    rejectCall,
+    endCall,
+    toggleMute,
+    escalateCallToGroup,
+    selectAudioOutput,
+    clearCallNotice,
+  } = useSocket();
 
-  const isConnected = activeCall?.status === 'CONNECTED';
+  const [duration, setDuration] = useState(0);
+  const [showAddParticipant, setShowAddParticipant] = useState(false);
+  const [friends, setFriends] = useState<Friendship[]>([]);
+  const [showAudioMenu, setShowAudioMenu] = useState(false);
+
+  const isConnected = activeCall?.status === CallStatus.CONNECTED;
 
   useEffect(() => {
-    let timer: any;
+    let timer: ReturnType<typeof setInterval> | undefined;
     if (isConnected) {
-      timer = setInterval(() => {
-        setDuration((prev) => prev + 1);
-      }, 1000);
+      timer = setInterval(() => setDuration((prev) => prev + 1), 1000);
     } else {
       setDuration(0);
     }
-    return () => clearInterval(timer);
+    return () => {
+      if (timer) clearInterval(timer);
+    };
   }, [isConnected]);
+
+  const openAddParticipant = async () => {
+    setShowAddParticipant(true);
+    try {
+      const res = await api.getFriends();
+      if (res.success && res.data) {
+        setFriends(res.data.friends);
+      }
+    } catch {}
+  };
+
+  const handleInviteFriend = async (friendId: string) => {
+    await escalateCallToGroup([friendId]);
+    setShowAddParticipant(false);
+  };
 
   const formatDuration = (secs: number) => {
     const mins = Math.floor(secs / 60);
@@ -28,84 +76,225 @@ export const AudioCallModal: React.FC = () => {
     return `${mins.toString().padStart(2, '0')}:${remaining.toString().padStart(2, '0')}`;
   };
 
-  // 1. Incoming Call Prompt
-  if (incomingCall) {
-    const callerName = incomingCall.caller?.profile?.displayName || 'Unknown Friend';
-    return (
-      <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
-        <div className="bg-[#202c33] border border-[#222e35] rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl">
-          <div className="w-20 h-20 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center mx-auto mb-4 ring-4 ring-[#00a884]/30">
-            <Phone className="w-10 h-10 animate-pulse" />
-          </div>
-          <h3 className="text-xl font-medium text-[#e9edef] mb-1">{callerName}</h3>
-          <p className="text-sm text-[#8696a0] mb-8">Zookd Messenger audio call...</p>
+  return (
+    <>
+      {callNotice && (
+        <div className="fixed top-4 right-4 z-50 bg-[#202c33] border border-[#00a884]/40 text-[#e9edef] px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-3 text-xs">
+          <span>{callNotice}</span>
+          <button onClick={clearCallNotice} className="text-[#8696a0] hover:text-white">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-          <div className="flex justify-center gap-8">
+      {/* 1. Incoming Call Prompt */}
+      {incomingCall && (
+        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+          <div className="bg-[#202c33] border border-[#222e35] rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl">
+            <div className="w-20 h-20 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center mx-auto mb-4 ring-4 ring-[#00a884]/30">
+              {incomingCall.isGroupInvite ? (
+                <Users className="w-10 h-10 animate-pulse" />
+              ) : (
+                <Phone className="w-10 h-10 animate-pulse" />
+              )}
+            </div>
+            <h3 className="text-xl font-medium text-[#e9edef] mb-1">
+              {incomingCall.isGroupInvite
+                ? 'Group Audio Call Invitation'
+                : incomingCall.callRecord?.caller?.profile?.displayName || 'Incoming Audio Call'}
+            </h3>
+            <p className="text-sm text-[#8696a0] mb-8">
+              {incomingCall.isGroupInvite
+                ? 'Encrypted LiveKit SFU voice session'
+                : 'Zookd Messenger encrypted WebRTC audio call'}
+            </p>
+
+            <div className="flex justify-center gap-8">
+              <button
+                onClick={rejectCall}
+                title="Decline"
+                className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/30 transition-all"
+              >
+                <PhoneOff className="w-6 h-6" />
+              </button>
+              <button
+                onClick={acceptCall}
+                title="Accept"
+                className="w-14 h-14 rounded-full bg-[#00a884] hover:bg-[#02906f] text-white font-bold flex items-center justify-center shadow-lg shadow-[#00a884]/30 transition-all"
+              >
+                <Phone className="w-6 h-6" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Active Call Window */}
+      {activeCall && (
+        <div className="fixed bottom-6 right-6 bg-[#202c33] border border-[#222e35] rounded-3xl p-5 shadow-2xl z-50 w-84 text-center ring-1 ring-[#00a884]/25">
+          <div className="flex items-center justify-between text-[11px] text-[#8696a0] mb-3">
+            <span className="inline-flex items-center gap-1 text-[#00a884]">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'P2P Encrypted'}
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 ${
+                networkQuality === 'GOOD'
+                  ? 'text-emerald-400'
+                  : networkQuality === 'FAIR'
+                  ? 'text-amber-400'
+                  : 'text-rose-400'
+              }`}
+              title={`Network quality: ${networkQuality}`}
+            >
+              <Wifi className="w-3.5 h-3.5" />
+              {networkQuality}
+            </span>
+          </div>
+
+          <div className="w-14 h-14 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center mx-auto mb-2.5">
+            {callMode === CallMode.SFU_GROUP ? (
+              <Users className="w-7 h-7" />
+            ) : (
+              <Phone className="w-7 h-7" />
+            )}
+          </div>
+
+          <h4 className="text-base font-medium text-[#e9edef]">
+            {callMode === CallMode.SFU_GROUP
+              ? `Group Call (${sfuParticipants.length || 1})`
+              : activeCall.callerId === user?.id
+              ? activeCall.recipient?.profile?.displayName || 'Friend'
+              : activeCall.caller?.profile?.displayName || 'Friend'}
+          </h4>
+          <p className="text-xs text-[#00a884] font-mono mt-1">
+            {isConnected ? formatDuration(duration) : activeCall.status}
+          </p>
+
+          {/* Active SFU Participants */}
+          {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
+            <div className="mt-3 max-h-28 overflow-y-auto bg-[#111b21] rounded-xl p-2 space-y-1 text-left">
+              {sfuParticipants.map((p) => (
+                <div key={p.userId} className="flex items-center justify-between text-xs px-2 py-1">
+                  <span className={`truncate ${p.isSpeaking ? 'text-[#25d366] font-medium' : 'text-[#e9edef]'}`}>
+                    {p.name}
+                  </span>
+                  <span className="text-[10px] text-[#8696a0]">
+                    {p.isMuted ? 'Muted' : p.isSpeaking ? 'Speaking' : 'Live'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Audio Output Device Picker */}
+          {showAudioMenu && audioDevices.length > 0 && (
+            <div className="mt-3 bg-[#111b21] border border-[#2a3942] rounded-xl p-2 text-left text-xs space-y-1">
+              <div className="text-[10px] uppercase text-[#8696a0] px-1">Audio Output</div>
+              {audioDevices.map((d) => (
+                <button
+                  key={d.deviceId}
+                  onClick={() => {
+                    selectAudioOutput(d.deviceId);
+                    setShowAudioMenu(false);
+                  }}
+                  className={`w-full text-left px-2 py-1 rounded truncate ${
+                    selectedSinkId === d.deviceId
+                      ? 'bg-[#00a884]/20 text-[#00a884]'
+                      : 'text-[#e9edef] hover:bg-[#202c33]'
+                  }`}
+                >
+                  {d.label || `Speaker (${d.deviceId.slice(0, 6)})`}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* Call Controls */}
+          <div className="flex justify-center items-center gap-3 mt-5">
             <button
-              onClick={rejectCall}
-              title="Decline"
-              className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-600/30 transition-all"
+              onClick={toggleMute}
+              title={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+              className={`p-3 rounded-full transition-colors ${
+                isMuted ? 'bg-rose-600/20 text-rose-400' : 'bg-[#111b21] text-[#aebac1] hover:text-white'
+              }`}
+            >
+              {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+            </button>
+
+            <button
+              onClick={openAddParticipant}
+              title="Add participant to active call"
+              className="p-3 rounded-full bg-[#111b21] text-[#aebac1] hover:text-[#00a884] transition-colors"
+            >
+              <UserPlus className="w-5 h-5" />
+            </button>
+
+            {audioDevices.length > 0 && (
+              <button
+                onClick={() => setShowAudioMenu(!showAudioMenu)}
+                title="Switch audio output device"
+                className="p-3 rounded-full bg-[#111b21] text-[#aebac1] hover:text-white transition-colors"
+              >
+                <Volume2 className="w-5 h-5" />
+              </button>
+            )}
+
+            <button
+              onClick={endCall}
+              title="End call"
+              className="p-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30"
             >
               <PhoneOff className="w-6 h-6" />
             </button>
-            <button
-              onClick={acceptCall}
-              title="Accept"
-              className="w-14 h-14 rounded-full bg-[#00a884] hover:bg-[#02906f] text-white font-bold flex items-center justify-center shadow-lg shadow-[#00a884]/30 transition-all"
-            >
-              <Phone className="w-6 h-6" />
-            </button>
           </div>
         </div>
-      </div>
-    );
-  }
+      )}
 
-  // 2. Active Call Window
-  if (activeCall) {
-    const displayName =
-      activeCall.recipient?.profile?.displayName || activeCall.caller?.profile?.displayName || 'Friend';
-
-    return (
-      <div className="fixed bottom-6 right-6 bg-[#202c33] border border-[#222e35] rounded-3xl p-6 shadow-2xl z-50 w-80 text-center ring-1 ring-[#00a884]/20">
-        <div className="w-16 h-16 rounded-full bg-[#00a884]/20 text-[#00a884] flex items-center justify-center mx-auto mb-3">
-          <Phone className="w-8 h-8" />
+      {/* 3. Add Participant Modal During Active Call */}
+      {showAddParticipant && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-[#202c33] border border-[#222e35] rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+            <div className="p-4 border-b border-[#222e35] flex items-center justify-between">
+              <h3 className="text-sm font-medium text-[#e9edef] flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-[#00a884]" />
+                Add Participant to Call
+              </h3>
+              <button onClick={() => setShowAddParticipant(false)} className="text-[#8696a0] hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-3 max-h-72 overflow-y-auto space-y-1.5 bg-[#111b21]">
+              {friends.length === 0 ? (
+                <p className="text-xs text-[#8696a0] text-center py-4">No accepted friends available to invite.</p>
+              ) : (
+                friends
+                  .filter(
+                    (f) =>
+                      f.friendId !== activeCall?.callerId &&
+                      f.friendId !== activeCall?.recipientId &&
+                      !sfuParticipants.some((p) => p.userId === f.friendId)
+                  )
+                  .map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => handleInviteFriend(f.friendId)}
+                      className="w-full flex items-center justify-between p-2.5 rounded-xl bg-[#202c33] hover:bg-[#2a3942] text-left transition-colors"
+                    >
+                      <div>
+                        <p className="text-sm text-[#e9edef]">{f.friend.profile?.displayName || 'Friend'}</p>
+                        <p className="text-xs text-[#8696a0]">@{f.friend.profile?.username}</p>
+                      </div>
+                      <span className="text-xs px-2.5 py-1 rounded-full bg-[#00a884]/20 text-[#00a884] font-medium">
+                        Invite
+                      </span>
+                    </button>
+                  ))
+              )}
+            </div>
+          </div>
         </div>
-        <h4 className="text-base font-medium text-[#e9edef]">{displayName}</h4>
-        <p className="text-xs text-[#00a884] font-mono mt-1">
-          {isConnected ? formatDuration(duration) : 'Connecting audio...'}
-        </p>
-
-        {/* Call Controls */}
-        <div className="flex justify-center items-center gap-4 mt-6">
-          <button
-            onClick={() => setIsMuted(!isMuted)}
-            className={`p-3 rounded-full ${
-              isMuted ? 'bg-rose-600/20 text-rose-400' : 'bg-[#111b21] text-[#aebac1]'
-            }`}
-          >
-            {isMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-          </button>
-
-          <button
-            onClick={endCall}
-            className="p-3.5 rounded-full bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-600/30"
-          >
-            <PhoneOff className="w-6 h-6" />
-          </button>
-
-          <button
-            onClick={() => setIsSpeakerOn(!isSpeakerOn)}
-            className={`p-3 rounded-full ${
-              isSpeakerOn ? 'bg-[#00a884]/20 text-[#00a884]' : 'bg-[#111b21] text-[#aebac1]'
-            }`}
-          >
-            {isSpeakerOn ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5" />}
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  return null;
+      )}
+    </>
+  );
 };

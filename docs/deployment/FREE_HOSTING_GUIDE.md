@@ -13,7 +13,9 @@ This guide walks through deploying **Zookd Messenger** (Backend API, PostgreSQL 
 | **Web Frontend SPA** | [Vercel](https://vercel.com) or [Cloudflare Pages](https://pages.cloudflare.com) | Unlimited traffic, Global Edge CDN, Free SSL | **\$0** |
 | **SMS / Phone Auth OTP** | [Firebase Auth](https://firebase.google.com) | 10,000 phone verifications / month (Spark plan) | **\$0** |
 | **WebRTC Voice Relays** | Google Public STUN | Global STUN servers (`stun.l.google.com:19302`) | **\$0** |
-| **Cache & Real-Time Sync** | Built-in In-Memory Engine | Enabled cleanly via `REDIS_ENABLED=false` | **\$0** |
+| **Cache, Queues & Adapter** | Built-in In-Memory Fallbacks | Enabled cleanly via `REDIS_ENABLED=false` | **\$0** |
+
+> **Scope Note for Dedicated Real-Time Add-Ons**: E2EE (`@noble/*`), password/Firebase auth, 1-on-1 P2P WebRTC calls over Google STUN, and single-instance API/WebSockets run cleanly inside the **$0 free tier**. However, multi-party **LiveKit SFU group calls** (`LIVEKIT_URL`/`API_KEY`/`API_SECRET`), **Coturn TURN** symmetric-NAT relays, persistent horizontal **S3/R2 object storage**, and **multi-instance Redis (`REDIS_ENABLED=true`)** require a LiveKit/Cloudflare R2/TURN/Redis plan or Docker/VPS host (see [`DEPLOYMENT_GUIDE.md`](./DEPLOYMENT_GUIDE.md)).
 
 ---
 
@@ -88,11 +90,13 @@ The repository includes a root [`Dockerfile`](../../Dockerfile) and [`render.yam
 ### Testing Local Web App Against the Hosted Render API
 From the monorepo root, switch environments with one command:
 ```bash
-# Connect local Vite web app (http://localhost:5173) -> Hosted Render API
-pnpm use:hosted
+# Arch Linux / macOS:
+pnpm use:hosted   # http://localhost:5173 -> Hosted Render API
+pnpm use:local    # Switch back -> Local Backend (http://localhost:4000)
 
-# Switch back -> Local Backend (http://localhost:4000)
-pnpm use:local
+# Windows 10:
+pnpm use:hosted:win
+pnpm use:local:win
 ```
 
 ---

@@ -17,10 +17,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@noble/ciphers": "^2.4.0",
+    "@noble/curves": "^2.4.0",
+    "@noble/hashes": "^2.4.0",
     "zod": "^3.24.2"
   },
   "devDependencies": {
     "typescript": "^5.8.2"
   }
 }
-

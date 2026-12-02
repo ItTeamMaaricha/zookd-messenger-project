@@ -37,6 +37,16 @@ model User {
   recipientCalls      CallRecord[] @relation("RecipientCalls")
   pushTokens          PushToken[]
 
+  // E2EE Devices, Reactions, Stars, Media & SFU Call Sessions
+  devices             UserDevice[]
+  messageReactions    MessageReaction[]
+  starredMessages     MessageStar[]
+  mediaObjects        MediaObject[]
+  initiatedCallSessions CallSession[]      @relation("InitiatedCallSessions")
+  callParticipants    CallParticipant[]
+  sentCallInvites     CallInvitation[]     @relation("SentCallInvites")
+  recvCallInvites     CallInvitation[]     @relation("RecvCallInvites")
+
   @@index([phoneNumber])
 }
 
@@ -177,12 +187,17 @@ model Message {
   id                   String   @id @default(uuid()) @db.Uuid
   conversationId       String   @db.Uuid
   senderId             String?  @db.Uuid
+  senderDeviceId       String?  @db.VarChar(128)
   content              String   @db.Text
-  type                 String   @default("TEXT") // TEXT, IMAGE, FILE, AUDIO, SYSTEM
+  type                 String   @default("TEXT") // TEXT, IMAGE, VIDEO, FILE, AUDIO, VOICE, SYSTEM
   clientGeneratedId    String   @db.VarChar(128)
+  isEncrypted          Boolean  @default(false)
+  protocolVersion      Int      @default(1)
   replyToId            String?  @db.Uuid
+  forwardedFromId      String?  @db.Uuid
   isEdited             Boolean  @default(false)
   isDeletedForEveryone Boolean  @default(false)
+  isPinned             Boolean  @default(false)
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 
@@ -193,8 +208,12 @@ model Message {
   attachments  MessageAttachment[]
   receipts     MessageReceipt[]
   hiddenFor    MessageDeletedForUser[]
+  envelopes    EncryptedMessageEnvelope[]
+  reactions    MessageReaction[]
+  starredBy    MessageStar[]
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, isPinned])
   @@index([clientGeneratedId])
 }
 
@@ -225,17 +244,128 @@ model MessageReceipt {
 }
 
 model MessageAttachment {
-  id        String   @id @default(uuid()) @db.Uuid
-  messageId String   @db.Uuid
-  url       String   @db.Text
-  fileName  String?  @db.VarChar(255)
-  fileSize  Int?
-  mimeType  String?  @db.VarChar(100)
-  createdAt DateTime @default(now())
+  id               String   @id @default(uuid()) @db.Uuid
+  messageId        String   @db.Uuid
+  url              String   @db.Text
+  storageKey       String?  @db.Text
+  fileName         String?  @db.VarChar(255)
+  fileSize         Int?
+  mimeType         String?  @db.VarChar(100)
+  isEncrypted      Boolean  @default(false)
+  ciphertextSha256 String?  @db.VarChar(128)
+  createdAt        DateTime @default(now())
 
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@index([messageId])
+}
+
+model UserDevice {
+  id                       String   @id @default(uuid()) @db.Uuid
+  userId                   String   @db.Uuid
+  deviceId                 String   @db.VarChar(128)
+  deviceName               String   @default("Zookd Client") @db.VarChar(128)
+  platform                 String   @default("web") @db.VarChar(32)
+  registrationId           Int
+  identityDhPublicKey      String   @db.Text
+  identitySigningPublicKey String   @db.Text
+  signedPreKeyId           Int
+  signedPreKeyPublic       String   @db.Text
+  signedPreKeySignature    String   @db.Text
+  isRevoked                Boolean  @default(false)
+  lastSeenAt               DateTime @default(now())
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oneTimePreKeys OneTimePreKey[]
+
+  @@unique([userId, deviceId])
+  @@index([userId, isRevoked])
+}
+
+model OneTimePreKey {
+  id        String   @id @default(uuid()) @db.Uuid
+  deviceId  String   @db.Uuid
+  keyId     Int
+  publicKey String   @db.Text
+  isUsed    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  device UserDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+
+  @@unique([deviceId, keyId])
+  @@index([deviceId, isUsed])
+}
+
+model EncryptedMessageEnvelope {
+  id                 String   @id @default(uuid()) @db.Uuid
+  messageId          String   @db.Uuid
+  recipientUserId    String   @db.Uuid
+  recipientDeviceId  String   @db.VarChar(128)
+  ciphertext         String   @db.Text
+  nonce              String   @db.VarChar(64)
+  dhPublicKey        String?  @db.Text
+  pn                 Int?
+  n                  Int?
+  x3dhHeader         Json?
+  senderKeyId        Int?
+  senderKeyIteration Int?
+  senderKeySignature String?  @db.Text
+  createdAt          DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, recipientUserId, recipientDeviceId])
+  @@index([recipientUserId, recipientDeviceId])
+  @@index([messageId])
+}
+
+model MessageReaction {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  emoji     String   @db.VarChar(16)
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId, emoji])
+  @@index([messageId])
+}
+
+model MessageStar {
+  id        String   @id @default(uuid()) @db.Uuid
+  messageId String   @db.Uuid
+  userId    String   @db.Uuid
+  createdAt DateTime @default(now())
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([userId])
+}
+
+model MediaObject {
+  id               String    @id @default(uuid()) @db.Uuid
+  uploaderId       String    @db.Uuid
+  storageDriver    String    @default("local") @db.VarChar(32)
+  storageKey       String    @db.Text
+  url              String    @db.Text
+  fileName         String    @db.VarChar(255)
+  mimeType         String    @db.VarChar(100)
+  fileSize         Int
+  isEncrypted      Boolean   @default(true)
+  ciphertextSha256 String?   @db.VarChar(128)
+  retentionUntil   DateTime?
+  createdAt        DateTime  @default(now())
+
+  uploader User @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
+
+  @@index([uploaderId])
+  @@index([retentionUntil])
 }
 
 // -----------------------------------------------------------------------------
@@ -265,7 +395,10 @@ model CallRecord {
   callerId        String    @db.Uuid
   recipientId     String    @db.Uuid
   conversationId  String?   @db.Uuid
-  status          String    @default("INITIATING") // INITIATING, RINGING, CONNECTING, CONNECTED, ENDED, REJECTED, MISSED, FAILED
+  callSessionId   String?   @db.Uuid
+  mode            String    @default("P2P") // P2P, SFU_GROUP
+  roomName        String?   @db.VarChar(128)
+  status          String    @default("INITIATING") // INITIATING, RINGING, CONNECTING, CONNECTED, ENDED, REJECTED, CANCELED, BUSY, MISSED, FAILED
   startedAt       DateTime?
   endedAt         DateTime?
   durationSeconds Int?
@@ -274,10 +407,83 @@ model CallRecord {
   caller       User          @relation("CallerCalls", fields: [callerId], references: [id], onDelete: Cascade)
   recipient    User          @relation("RecipientCalls", fields: [recipientId], references: [id], onDelete: Cascade)
   conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
+  callSession  CallSession?  @relation(fields: [callSessionId], references: [id], onDelete: SetNull)
 
   @@index([callerId])
   @@index([recipientId])
+  @@index([callSessionId])
   @@index([createdAt])
+}
+
+model CallSession {
+  id             String    @id @default(uuid()) @db.Uuid
+  mode           String    @default("P2P") // P2P, SFU_GROUP
+  status         String    @default("INITIATING")
+  roomName       String?   @unique @db.VarChar(128)
+  initiatorId    String    @db.Uuid
+  conversationId String?   @db.Uuid
+  e2eeKeySalt    String?   @db.VarChar(128)
+  startedAt      DateTime?
+  endedAt        DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  initiator    User              @relation("InitiatedCallSessions", fields: [initiatorId], references: [id], onDelete: Cascade)
+  participants CallParticipant[]
+  invitations  CallInvitation[]
+  events       CallEvent[]
+  callRecords  CallRecord[]
+
+  @@index([initiatorId])
+  @@index([conversationId])
+  @@index([status])
+}
+
+model CallParticipant {
+  id            String    @id @default(uuid()) @db.Uuid
+  callSessionId String    @db.Uuid
+  userId        String    @db.Uuid
+  status        String    @default("INVITED") // INVITED, JOINED, LEFT, REJECTED
+  isMuted       Boolean   @default(false)
+  joinedAt      DateTime?
+  leftAt        DateTime?
+  createdAt     DateTime  @default(now())
+
+  callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([callSessionId, userId])
+  @@index([userId, status])
+}
+
+model CallInvitation {
+  id            String    @id @default(uuid()) @db.Uuid
+  callSessionId String    @db.Uuid
+  inviterId     String    @db.Uuid
+  inviteeId     String    @db.Uuid
+  status        String    @default("PENDING") // PENDING, ACCEPTED, REJECTED, EXPIRED
+  respondedAt   DateTime?
+  createdAt     DateTime  @default(now())
+
+  callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+  inviter     User        @relation("SentCallInvites", fields: [inviterId], references: [id], onDelete: Cascade)
+  invitee     User        @relation("RecvCallInvites", fields: [inviteeId], references: [id], onDelete: Cascade)
+
+  @@index([callSessionId])
+  @@index([inviteeId, status])
+}
+
+model CallEvent {
+  id            String   @id @default(uuid()) @db.Uuid
+  callSessionId String   @db.Uuid
+  actorUserId   String?  @db.Uuid
+  eventType     String   @db.VarChar(64)
+  metadata      Json?
+  createdAt     DateTime @default(now())
+
+  callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+
+  @@index([callSessionId, createdAt])
 }
 
 // -----------------------------------------------------------------------------

@@ -134,8 +134,20 @@ export class MessengerSocketManager {
     this.emit(SOCKET_EVENTS.CALL_REJECT, { callId, targetUserId });
   }
 
-  endCall(callId: string, targetUserId: string): void {
-    this.emit(SOCKET_EVENTS.CALL_END, { callId, targetUserId });
+  cancelCall(callId: string, targetUserId: string): void {
+    this.emit(SOCKET_EVENTS.CALL_CANCEL, { callId, targetUserId });
+  }
+
+  reportBusy(callId: string, targetUserId: string): void {
+    this.emit(SOCKET_EVENTS.CALL_BUSY, { callId, targetUserId });
+  }
+
+  toggleMute(callId: string, targetUserId: string, isMuted: boolean): void {
+    this.emit(SOCKET_EVENTS.CALL_MUTE, { callId, targetUserId, isMuted });
+  }
+
+  endCall(callId: string, targetUserId: string, durationSeconds?: number): void {
+    this.emit(SOCKET_EVENTS.CALL_END, { callId, targetUserId, durationSeconds });
   }
 }
 

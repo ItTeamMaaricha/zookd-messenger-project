@@ -1,11 +1,18 @@
 import { Server as HttpServer } from 'http';
 import { Server, Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
+import { createAdapter } from '@socket.io/redis-adapter';
+import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
 import { prisma } from '../database/prisma.js';
 import { SOCKET_EVENTS, CallStatus } from '@messenger/shared';
 import { messagesService } from '../modules/messages/messages.service.js';
 import { callsService } from '../modules/calls/calls.service.js';
+import {
+  socketActiveConnections,
+  socketConnectionFailuresTotal,
+  logger,
+} from '../services/metrics.service.js';
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -43,6 +50,17 @@ export class SocketServer {
     });
 
     SocketServer.instance = this;
+
+    if (env.REDIS_ENABLED) {
+      try {
+        const pubClient = new Redis(env.REDIS_URL, { maxRetriesPerRequest: 1 });
+        const subClient = pubClient.duplicate();
+        this.io.adapter(createAdapter(pubClient, subClient));
+        logger.info('Socket.IO Redis adapter enabled for multi-instance scaling');
+      } catch (err: any) {
+        logger.warn({ err: err.message }, 'Socket.IO Redis adapter skipped; running single-instance');
+      }
+    }
 
     this.setupAuthMiddleware();
     this.setupEventHandlers();
@@ -86,6 +104,7 @@ export class SocketServer {
         (socket as any).displayName = user.profile?.displayName || user.phoneNumber;
         next();
       } catch (err) {
+        socketConnectionFailuresTotal.inc();
         next(new Error('Invalid or expired socket token'));
       }
     });
@@ -95,10 +114,15 @@ export class SocketServer {
     this.io.on('connection', async (socket: AuthenticatedSocket) => {
       const userId = socket.userId!;
       const userLabel = (socket as any).displayName || socket.phoneNumber || userId;
+      socketActiveConnections.inc();
       console.log(`🔌 [SOCKET] Connected: ${userLabel} (${socket.phoneNumber}) [id: ${socket.id}]`);
 
       // Join user's personal notification room
       socket.join(`user:${userId}`);
+      const deviceId = socket.handshake.auth?.deviceId as string | undefined;
+      if (deviceId) {
+        socket.join(`device:${deviceId}`);
+      }
 
       // Update online status in database
       await prisma.userProfile.updateMany({
@@ -238,15 +262,32 @@ export class SocketServer {
 
       // --- WEBRTC AUDIO CALL SIGNALING ---
 
-      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId }, callback) => {
+      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId, callId }, callback) => {
         try {
-          const call = await callsService.initiateCall(userId, recipientId, conversationId);
+          let call: any = null;
+          if (callId) {
+            call = await prisma.callRecord.findUnique({
+              where: { id: callId },
+              include: {
+                caller: { include: { profile: true } },
+                recipient: { include: { profile: true } },
+              },
+            });
+          }
+          if (!call) {
+            call = await callsService.initiateCall(userId, recipientId, conversationId);
+          }
           console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId}`);
           this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, call);
           if (typeof callback === 'function') callback({ success: true, data: call });
         } catch (err: any) {
           if (typeof callback === 'function') callback({ success: false, error: err.message });
         }
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_RINGING, async ({ callId, targetUserId }) => {
+        await callsService.updateCallState(userId, callId, CallStatus.RINGING).catch(() => {});
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_RINGING, { callId, userId });
       });
 
       socket.on(SOCKET_EVENTS.CALL_OFFER, ({ callId, targetUserId, payload }) => {
@@ -283,15 +324,32 @@ export class SocketServer {
         this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_REJECT, { callId, userId });
       });
 
+      socket.on(SOCKET_EVENTS.CALL_CANCEL, async ({ callId, targetUserId }) => {
+        await callsService.updateCallState(userId, callId, CallStatus.CANCELED).catch(() => {});
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_CANCEL, { callId, userId });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_BUSY, async ({ callId, targetUserId }) => {
+        await callsService.updateCallState(userId, callId, CallStatus.BUSY).catch(() => {});
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_BUSY, { callId, userId });
+      });
+
+      socket.on(SOCKET_EVENTS.CALL_MUTE, ({ callId, targetUserId, isMuted }) => {
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_MUTE, { callId, userId, isMuted });
+      });
+
       socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {
         console.log(`📞 [CALL] Call ${callId} ended by ${userLabel} (duration: ${durationSeconds || 0}s)`);
         await callsService.updateCallState(userId, callId, CallStatus.ENDED, durationSeconds).catch(() => {});
-        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_END, { callId, userId });
+        if (targetUserId) {
+          this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_END, { callId, userId });
+        }
       });
 
       // --- DISCONNECT ---
 
       socket.on('disconnect', async () => {
+        socketActiveConnections.dec();
         console.log(`🔌 [SOCKET] Disconnected: ${userLabel} [id: ${socket.id}]`);
 
         // Check if user has other active socket connections
@@ -336,6 +394,10 @@ export class SocketServer {
       message: 'This account has been permanently deleted.',
     });
     this.io.in(`user:${userId}`).disconnectSockets(true);
+  }
+
+  public emitToUser(userId: string, event: string, payload: any): void {
+    this.io.to(`user:${userId}`).emit(event, payload);
   }
 
   // Broadcast message lifecycle events (new, edit, delete) to active conversation room and participant user rooms

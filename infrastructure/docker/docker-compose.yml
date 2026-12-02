@@ -62,6 +62,18 @@ services:
       - ../coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
     network_mode: "bridge"
 
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: messenger-livekit
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    ports:
+      - '7880:7880'
+      - '7881:7881'
+      - '50000-50200:50000-50200/udp'
+    volumes:
+      - ../livekit/livekit.yaml:/etc/livekit.yaml:ro
+
 volumes:
   postgres_data:
   redis_data:

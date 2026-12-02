@@ -165,20 +165,23 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
     story.append(Paragraph("1. Welcome to Zookd Messenger", h1_style))
     story.append(Paragraph(
         "<b>Zookd Messenger</b> is a secure, cross-platform communication app designed with authentic WhatsApp styling. "
-        "It provides real-time messaging with live delivery checkmarks, high-definition WebRTC voice calling, mutual friendship authorization, "
-        "and password-backed authentication powered by Google Firebase Phone Auth.",
+        "It provides server-blind End-to-End Encryption (X3DH + Double Ratchet + Group Sender Keys), AES-256-GCM encrypted media and voice messages, "
+        "real-time messaging with reactions/pins/stars/forwarding, 1-on-1 WebRTC and LiveKit SFU group voice calling, "
+        "mutual friendship authorization, and password-backed authentication powered by Google Firebase Phone Auth.",
         body_style
     ))
 
     # Feature Matrix Table
     data = [
         [Paragraph("<b>Capability</b>", callout_style), Paragraph("<b>Specification</b>", callout_style), Paragraph("<b>Key Benefit</b>", callout_style)],
+        [Paragraph("<b>End-to-End Encryption</b>", body_style), Paragraph("X3DH, Double Ratchet & Sender Keys", body_style), Paragraph("Server-blind privacy & 60-digit Safety Numbers", body_style)],
         [Paragraph("<b>Account Authentication</b>", body_style), Paragraph("Phone OTP + Password (Argon2id)", body_style), Paragraph("Fast returning login; no SMS delays", body_style)],
         [Paragraph("<b>Friendship Engine</b>", body_style), Paragraph("Strict 100-Friend Maximum Limit", body_style), Paragraph("Zero spam; genuine mutual connections only", body_style)],
-        [Paragraph("<b>Real-Time Messaging</b>", body_style), Paragraph("Socket.IO + 3 Checkmark Statuses", body_style), Paragraph("Sent, Delivered, and Read confirmation", body_style)],
-        [Paragraph("<b>Audio Calling</b>", body_style), Paragraph("WebRTC + Opus codec (STUN/TURN)", body_style), Paragraph("Crystal-clear peer-to-peer voice calls", body_style)],
+        [Paragraph("<b>Real-Time Messaging</b>", body_style), Paragraph("Socket.IO, Reactions, Pin, Star, Forward", body_style), Paragraph("Live checkmarks, search, and unread counts", body_style)],
+        [Paragraph("<b>Encrypted Media & Voice</b>", body_style), Paragraph("AES-256-GCM up to 50 MB + 1x/1.5x/2x", body_style), Paragraph("Encrypted images, docs, and voice notes", body_style)],
+        [Paragraph("<b>Voice Calling</b>", body_style), Paragraph("WebRTC P2P + LiveKit SFU Group Calls", body_style), Paragraph("Live P2P-to-group escalation & encrypted SFU audio", body_style)],
         [Paragraph("<b>Message Safeguards</b>", body_style), Paragraph("15-min Edit, 24-hr Delete Everyone", body_style), Paragraph("Complete control over your sent messages", body_style)],
-        [Paragraph("<b>Account Deletion</b>", body_style), Paragraph("Master Hard Deletion (Zero-PII)", body_style), Paragraph("Permanent data erasure on demand", body_style)],
+        [Paragraph("<b>Account Deletion</b>", body_style), Paragraph("Master Hard Deletion (Zero-PII)", body_style), Paragraph("Permanent data erasure & instant eviction", body_style)],
     ]
     t = Table(data, colWidths=[1.8*inch, 2.3*inch, 2.7*inch])
     t.setStyle(TableStyle([
@@ -230,45 +233,49 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
     story.append(Paragraph("• <b>Atomic Capacity Enforcement</b>: If either you or the recipient has reached 100 friends, new requests are blocked until a contact is removed.", bullet_style))
     story.append(Spacer(1, 10))
 
-    # Section 4: Messaging & Checkmarks
-    story.append(Paragraph("4. Real-Time Messaging & Status Indicators", h1_style))
-    story.append(Paragraph("Zookd Messenger provides WhatsApp-style status checkmarks for complete message transparency:", body_style))
-    story.append(Paragraph("• <b>Single Grey Tick (✓)</b>: Message transmitted from your device to the server.", bullet_style))
+    # Section 4: E2EE, Messaging & Rich Features
+    story.append(Paragraph("4. End-to-End Encryption, Messaging & Media", h1_style))
+    story.append(Paragraph(
+        "All private and group text messages are end-to-end encrypted on your device using <b>X3DH + Double Ratchet</b> "
+        "and <b>Group Sender Keys</b> before leaving your device. Inspect 60-digit <b>Safety Numbers</b> in the chat header to verify peers.",
+        body_style
+    ))
+    story.append(Paragraph("• <b>Single Grey Tick (✓)</b>: Message transmitted and stored as encrypted envelopes on the server.", bullet_style))
     story.append(Paragraph("• <b>Double Grey Ticks (✓✓)</b>: Message successfully delivered to your friend's device.", bullet_style))
     story.append(Paragraph("• <b>Double Blue Ticks (✓✓)</b>: Message opened and read by your friend.", bullet_style))
     story.append(Spacer(1, 4))
 
-    story.append(Paragraph("<b>Message Controls & Safety:</b>", h2_style))
-    story.append(Paragraph("• <b>Edit Messages</b>: Made a typo? Click or tap any sent message within <b>15 minutes</b> to edit the content.", bullet_style))
-    story.append(Paragraph("• <b>Delete for Me</b>: Removes the selected message from your local screen only.", bullet_style))
-    story.append(Paragraph("• <b>Delete for Everyone</b>: Erases the message for all conversation members within a <b>24-hour window</b>.", bullet_style))
+    story.append(Paragraph("<b>Rich Message Controls, Media & Voice Notes:</b>", h2_style))
+    story.append(Paragraph("• <b>Edit & Delete</b>: Edit sent messages within <b>15 minutes</b>, Delete for Me anytime, or Delete for Everyone within <b>24 hours</b>.", bullet_style))
+    story.append(Paragraph("• <b>Reactions, Pin, Star & Search</b>: React with emojis, pin key messages, star favorites, forward messages, and search chat history.", bullet_style))
+    story.append(Paragraph("• <b>Encrypted Media & Voice Notes</b>: Share images, videos, and documents up to <b>50 MB</b> (AES-256-GCM encrypted client-side with progress & cancel), or record voice messages with <b>1x / 1.5x / 2x</b> playback speed.", bullet_style))
     story.append(Spacer(1, 10))
 
-    # Section 5: Voice Calling
-    story.append(Paragraph("5. WebRTC Voice Calling", h1_style))
+    # Section 5: Voice Calling (P2P + LiveKit SFU)
+    story.append(Paragraph("5. Voice Calling (1-on-1 WebRTC & Group SFU)", h1_style))
     story.append(Paragraph(
-        "Make crystal-clear audio calls directly from your browser or mobile phone without telephone minute charges:",
+        "Make crystal-clear 1-on-1 peer-to-peer WebRTC calls or LiveKit SFU group audio calls directly from your browser (or EAS mobile dev build):",
         body_style
     ))
-    story.append(Paragraph("• <b>Start Call</b>: Click the telephone icon in any 1-on-1 friend chat.", bullet_style))
-    story.append(Paragraph("• <b>Ringing & Answering</b>: The recipient receives a real-time ringing modal and can accept with 1 tap.", bullet_style))
-    story.append(Paragraph("• <b>Controls</b>: Mute your microphone, switch between earpiece/speakerphone, or hang up smoothly.", bullet_style))
+    story.append(Paragraph("• <b>Start 1-on-1 or Group Call</b>: Click the telephone icon in any friend chat (WebRTC P2P) or group chat (LiveKit SFU with E2EE frame keys).", bullet_style))
+    story.append(Paragraph("• <b>Live Escalation (Add Participant)</b>: Add another friend mid-call to upgrade an active 1-on-1 P2P call seamlessly into a LiveKit SFU group room.", bullet_style))
+    story.append(Paragraph("• <b>Controls</b>: Mute microphone, choose audio output device / speakerphone, monitor call duration, or hang up smoothly.", bullet_style))
     story.append(Spacer(1, 10))
 
-    # Section 6: Groups, Archiving & Account Deletion
-    story.append(Paragraph("6. Groups, Archiving & Permanent Account Deletion", h1_style))
+    # Section 6: Groups, Linked Devices & Account Deletion
+    story.append(Paragraph("6. Groups, Linked Devices, Archiving & Account Deletion", h1_style))
     story.append(Paragraph("<b>6.1 Group Conversations:</b>", h2_style))
-    story.append(Paragraph("Create groups with up to <b>200 friends</b>. Group creators maintain administrator rights to customize group name, avatar, and membership.", body_style))
+    story.append(Paragraph("Create groups with up to <b>200 friends</b>. Membership changes automatically rotate Group Sender Keys for forward secrecy.", body_style))
 
-    story.append(Paragraph("<b>6.2 Participant-Specific Archiving:</b>", h2_style))
-    story.append(Paragraph("Archive any conversation to clean up your active inbox. Archiving is participant-specific and does not affect the other person's inbox.", body_style))
+    story.append(Paragraph("<b>6.2 Participant-Specific Archiving & Linked Devices:</b>", h2_style))
+    story.append(Paragraph("Archive chats independently without affecting other participants, and review or revoke linked E2EE devices in Settings.", body_style))
 
     story.append(Paragraph("<b>6.3 Master Irreversible Account Deletion:</b>", h2_style))
     story.append(Paragraph(
         "Under <b>Settings → Permanently Delete My Account</b>, users can permanently delete their account. "
         "After verifying a 6-digit OTP and typing the exact confirmation phrase <b>DELETE MY ACCOUNT PERMANENTLY</b>, "
-        "all profile information, uploaded media, messages, call logs, sessions, and friendships are permanently "
-        "erased with <b>Zero Personally Identifiable Information (PII)</b> retained (irrecoverable by the operator).",
+        "all profile information, linked E2EE devices/pre-keys, encrypted envelopes, uploaded media, messages, call sessions/logs, "
+        "push tokens, sessions, and friendships are permanently erased with <b>Zero PII</b> retained and immediate WebSocket eviction.",
         body_style
     ))
 

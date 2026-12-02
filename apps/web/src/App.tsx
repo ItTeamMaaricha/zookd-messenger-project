@@ -9,8 +9,9 @@ import { FriendsModal } from './components/friends/FriendsModal';
 import { NewGroupModal } from './components/groups/NewGroupModal';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { AudioCallModal } from './components/calls/AudioCallModal';
-import { Conversation, Message, MessageType } from '@messenger/shared';
+import { Conversation, Message, MessageType, ConversationType, DecryptedMediaPointer, E2eeEnvelopePayload } from '@messenger/shared';
 import { APP_NAME } from './components/brand/BrandLogo';
+import { webE2ee } from './lib/e2eeClient';
 
 export const App: React.FC = () => {
   const { user, isLoading, api } = useAuth();
@@ -103,7 +104,7 @@ export const App: React.FC = () => {
         if (deleteForEveryone) {
           return prev.map((m) =>
             m.id === messageId
-              ? { ...m, isDeletedForEveryone: true, content: 'This message was deleted' }
+              ? { ...m, isDeletedForEveryone: true, isEncrypted: false, content: 'This message was deleted' }
               : m
           );
         }
@@ -112,10 +113,20 @@ export const App: React.FC = () => {
       loadConversations();
     });
 
+    const unReaction = socket.on('message:reaction', ({ messageId, reactions }: any) => {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, reactions } : m)));
+    });
+
+    const unPinned = socket.on('message:pinned', ({ messageId, isPinned }: any) => {
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isPinned } : m)));
+    });
+
     return () => {
       unNew();
       unEdit();
       unDelete();
+      unReaction();
+      unPinned();
     };
   }, [socket, activeConversationId]);
 
@@ -145,30 +156,64 @@ export const App: React.FC = () => {
     };
   }, [socket, user?.id]);
 
-  const handleSendMessage = async (
-    content: string,
-    replyToId?: string | null,
-    mediaUrl?: string | null
-  ) => {
-    if (!activeConversationId) return;
+  const handleSendMessage = async (options: {
+    content: string;
+    type?: MessageType;
+    replyToId?: string | null;
+    forwardedFromId?: string | null;
+    media?: DecryptedMediaPointer | null;
+    targetConversationId?: string;
+  }) => {
+    const convId = options.targetConversationId || activeConversationId;
+    if (!convId || !user) return;
+    const convObj = conversations.find((c) => c.id === convId);
     const clientGeneratedId = `web_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
 
     try {
+      const encrypted = await webE2ee.encryptMessageForConversation(
+        api,
+        user.id,
+        convId,
+        convObj?.type || ConversationType.PRIVATE,
+        {
+          text: options.content,
+          replyToId: options.replyToId || null,
+          forwardedFromId: options.forwardedFromId || null,
+          media: options.media || null,
+        }
+      );
+
+      webE2ee.setCachedDecrypted(user.id, clientGeneratedId, encrypted.localPayload);
+
+      const useEncrypted = encrypted.envelopes.length > 0;
       const res = await api.sendMessage({
-        conversationId: activeConversationId,
-        content,
+        conversationId: convId,
+        content: useEncrypted ? '[Encrypted Message]' : options.content,
+        type: options.type || MessageType.TEXT,
         clientGeneratedId,
-        replyToId,
-        type: mediaUrl ? MessageType.IMAGE : MessageType.TEXT,
+        replyToId: options.replyToId || null,
+        forwardedFromId: options.forwardedFromId || null,
+        isEncrypted: useEncrypted,
+        senderDeviceId: encrypted.senderDeviceId,
+        envelopes: encrypted.envelopes,
+        mediaUrl: options.media?.url || null,
+        mediaFileName: options.media?.fileName || null,
+        mediaFileSize: options.media?.fileSize || null,
+        mediaMimeType: options.media?.mimeType || null,
+        mediaEncrypted: Boolean(options.media),
+        mediaSha256: options.media?.ciphertextSha256B64 || null,
       });
 
       if (res.success && res.data) {
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
-            return prev;
-          }
-          return [...prev, res.data!];
-        });
+        webE2ee.setCachedDecrypted(user.id, res.data.id, encrypted.localPayload);
+        if (convId === activeConversationId) {
+          setMessages((prev) => {
+            if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
+              return prev;
+            }
+            return [...prev, res.data!];
+          });
+        }
         loadConversations();
       }
     } catch (err: any) {
@@ -177,14 +222,68 @@ export const App: React.FC = () => {
   };
 
   const handleEditMessage = async (messageId: string, content: string) => {
+    if (!activeConversationId || !user) return;
+    const convObj = conversations.find((c) => c.id === activeConversationId);
     try {
-      const res = await api.editMessage(messageId, content);
+      const encrypted = await webE2ee.encryptMessageForConversation(
+        api,
+        user.id,
+        activeConversationId,
+        convObj?.type || ConversationType.PRIVATE,
+        { text: content }
+      );
+      webE2ee.setCachedDecrypted(user.id, messageId, encrypted.localPayload);
+      const useEncrypted = encrypted.envelopes.length > 0;
+      const res = await api.editMessage(
+        messageId,
+        useEncrypted ? '[Encrypted Message]' : content,
+        useEncrypted,
+        encrypted.envelopes
+      );
       if (res.success && res.data) {
         setMessages((prev) => prev.map((m) => (m.id === messageId ? res.data! : m)));
       }
     } catch (err: any) {
       alert(err.message || 'Failed to edit message');
     }
+  };
+
+  const handleToggleReaction = async (messageId: string, emoji: string) => {
+    try {
+      const res = await api.toggleReaction(messageId, emoji);
+      if (res.success && res.data) {
+        setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, reactions: res.data!.reactions } : m)));
+      }
+    } catch {}
+  };
+
+  const handlePinMessage = async (messageId: string, pinned: boolean) => {
+    if (!activeConversationId) return;
+    try {
+      await api.pinMessage(activeConversationId, messageId, pinned);
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isPinned: pinned } : m)));
+    } catch {}
+  };
+
+  const handleStarMessage = async (messageId: string, starred: boolean) => {
+    try {
+      await api.starMessage(messageId, starred);
+      setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isStarred: starred } : m)));
+    } catch {}
+  };
+
+  const handleForwardMessage = async (
+    targetConversationId: string,
+    payload: E2eeEnvelopePayload,
+    sourceMessage: Message
+  ) => {
+    await handleSendMessage({
+      targetConversationId,
+      content: payload.text,
+      type: sourceMessage.type,
+      forwardedFromId: sourceMessage.id,
+      media: payload.media || null,
+    });
   };
 
   const handleDeleteMessage = async (messageId: string, deleteForEveryone: boolean) => {
@@ -258,7 +357,7 @@ export const App: React.FC = () => {
         openFriendsModal={() => setIsFriendsModalOpen(true)}
         openNewGroupModal={() => setIsNewGroupModalOpen(true)}
         openSettingsModal={() => setIsSettingsModalOpen(true)}
-        unreadCount={0}
+        unreadCount={conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0)}
       />
 
       {/* 2. Chat List Column */}
@@ -275,11 +374,16 @@ export const App: React.FC = () => {
       {/* 3. Main Chat Viewport */}
       <ChatWindow
         conversation={activeConversation}
+        conversations={conversations}
         messages={messages}
         onSendMessage={handleSendMessage}
         onEditMessage={handleEditMessage}
         onDeleteMessage={handleDeleteMessage}
         onArchiveToggle={handleArchiveToggle}
+        onToggleReaction={handleToggleReaction}
+        onPinMessage={handlePinMessage}
+        onStarMessage={handleStarMessage}
+        onForwardMessage={handleForwardMessage}
       />
 
       {/* Modals & Audio Call Overlay */}

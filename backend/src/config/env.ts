@@ -75,6 +75,11 @@ const envSchema = z.object({
   TURN_SERVER_USERNAME: z.string().optional(),
   TURN_SERVER_CREDENTIAL: z.string().optional(),
 
+  // LiveKit SFU (Group Calling & P2P -> SFU Escalation)
+  LIVEKIT_URL: z.string().optional(),
+  LIVEKIT_API_KEY: z.string().optional(),
+  LIVEKIT_API_SECRET: z.string().optional(),
+
   // Storage
   STORAGE_DRIVER: z.enum(['local', 's3', 'minio', 'r2']).default('local'),
   STORAGE_LOCAL_DIR: z.string().default('./uploads'),
@@ -83,6 +88,13 @@ const envSchema = z.object({
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
   S3_REGION: z.string().default('us-east-1'),
+  MEDIA_RETENTION_DAYS: z.coerce.number().default(0), // 0 = no automatic expiry
+
+  // Push Notifications & Observability
+  EXPO_ACCESS_TOKEN: z.string().optional(),
+  FCM_SERVER_KEY: z.string().optional(),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
+  METRICS_ENABLED: booleanEnv(true),
 });
 
 const parsed = envSchema.safeParse(process.env);

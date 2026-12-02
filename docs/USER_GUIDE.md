@@ -1,6 +1,6 @@
 # Zookd Messenger — User Guide & Manual
 
-Welcome to **Zookd Messenger**, a modern, secure, and intuitive messaging platform engineered with authentic WhatsApp styling, privacy-first connection rules, crystal-clear WebRTC voice calling, and encrypted authentication.
+Welcome to **Zookd Messenger**, a modern, secure, and intuitive messaging platform engineered with authentic WhatsApp styling, End-to-End Encryption (X3DH + Double Ratchet + Group Sender Keys), AES-256-GCM encrypted media & voice messages, privacy-first connection rules, 1-on-1 P2P & LiveKit SFU group voice calling, and password + phone OTP authentication.
 
 ---
 
@@ -45,24 +45,30 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 ---
 
-## 3. Real-Time Messaging Features
+## 3. End-to-End Encryption, Messaging & Rich Features
 
-### 3.1 1-on-1 Direct Messaging
+### 3.1 Real-Time Messaging & E2EE Security
 - Send instant messages with real-time WebSocket delivery (no page refresh or reopening chats required).
-- View real-time **"typing..."** indicators and online presence indicators.
+- View real-time **"typing..."** indicators, unread message counters, and online presence indicators.
+- Messages are end-to-end encrypted before leaving your device using **X3DH + Double Ratchet** (1-on-1 chats) and **Group Sender Keys** (groups). The server stores `[Encrypted Message]` metadata and encrypted per-recipient device envelopes (`EncryptedMessageEnvelope`).
+- **Safety Number Verification**: Open a friend's chat header **Safety Number / Encryption** panel to inspect the 60-digit verification fingerprint derived from both users' identity keys.
 
 ### 3.2 Message Delivery Status (Checkmarks)
-- **Single Grey Tick ($\checkmark$)**: Message sent to server.
-- **Double Grey Ticks ($\checkmark\checkmark$)**: Message delivered to recipient's device.
-- **Double Blue Ticks ($\checkmark\checkmark$)**: Message read by recipient (respects Read Receipts privacy setting).
+- **Single Grey Tick (✓)**: Message transmitted and stored on the server.
+- **Double Grey Ticks (✓✓)**: Message delivered to recipient's active device.
+- **Double Blue Ticks (✓✓)**: Message opened and read by recipient (respects Read Receipts privacy setting).
 
-### 3.3 Editing & Deleting Messages
-- **Edit Message**: Edit your sent message within **15 minutes**; displays an `(edited)` label.
+### 3.3 Editing, Deleting, Reactions, Pinning, Starring & Search
+- **Edit Message**: Edit your sent message within **15 minutes** (re-encrypts envelopes in real time); displays an `(edited)` label.
 - **Delete for Me**: Removes the message only from your own view.
-- **Delete for Everyone**: Permanently erases the message content for all participants within a **24-hour window**.
+- **Delete for Everyone**: Permanently erases the message content and envelopes for all participants within a **24-hour window**.
+- **Emoji Reactions**: React to messages with quick emoji picks or full emoji picker (`MessageReaction`).
+- **Pin & Star Messages**: Pin important messages to the conversation header (`pinnedMessageId`) or bookmark personal favorites (`MessageStar`).
+- **Forward & In-Chat Search**: Forward messages to other friend/group chats, and filter conversation messages instantaneously using in-chat search.
 
-### 3.4 Media & Attachments
-- Share images, voice notes, and documents directly in your conversations.
+### 3.4 Encrypted Media, Documents & Voice Messages
+- **Media & Document Sharing**: Send images, videos, and files (up to **50 MB**) with live upload/download progress bars and upload cancellation. Payloads are encrypted client-side with **AES-256-GCM** using a random per-file key and IV wrapped inside the encrypted message envelope before uploading.
+- **Voice Messages**: Record voice notes directly inside the chat composer using your microphone, lock hands-free recording or preview before sending, and play received voice notes inline with **`1x` / `1.5x` / `2x`** speed controls.
 
 ---
 
@@ -70,18 +76,19 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 - **Create Groups**: Click **New Group**, set a group name/description, and select participants **from your accepted friends list**.
 - **Member Limits**: Groups support up to **200 members**.
-- **Admin Controls**: Group creators hold Admin privileges to manage group rosters and roles.
+- **Admin Controls & Key Rotation**: Group creators hold Admin privileges to manage group rosters and roles. Adding or removing members triggers automatic **Group Sender Key rotation** (`GROUP_KEY_ROTATED`) for forward secrecy.
 
 ---
 
-## 5. WebRTC Voice Calling
+## 5. Voice Calling (1-on-1 P2P & Group SFU)
 
-- **1-Click Calling**: Open any direct friend conversation and tap the **Phone icon** in the top-right chat header (available on both Web and Mobile).
-- **Peer-to-Peer Audio**: Audio streams directly between callers over WebRTC with automatic STUN/TURN NAT traversal. *(Note: Video calling and Stories are intentionally excluded to keep communication focused and private).*
+- **1-on-1 Peer-to-Peer Calling**: Open any direct friend conversation and tap the **Phone icon** in the top-right chat header (available on Web, and via EAS development builds on native Mobile). Audio streams directly between callers over WebRTC with automatic Google STUN / Coturn TURN traversal. *(Note: Video calling and Stories are intentionally excluded to keep communication focused and private).*
+- **Group Voice Calling (LiveKit SFU)**: Start a group audio call directly from any group chat, powered by **LiveKit SFU** with `ExternalE2EEKeyProvider` end-to-end media frame encryption.
+- **Live Escalation (`Add Participant`)**: While on an active 1-on-1 P2P call, click **Add Participant** to invite another friend and seamlessly escalate the call into a **LiveKit SFU group room** without hanging up.
 - **In-Call Controls**:
-  - **Mute / Unmute**: Toggle microphone during active calls.
-  - **Speakerphone**: Toggle speaker output on mobile devices.
-  - **Call Timer & End Call**: Live call duration counter and clean call termination.
+  - **Mute / Unmute**: Toggle microphone (`CALL_MUTE` synced across participants).
+  - **Audio Output / Speakerphone**: Select output device on supported browsers (`setSinkId`) or toggle speaker output on mobile devices.
+  - **Quality & Controls**: Live call duration counter, connection stats indicator, busy/cancel handling (`CALL_BUSY`, `CALL_CANCEL`), and clean call termination.
 
 ---
 
@@ -93,10 +100,11 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 ---
 
-## 7. Account, Privacy Settings & Master Account Deletion
+## 7. Account, Linked Devices, Privacy Settings & Master Account Deletion
 
-### 7.1 Profile Customization
+### 7.1 Profile Customization & Linked E2EE Devices
 - Update your **Display Name**, profile avatar, and personalized **Bio**.
+- View your registered **E2EE Linked Devices** (`Settings` → `Security / Devices`), check key status, and revoke compromised or unused devices immediately (`DELETE /api/v1/devices/:deviceId`).
 
 ### 7.2 Privacy Controls
 - **Last Seen Privacy**: Choose **Everyone**, **Friends Only**, or **Nobody**.
@@ -105,10 +113,11 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 ### 7.3 Master Permanent Account Deletion (Irreversible)
 If you wish to completely erase your account from Zookd Messenger:
-1. Open **Settings** $\rightarrow$ **Permanently Delete My Account**.
+1. Open **Settings** → **Permanently Delete My Account**.
 2. Request and enter the **6-digit verification OTP** sent to your registered phone number.
 3. Type the exact confirmation phrase: **`DELETE MY ACCOUNT PERMANENTLY`**.
 4. Confirm deletion. The system executes an **atomic zero-PII purge**:
-   - Your user record, profile, uploaded avatar/media files, friend list, friend requests, private chats, messages, call history, sessions, and caches are permanently destroyed.
+   - Your user record, profile, linked E2EE devices/pre-keys (`UserDevice`, `OneTimePreKey`), encrypted message envelopes, reactions, stars, uploaded encrypted/plaintext avatar and media files (`MediaObject`), friend list, friend requests, private chats, messages, call sessions/history, push tokens, and caches are permanently destroyed.
+   - All active WebSocket connections for your account are evicted immediately (`account:deleted`).
    - Former friends immediately regain their friend slot capacity.
    - **Data cannot be recovered by you or by the platform operator.** Your phone number resets cleanly as if it had never registered.

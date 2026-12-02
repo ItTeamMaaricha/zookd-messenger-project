@@ -19,6 +19,8 @@ import { archiveRoutes } from './modules/archive/archive.routes.js';
 import { callRoutes } from './modules/calls/calls.routes.js';
 import { accountDeletionRoutes } from './modules/account-deletion/account-deletion.routes.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
+import { deviceRoutes } from './modules/devices/devices.routes.js';
+import { metricsRegistry } from './services/metrics.service.js';
 
 export const createApp = (): express.Application => {
   const app = express();
@@ -79,6 +81,14 @@ export const createApp = (): express.Application => {
     res.status(200).json({ status: 'healthy', timestamp: new Date().toISOString() });
   });
 
+  // Prometheus Metrics Endpoint
+  if (env.METRICS_ENABLED) {
+    app.get('/metrics', async (_req, res) => {
+      res.set('Content-Type', metricsRegistry.contentType);
+      res.end(await metricsRegistry.metrics());
+    });
+  }
+
   // Swagger Documentation
   const swaggerDocument = {
     openapi: '3.0.0',
@@ -125,6 +135,7 @@ export const createApp = (): express.Application => {
   app.use(`${env.API_PREFIX}/calls`, callRoutes);
   app.use(`${env.API_PREFIX}/account-deletion`, accountDeletionRoutes);
   app.use(`${env.API_PREFIX}/media`, mediaRoutes);
+  app.use(`${env.API_PREFIX}/devices`, deviceRoutes);
 
   // 404 Handler
   app.use((_req, res) => {

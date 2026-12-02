@@ -23,6 +23,7 @@ export class ConversationsService {
               take: 1,
               include: {
                 sender: { include: { profile: true } },
+                envelopes: { where: { recipientUserId: userId } },
               },
             },
           },
@@ -35,11 +36,38 @@ export class ConversationsService {
       },
     });
 
-    return participants.map((p) => {
+    const results: any[] = [];
+    for (const p of participants) {
       const conv = p.conversation;
       const lastMsg = conv.messages[0] || null;
 
-      return {
+      let unreadCount = 0;
+      if (p.lastReadMessageId) {
+        const lastReadMsg = await prisma.message.findUnique({
+          where: { id: p.lastReadMessageId },
+          select: { createdAt: true },
+        });
+        if (lastReadMsg) {
+          unreadCount = await prisma.message.count({
+            where: {
+              conversationId: conv.id,
+              senderId: { not: userId },
+              createdAt: { gt: lastReadMsg.createdAt },
+              hiddenFor: { none: { userId } },
+            },
+          });
+        }
+      } else {
+        unreadCount = await prisma.message.count({
+          where: {
+            conversationId: conv.id,
+            senderId: { not: userId },
+            hiddenFor: { none: { userId } },
+          },
+        });
+      }
+
+      results.push({
         id: conv.id,
         type: conv.type as ConversationType,
         name: conv.name,
@@ -49,6 +77,7 @@ export class ConversationsService {
         updatedAt: conv.updatedAt.toISOString(),
         isArchived: p.isArchived,
         lastReadMessageId: p.lastReadMessageId,
+        unreadCount,
         participants: conv.participants.map((cp) => ({
           id: cp.id,
           conversationId: cp.conversationId,
@@ -71,9 +100,12 @@ export class ConversationsService {
               id: lastMsg.id,
               conversationId: lastMsg.conversationId,
               senderId: lastMsg.senderId,
+              senderDeviceId: lastMsg.senderDeviceId || null,
               content: lastMsg.isDeletedForEveryone ? 'This message was deleted' : lastMsg.content,
               type: lastMsg.type as any,
               clientGeneratedId: lastMsg.clientGeneratedId,
+              isEncrypted: Boolean(lastMsg.isEncrypted && !lastMsg.isDeletedForEveryone),
+              envelopes: lastMsg.isDeletedForEveryone ? [] : lastMsg.envelopes,
               isEdited: lastMsg.isEdited,
               isDeletedForEveryone: lastMsg.isDeletedForEveryone,
               createdAt: lastMsg.createdAt.toISOString(),
@@ -86,8 +118,9 @@ export class ConversationsService {
                 : null,
             }
           : null,
-      };
-    });
+      });
+    }
+    return results;
   }
 
   async getConversation(userId: string, conversationId: string) {

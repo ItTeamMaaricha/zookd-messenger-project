@@ -12,5 +12,6 @@ allowBuilds:
   'prisma': true
   '@firebase/util': true
   protobufjs: true
+  msgpackr-extract: false
 
 verifyDepsBeforeRun: false

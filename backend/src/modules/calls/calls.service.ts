@@ -1,13 +1,42 @@
+import crypto from 'crypto';
+import { AccessToken } from 'livekit-server-sdk';
 import { prisma } from '../../database/prisma.js';
-import { CallStatus } from '@messenger/shared';
+import { env } from '../../config/env.js';
+import { CallStatus, CallMode } from '@messenger/shared';
+import { callsInitiatedTotal, callsEscalatedTotal } from '../../services/metrics.service.js';
+import { queueService } from '../../services/queue.service.js';
 
 export class CallsService {
+  getIceServers() {
+    const stunUrls = env.STUN_SERVERS.split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const iceServers: any[] = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
+
+    if (env.TURN_SERVER_URL) {
+      iceServers.push({
+        urls: env.TURN_SERVER_URL,
+        ...(env.TURN_SERVER_USERNAME ? { username: env.TURN_SERVER_USERNAME } : {}),
+        ...(env.TURN_SERVER_CREDENTIAL ? { credential: env.TURN_SERVER_CREDENTIAL } : {}),
+      });
+    }
+
+    return { iceServers };
+  }
+
   async initiateCall(callerId: string, recipientId: string, conversationId?: string) {
     if (callerId === recipientId) {
       throw new Error('Cannot start a call with yourself');
     }
 
-    // Check blocking
+    const isFriend = await prisma.friendship.findFirst({
+      where: { userId: callerId, friendId: recipientId },
+    });
+    if (!isFriend) {
+      throw new Error('You must be accepted friends to call this user');
+    }
+
     const isBlocked = await prisma.blockedUser.findFirst({
       where: {
         OR: [
@@ -20,24 +49,74 @@ export class CallsService {
       throw new Error('Cannot call this user');
     }
 
-    const call = await prisma.callRecord.create({
-      data: {
-        callerId,
-        recipientId,
-        conversationId,
-        status: CallStatus.INITIATING,
-      },
-      include: {
-        caller: { include: { profile: true } },
-        recipient: { include: { profile: true } },
-      },
+    const { call, callerName } = await prisma.$transaction(async (tx) => {
+      const session = await tx.callSession.create({
+        data: {
+          mode: CallMode.P2P,
+          status: CallStatus.INITIATING,
+          initiatorId: callerId,
+          conversationId: conversationId || null,
+          participants: {
+            create: [
+              { userId: callerId, status: 'JOINED', joinedAt: new Date() },
+              { userId: recipientId, status: 'INVITED' },
+            ],
+          },
+          events: {
+            create: {
+              actorUserId: callerId,
+              eventType: 'CALL_INITIATED',
+              metadata: { mode: CallMode.P2P, recipientId },
+            },
+          },
+        },
+      });
+
+      const createdCall = await tx.callRecord.create({
+        data: {
+          callerId,
+          recipientId,
+          conversationId,
+          callSessionId: session.id,
+          mode: CallMode.P2P,
+          status: CallStatus.INITIATING,
+        },
+        include: {
+          caller: { include: { profile: true } },
+          recipient: { include: { profile: true } },
+        },
+      });
+
+      return {
+        call: createdCall,
+        callerName: createdCall.caller.profile?.displayName || 'Zookd Friend',
+      };
     });
+
+    callsInitiatedTotal.inc({ mode: CallMode.P2P });
+
+    queueService
+      .enqueue(
+        'push:notify',
+        {
+          recipientUserIds: [recipientId],
+          eventType: 'CALL_INCOMING',
+          conversationId,
+          callId: call.id,
+          senderDisplayName: callerName,
+        },
+        `push-call-${call.id}`
+      )
+      .catch(() => {});
 
     return {
       id: call.id,
       callerId: call.callerId,
       recipientId: call.recipientId,
       conversationId: call.conversationId,
+      callSessionId: call.callSessionId,
+      mode: CallMode.P2P,
+      roomName: call.roomName,
       status: call.status as CallStatus,
       createdAt: call.createdAt.toISOString(),
       caller: {
@@ -48,6 +127,299 @@ export class CallsService {
         id: call.recipient.id,
         profile: call.recipient.profile,
       },
+    };
+  }
+
+  async initiateGroupCall(initiatorId: string, conversationId: string) {
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId, userId: initiatorId } },
+      include: {
+        user: { include: { profile: true } },
+        conversation: { include: { participants: true } },
+      },
+    });
+
+    if (!participant) {
+      throw new Error('Access denied to group conversation');
+    }
+
+    const roomName = `zookd_group_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const e2eeKeySalt = crypto.randomBytes(32).toString('base64');
+    const otherUserIds = participant.conversation.participants
+      .map((p) => p.userId)
+      .filter((id) => id !== initiatorId);
+
+    const session = await prisma.$transaction(async (tx) => {
+      const created = await tx.callSession.create({
+        data: {
+          mode: CallMode.SFU_GROUP,
+          status: CallStatus.CONNECTED,
+          roomName,
+          initiatorId,
+          conversationId,
+          e2eeKeySalt,
+          startedAt: new Date(),
+          participants: {
+            create: [
+              { userId: initiatorId, status: 'JOINED', joinedAt: new Date() },
+              ...otherUserIds.map((uid) => ({ userId: uid, status: 'INVITED' })),
+            ],
+          },
+          invitations: {
+            create: otherUserIds.map((uid) => ({
+              inviterId: initiatorId,
+              inviteeId: uid,
+              status: 'PENDING',
+            })),
+          },
+          events: {
+            create: {
+              actorUserId: initiatorId,
+              eventType: 'GROUP_CALL_CREATED',
+              metadata: { roomName, inviteeCount: otherUserIds.length },
+            },
+          },
+        },
+        include: {
+          participants: { include: { user: { include: { profile: true } } } },
+        },
+      });
+
+      return created;
+    });
+
+    callsInitiatedTotal.inc({ mode: CallMode.SFU_GROUP });
+
+    if (otherUserIds.length > 0) {
+      queueService
+        .enqueue(
+          'push:notify',
+          {
+            recipientUserIds: otherUserIds,
+            eventType: 'CALL_INVITE',
+            conversationId,
+            callId: session.id,
+            senderDisplayName: participant.user?.profile?.displayName || 'Group Call',
+          },
+          `push-group-call-${session.id}`
+        )
+        .catch(() => {});
+    }
+
+    return {
+      callSession: session,
+      roomName,
+      e2eeKeySalt,
+      invitedUserIds: otherUserIds,
+    };
+  }
+
+  /**
+   * Escalates an active 1-on-1 P2P call into an SFU group call without terminating
+   * the existing call between User A and User B, then invites User C (and others).
+   */
+  async escalateToGroupCall(actorUserId: string, callIdOrSessionId: string, inviteeUserIds: string[]) {
+    const callRecord = await prisma.callRecord.findUnique({
+      where: { id: callIdOrSessionId },
+    });
+
+    const sessionId = callRecord?.callSessionId || callIdOrSessionId;
+    const session = await prisma.callSession.findUnique({
+      where: { id: sessionId },
+      include: { participants: true },
+    });
+
+    if (!session) {
+      throw new Error('Active call session not found');
+    }
+
+    const isActorInCall = session.participants.some((p) => p.userId === actorUserId);
+    if (!isActorInCall) {
+      throw new Error('You are not a participant in this active call');
+    }
+
+    // Verify all invitees are accepted friends of actor and not blocked
+    const distinctInvitees = Array.from(
+      new Set(inviteeUserIds.filter((uid) => !session.participants.some((p) => p.userId === uid)))
+    );
+
+    for (const inviteeId of distinctInvitees) {
+      const isFriend = await prisma.friendship.findFirst({
+        where: { userId: actorUserId, friendId: inviteeId },
+      });
+      if (!isFriend) {
+        throw new Error('You can only add accepted friends to an active call');
+      }
+      const isBlocked = await prisma.blockedUser.findFirst({
+        where: {
+          OR: [
+            { blockerId: actorUserId, blockedId: inviteeId },
+            { blockerId: inviteeId, blockedId: actorUserId },
+          ],
+        },
+      });
+      if (isBlocked) {
+        throw new Error('Cannot invite blocked user to call');
+      }
+    }
+
+    const roomName = session.roomName || `zookd_sfu_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+    const e2eeKeySalt = session.e2eeKeySalt || crypto.randomBytes(32).toString('base64');
+
+    const updatedSession = await prisma.$transaction(async (tx) => {
+      const updated = await tx.callSession.update({
+        where: { id: session.id },
+        data: {
+          mode: CallMode.SFU_GROUP,
+          roomName,
+          e2eeKeySalt,
+          status: CallStatus.CONNECTED,
+          startedAt: session.startedAt || new Date(),
+        },
+      });
+
+      for (const inviteeId of distinctInvitees) {
+        await tx.callParticipant.upsert({
+          where: { callSessionId_userId: { callSessionId: session.id, userId: inviteeId } },
+          create: { callSessionId: session.id, userId: inviteeId, status: 'INVITED' },
+          update: { status: 'INVITED' },
+        });
+
+        await tx.callInvitation.create({
+          data: {
+            callSessionId: session.id,
+            inviterId: actorUserId,
+            inviteeId,
+            status: 'PENDING',
+          },
+        });
+      }
+
+      if (callRecord) {
+        await tx.callRecord.update({
+          where: { id: callRecord.id },
+          data: { mode: CallMode.SFU_GROUP, roomName },
+        });
+      }
+
+      await tx.callEvent.create({
+        data: {
+          callSessionId: session.id,
+          actorUserId,
+          eventType: 'CALL_ESCALATED_TO_SFU',
+          metadata: { roomName, invitedUserIds: distinctInvitees },
+        },
+      });
+
+      return tx.callSession.findUnique({
+        where: { id: session.id },
+        include: {
+          participants: { include: { user: { include: { profile: true } } } },
+        },
+      });
+    });
+
+    callsEscalatedTotal.inc();
+
+    const actor = await prisma.user.findUnique({
+      where: { id: actorUserId },
+      include: { profile: true },
+    });
+
+    if (distinctInvitees.length > 0) {
+      queueService
+        .enqueue(
+          'push:notify',
+          {
+            recipientUserIds: distinctInvitees,
+            eventType: 'CALL_INVITE',
+            conversationId: session.conversationId || undefined,
+            callId: callRecord?.id || session.id,
+            senderDisplayName: actor?.profile?.displayName || 'Zookd Call',
+          },
+          `push-escalate-${session.id}-${Date.now()}`
+        )
+        .catch(() => {});
+    }
+
+    return {
+      callId: callRecord?.id || session.id,
+      callSession: updatedSession,
+      roomName,
+      e2eeKeySalt,
+      existingParticipantIds: session.participants.map((p) => p.userId),
+      invitedUserIds: distinctInvitees,
+    };
+  }
+
+  async mintLiveKitToken(userId: string, callIdOrSessionId: string) {
+    if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+      throw new Error(
+        'LiveKit SFU is not configured on this server. Configure LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.'
+      );
+    }
+
+    const callRecord = await prisma.callRecord.findUnique({
+      where: { id: callIdOrSessionId },
+    });
+    const sessionId = callRecord?.callSessionId || callIdOrSessionId;
+
+    const session = await prisma.callSession.findUnique({
+      where: { id: sessionId },
+      include: { participants: true },
+    });
+
+    if (!session || !session.roomName) {
+      throw new Error('SFU call session not found');
+    }
+
+    const participant = session.participants.find((p) => p.userId === userId);
+    if (!participant) {
+      throw new Error('You are not authorized to join this call room');
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { profile: true },
+    });
+
+    const at = new AccessToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
+      identity: userId,
+      name: user?.profile?.displayName || 'Zookd User',
+      ttl: '2h',
+    });
+
+    at.addGrant({
+      roomJoin: true,
+      room: session.roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    });
+
+    await prisma.$transaction([
+      prisma.callParticipant.update({
+        where: { id: participant.id },
+        data: { status: 'JOINED', joinedAt: participant.joinedAt || new Date(), leftAt: null },
+      }),
+      prisma.callInvitation.updateMany({
+        where: { callSessionId: session.id, inviteeId: userId, status: 'PENDING' },
+        data: { status: 'ACCEPTED', respondedAt: new Date() },
+      }),
+      prisma.callEvent.create({
+        data: {
+          callSessionId: session.id,
+          actorUserId: userId,
+          eventType: 'PARTICIPANT_JOINED_SFU',
+        },
+      }),
+    ]);
+
+    return {
+      token: await at.toJwt(),
+      livekitUrl: env.LIVEKIT_URL,
+      roomName: session.roomName,
+      e2eeKeySalt: session.e2eeKeySalt,
     };
   }
 
@@ -74,11 +446,29 @@ export class CallsService {
       },
     });
 
+    if (call.callSessionId) {
+      await prisma.callSession
+        .update({
+          where: { id: call.callSessionId },
+          data: {
+            status,
+            ...(status === CallStatus.CONNECTED && { startedAt: updated.startedAt || new Date() }),
+            ...((status === CallStatus.ENDED || status === CallStatus.REJECTED || status === CallStatus.CANCELED) && {
+              endedAt: new Date(),
+            }),
+          },
+        })
+        .catch(() => {});
+    }
+
     return {
       id: updated.id,
       callerId: updated.callerId,
       recipientId: updated.recipientId,
       conversationId: updated.conversationId,
+      callSessionId: updated.callSessionId,
+      mode: updated.mode as CallMode,
+      roomName: updated.roomName,
       status: updated.status as CallStatus,
       startedAt: updated.startedAt?.toISOString() || null,
       endedAt: updated.endedAt?.toISOString() || null,
@@ -107,6 +497,9 @@ export class CallsService {
       callerId: c.callerId,
       recipientId: c.recipientId,
       conversationId: c.conversationId,
+      callSessionId: c.callSessionId,
+      mode: (c.mode || CallMode.P2P) as CallMode,
+      roomName: c.roomName,
       status: c.status as CallStatus,
       startedAt: c.startedAt?.toISOString() || null,
       endedAt: c.endedAt?.toISOString() || null,
@@ -119,4 +512,3 @@ export class CallsService {
 }
 
 export const callsService = new CallsService();
-

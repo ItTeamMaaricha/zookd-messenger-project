@@ -88,10 +88,21 @@ export class AccountDeletionService {
       where: {
         message: { senderId: userId },
       },
-      select: { url: true },
+      select: { url: true, storageKey: true },
     });
     for (const att of userAttachments) {
-      if (att.url) mediaUrlsToDelete.push(att.url);
+      if (att.storageKey) mediaUrlsToDelete.push(att.storageKey);
+      else if (att.url) mediaUrlsToDelete.push(att.url);
+    }
+
+    // MediaObject records uploaded by this user
+    const userMediaObjects = await prisma.mediaObject.findMany({
+      where: { uploaderId: userId },
+      select: { storageKey: true, url: true },
+    });
+    for (const mo of userMediaObjects) {
+      if (mo.storageKey) mediaUrlsToDelete.push(mo.storageKey);
+      else if (mo.url) mediaUrlsToDelete.push(mo.url);
     }
 
     // 3. Collect statistics for minimal anonymous audit record

@@ -1,8 +1,8 @@
 # Zookd Messenger
 
-Production-Ready Cross-Platform Messaging Application (Android, iOS, and Web) with authentic WhatsApp UI, WebRTC Peer-to-Peer Voice Calling, Strict 100-Friend Privacy Engine, Unified Password + Google Firebase Phone Authentication, and Zero-PII Master Account Deletion.
+Production-Ready Cross-Platform Messaging Application (Android, iOS, and Web) with authentic WhatsApp UI, End-to-End Encryption (X3DH + Double Ratchet + Group Sender Keys), AES-256-GCM encrypted media & voice messages, WebRTC 1-on-1 P2P & LiveKit SFU Group Voice Calling (with live P2P→SFU escalation), Strict 100-Friend Privacy Engine, Unified Password + Google Firebase Phone Authentication, and Zero-PII Master Account Deletion.
 
-Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **React 18 (Vite)**, **Node.js (Express)**, **PostgreSQL 16 (Prisma ORM)**, **Socket.IO**, and **WebRTC**.
+Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **React 18 (Vite)**, **Node.js (Express)**, **PostgreSQL 16 (Prisma ORM)**, **Socket.IO**, **WebRTC**, **LiveKit SFU**, and **`@noble/*` Cryptography**.
 
 > **For AI Assistants**: Read [`AGENTS.md`](./AGENTS.md) first for all project rules, architectural constraints, multi-repo sync requirements, and owner instructions.
 
@@ -10,22 +10,31 @@ Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **Reac
 
 ## 🌟 Key Features
 
+- 🔐 **End-to-End Encryption (Server-Blind Messaging & Media)**:
+  - **1-on-1 E2EE**: X3DH key agreement + Double Ratchet session encryption with Ed25519/X25519 identity keys, signed pre-keys, and one-time pre-keys (`@noble/curves`, `@noble/hashes`, `@noble/ciphers`).
+  - **Group E2EE**: Sender Key symmetric ratchet for group text messages + pairwise key distribution (`GROUP_KEY_ROTATED` on member changes).
+  - **Multi-Device Management & Verification**: Device key bundles (`UserDevice`, `OneTimePreKey`), linked-device listing/revocation, and 60-digit Safety Number verification (`computeSafetyNumber`).
+  - **Zero-Plaintext Storage**: Server stores opaque `[Encrypted Message]` metadata and per-recipient `EncryptedMessageEnvelope` ciphertexts (`MobileE2eeManager` with `expo-secure-store` on Mobile; `WebE2eeManager` on Web).
 - 📱 **Unified Phone Identity, Password & Firebase OTP Auth**:
   - E.164 international phone numbers with 200+ country code selector (preserving test numbers like `0000000001`).
   - Returning logins use **Phone Number + Password** (Argon2id hashed) for instant login without SMS waiting.
   - Registration and Self-Service Password Reset verify phone ownership via **Google Firebase Phone Auth** (10,000 free global SMS/month) or custom HTTP / Twilio / dev mock OTP (`devOtp` autofill banner when `ALLOW_DEV_MOCK_OTP=true`).
 - 🤝 **Friend-First Messaging Model**: Users **must** become accepted friends before initiating 1-on-1 private conversations or calls.
 - 🔒 **Strict 100-Friend Maximum Limit**: Every user account is strictly capped at 100 accepted friends, enforced atomically at the PostgreSQL transaction level for both sender and recipient.
-- 💬 **Real-Time Messaging**: Socket.IO transport with live message delivery, typing indicators (`typing:start`/`typing:stop`), online presence, client-generated UUID idempotency, delivery/read receipts, 15-minute edit window, "Delete for Me", "Delete for Everyone" (24h window), and media attachments.
+- 💬 **Real-Time Messaging & Rich Interactions**: Socket.IO transport (optional `@socket.io/redis-adapter`) with live message delivery, typing indicators (`typing:start`/`typing:stop`), online presence, client-generated UUID idempotency, delivery/read receipts, unread badges, emoji reactions (`MessageReaction`), pinned & starred messages (`MessageStar`), forwarding, in-chat search, 15-minute edit window, "Delete for Me", and "Delete for Everyone" (24h window).
+- 📎 **Encrypted Media, Documents & Voice Notes**: Client-side AES-256-GCM encrypted uploads (`<= 50 MB`, live progress/cancel) for images, videos, and documents, plus MediaRecorder voice notes with `1x` / `1.5x` / `2x` playback speed—backed by local disk or S3 / MinIO / Cloudflare R2 presigned URLs (`MediaObject`).
 - 👥 **Group Conversations**: Group creation with friends-only member restriction (up to 200 members), role management (Admins/Members), and automatic admin promotion.
 - 📁 **Participant-Specific Chat Archiving**: Users can archive chats independently without affecting other participants.
-- 📞 **WebRTC Peer-to-Peer Audio Calling**: P2P audio calls with Socket.IO SDP/ICE signaling, Google STUN / Coturn TURN fallback (RFC 5766), active call timers, mute/speaker controls, and chat header call button on Web & Mobile. *(By design, Stories/Status and Video Calling are excluded).*
+- 📞 **1-on-1 P2P & Group SFU Audio Calling**:
+  - **1-on-1 P2P**: WebRTC audio calls with Socket.IO SDP/ICE signaling (`CALL_CANCEL`, `CALL_BUSY`, `CALL_MUTE`), Google STUN / Coturn TURN fallback (RFC 5766), `RTCPeerConnection.getStats()`, audio output routing (`setSinkId`), call timers, and mute/speaker controls.
+  - **Group Calls & Live Escalation**: LiveKit SFU group audio rooms (`ExternalE2EEKeyProvider` media frame encryption) with live `P2P -> SFU_GROUP` escalation via **Add Participant** inside active calls (`CallSession`, `CallParticipant`, `CallInvitation`, `CallEvent`). *(By design, Stories/Status and Video Calling are excluded).*
+- 📊 **Production Observability & Queues**: Redacted `pino` structured logs, Prometheus `/metrics` (`prom-client`), and `bullmq` background queues with automatic in-memory fallback.
 - 🎨 **Centralized Branding (`BrandLogo`)**: Single master brand config (`packages/shared/src/constants/brand.ts`) powering both Web and Mobile logos, names, taglines, and colors.
 - 🗑️ **MASTER PERMANENT ACCOUNT DELETION (Highest Priority)**:
   - Accessible via Settings: **"Permanently Delete My Account"**.
   - Re-authenticates with OTP (`ACCOUNT_DELETION`) and requires exact confirmation phrase: `DELETE MY ACCOUNT PERMANENTLY`.
-  - Atomically hard-deletes user record, cascading through profile, sessions, friend relationships, group memberships, call logs, and messages.
-  - Deletes physical media files from disk/S3 and purges cache keys.
+  - Atomically hard-deletes user record, cascading through profile, sessions, `UserDevice`, `OneTimePreKey`, `EncryptedMessageEnvelope`, friend relationships, group memberships, `CallSession`/`CallRecord`, and messages.
+  - Deletes physical encrypted/plaintext `MediaObject` files from disk/S3, purges cache keys, and evicts active sockets immediately (`account:deleted` via `SocketServer.evictUser`).
   - Zero PII retained; anonymous audit record (`AccountDeletionAudit`) stores only execution counters.
   - **Operator cannot recover data.**
 
@@ -35,14 +44,15 @@ Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **Reac
 
 | Layer                 | Technologies                                                  |
 | --------------------- | ------------------------------------------------------------- |
-| **Mobile App**        | React Native, Expo SDK 52, Expo Router, TypeScript            |
-| **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, Firebase Auth SDK  |
-| **Backend**           | Node.js 20, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod  |
-| **Database**          | PostgreSQL 16 (Neon.tech in prod / local PG on port `5433` or Docker) |
-| **Caching & PubSub**  | Redis 7 (optional; resilient built-in in-memory fallback via `REDIS_ENABLED=false`) |
-| **Real-Time & Audio** | Socket.IO, WebRTC (Google STUN / Coturn TURN)                 |
+| **Mobile App**        | React Native, Expo SDK 52, Expo Router, `expo-secure-store`, `MobileE2eeManager`, TypeScript |
+| **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, Firebase Auth SDK, `livekit-client`, `WebE2eeManager` |
+| **Cryptography**      | `@noble/curves` (X25519/Ed25519), `@noble/hashes` (HKDF-SHA256), `@noble/ciphers` (AES-256-GCM / XChaCha20) |
+| **Backend**           | Node.js 20, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod, `pino`, `prom-client`, `bullmq` |
+| **Database & Storage**| PostgreSQL 16 (Neon.tech / local PG `5433` / Docker), S3 / MinIO / R2 (`@aws-sdk/client-s3`) |
+| **Caching & Scaling** | Redis 7 (`ioredis`, `@socket.io/redis-adapter`, BullMQ) with resilient in-memory fallback (`REDIS_ENABLED=false`) |
+| **Real-Time & Audio** | Socket.IO, WebRTC (Google STUN / Coturn TURN), LiveKit SFU (`livekit-server-sdk`) |
 | **Hosting Stack**     | Render (Docker API), Neon.tech (Postgres), Vercel (Web SPA)   |
-| **Monorepo Tooling**  | pnpm 12 workspaces, Turborepo, Vitest, tsx                    |
+| **Monorepo Tooling**  | pnpm 12 workspaces, Turborepo, Vitest, Supertest, tsx         |
 
 ---
 
@@ -54,61 +64,63 @@ messenger/
 ├── Dockerfile                   # Root multi-stage Docker build (used by Render deployment)
 ├── render.yaml                  # Render.com service blueprint
 ├── apps/
-│   ├── web/                     # React 18 / Vite 3-column WhatsApp-style web client (also synced to zookd-messenger-web)
+│   ├── web/                     # React 18 / Vite 3-column WhatsApp-style web client (synced to zookd-messenger-web)
 │   │   ├── src/
-│   │   │   ├── components/      # AuthScreen, BrandLogo, ChatList, ChatWindow, SidebarRail, FriendsModal, AudioCallModal, SettingsModal
-│   │   │   ├── context/         # AuthContext, SocketContext
-│   │   │   ├── lib/             # firebase.ts (Phone Auth + invisible reCAPTCHA)
+│   │   │   ├── components/      # AuthScreen, BrandLogo, ChatList, ChatWindow, SidebarRail, FriendsModal, AudioCallModal, SettingsModal, ErrorBoundary
+│   │   │   ├── context/         # AuthContext, SocketContext (P2P WebRTC + LiveKit SFU + P2P->SFU escalation)
+│   │   │   ├── lib/             # firebase.ts (Phone Auth + reCAPTCHA), e2eeClient.ts (WebE2eeManager)
 │   │   │   ├── shared/          # Standalone copy of @messenger/shared for Vercel builds
 │   │   │   └── api-client/      # Standalone copy of @messenger/api-client for Vercel builds
 │   │   ├── .env.hosted          # Hosted Render API target preset
 │   │   ├── .env.local-dev       # Local backend target preset
-│   │   └── vite.config.ts       # Local dev server & /api, /socket.io proxy
-│   └── mobile/                  # React Native / Expo mobile client (also synced to zookd-messenger-mobile)
+│   │   └── vite.config.ts       # Local dev server & /api, /socket.io, /metrics proxy
+│   └── mobile/                  # React Native / Expo mobile client (synced to zookd-messenger-mobile)
 │       ├── app/                 # (auth)/login.tsx, otp.tsx, (tabs)/index,friends,archived,settings, chat/[id], call/[id], group/new
 │       ├── components/          # BrandLogo.tsx
-│       ├── lib/                 # firebase.ts
+│       ├── lib/                 # firebase.ts, e2eeMobile.ts (MobileE2eeManager + expo-secure-store)
 │       ├── metro.config.js      # Monorepo workspace resolution for Metro bundler
 │       └── app.json
 ├── backend/                     # Node.js / Express / Socket.IO API
 │   ├── src/
 │   │   ├── config/              # Validated env config (env.ts with booleanEnv parser)
 │   │   ├── database/            # Prisma client singleton
-│   │   ├── middleware/          # Auth, Validation, Rate-Limiting, ANSI Color Request Logger, Error Handler
+│   │   ├── middleware/          # Auth, Validation (ZodTypeAny), Rate-Limiting, ANSI + Pino Metrics Logger, Error Handler
 │   │   ├── modules/
 │   │   │   ├── auth/            # Login, Register, Reset Password, Send/Verify OTP, Firebase Verify, Demo Seed endpoint
-│   │   │   ├── users/           # User profile, privacy settings & user search
+│   │   │   ├── users/           # User profile, privacy settings, push token registration & user search
+│   │   │   ├── devices/         # E2EE UserDevice identity keys, signed pre-keys, OTPK replenishment & revocation
 │   │   │   ├── friends/         # 100-friend limit atomic transaction engine
-│   │   │   ├── conversations/   # 1-on-1 private chat with friend validation
-│   │   │   ├── messages/        # Real-time messages, edits, deletes, receipts
+│   │   │   ├── conversations/   # 1-on-1 private chat with friend validation & unread counts
+│   │   │   ├── messages/        # Encrypted envelopes, reactions, pin, star, edits, deletes, receipts
 │   │   │   ├── groups/          # Group chat management (friends-only membership)
 │   │   │   ├── archive/         # Participant-specific archiving
-│   │   │   ├── calls/           # WebRTC call history & signaling endpoints
-│   │   │   ├── account-deletion/# MASTER PERMANENT ACCOUNT DELETION ORCHESTRATOR
-│   │   │   └── media/           # Media upload & validation
-│   │   ├── services/            # seed.service.ts (auto-seed), sms.service.ts, storage.service.ts, redis.service.ts
-│   │   ├── sockets/             # Socket.IO server with formatted event logging & WebRTC signaling
-│   │   ├── app.ts               # Express app, dynamic CORS (.vercel.app + localhost), Swagger (/api-docs)
-│   │   └── server.ts            # HTTP + Socket.IO entrypoint (auto-seeds demo accounts)
+│   │   │   ├── calls/           # 1-on-1 P2P signaling, LiveKit SFU group calls, P2P->SFU escalation, ICE config
+│   │   │   ├── account-deletion/# MASTER PERMANENT ACCOUNT DELETION ORCHESTRATOR + socket eviction
+│   │   │   └── media/           # Local & presigned S3/MinIO/R2 upload/download (<= 50 MB)
+│   │   ├── services/            # seed.service.ts, sms.service.ts, storage.service.ts, redis.service.ts, metrics.service.ts, queue.service.ts
+│   │   ├── sockets/             # Socket.IO server (Redis adapter optional, device rooms, E2EE & WebRTC/LiveKit signaling)
+│   │   ├── app.ts               # Express app, dynamic CORS (.vercel.app + localhost), Swagger (/api-docs), Prometheus (/metrics)
+│   │   └── server.ts            # HTTP + Socket.IO entrypoint (auto-seeds demo accounts, graceful shutdown)
 │   ├── prisma/
-│   │   ├── schema.prisma        # Complete PostgreSQL relational schema
+│   │   ├── schema.prisma        # PostgreSQL relational schema (users, devices, E2EE envelopes, reactions, stars, media, calls)
 │   │   └── seed.ts              # CLI seed script with 5 test users & friendships
-│   └── tests/                   # Vitest unit tests + full-backend-audit.ts integration script
+│   ├── scripts/
+│   │   └── ensure-prisma-client.mjs # Windows-safe Prisma client build guard
+│   └── tests/                   # 8 Vitest files + full-backend-audit.ts + modernized-e2e-audit.ts
 ├── packages/
-│   ├── shared/                  # Shared Zod schemas, constants (MAX_FRIENDS_LIMIT = 100, BRAND_CONFIG), types
+│   ├── shared/                  # Shared Zod schemas, constants, types, and `@noble/*` E2EE crypto engine (src/crypto/e2ee.ts)
 │   └── api-client/              # Universal REST API & Socket.IO client SDK (unwraps server error messages)
 ├── infrastructure/
-│   ├── docker/                  # Docker Compose (PostgreSQL, Redis, MinIO, Coturn, prod compose)
+│   ├── docker/                  # Docker Compose (PostgreSQL, Redis, MinIO, Coturn, LiveKit, prod compose)
+│   ├── livekit/                 # livekit.yaml SFU server configuration
 │   ├── coturn/                  # Coturn TURN/STUN configuration (RFC 5766)
 │   └── postgres/                # Auto-managed local PostgreSQL data directory (port 5433)
 ├── scripts/
-│   ├── dev.sh                   # One-command full-stack launcher
-│   ├── ensure-db.sh             # Auto-starts local PostgreSQL on port 5433
+│   ├── dev.sh / dev.ps1         # Cross-platform full-stack launchers (Linux/macOS & Windows 10)
+│   ├── ensure-db.sh / .ps1      # Auto-starts local PostgreSQL on port 5433 (UTF-8) or Docker fallback
 │   └── generate_user_guide_pdf.py # Generates docs/USER_GUIDE.pdf
-└── docs/                        # Complete technical documentation & user manual
+└── docs/                        # Complete architecture, E2EE, calling, deployment & user documentation
 ```
-
----
 
 ## 🚀 Getting Started (Local Development)
 
@@ -229,21 +241,24 @@ npx expo run:ios
 ## 🧪 Automated Testing & Audits
 
 ```bash
-# Run unit tests across workspace (Vitest)
+# Run unit & crypto/module tests across workspace (Vitest)
 pnpm test
 
-# Run full end-to-end backend integration audit (requires running backend on port 4000)
-npx tsx backend/tests/full-backend-audit.ts
+# Run full end-to-end backend integration audits (requires running backend on port 4000)
+pnpm --filter @messenger/backend exec tsx tests/full-backend-audit.ts
+pnpm --filter @messenger/backend exec tsx tests/modernized-e2e-audit.ts
 ```
 
 Verified suites cover:
+- X3DH + Double Ratchet, Group Sender Keys & AES-256-GCM media crypto (`e2ee-crypto.test.ts`)
+- Linked E2EE device key management, OTPK replenishment, group calls & escalation (`devices-and-calls.test.ts`)
 - Mandatory strict 100-friend limit atomic enforcement (`friend-limit.test.ts`)
 - Rejection of messaging between strangers (`messaging-rules.test.ts`)
 - Password hashing, validation schemas & Firebase verification (`auth-password.test.ts`)
 - SMS service providers & E.164 normalization (`sms-service.test.ts`)
 - Real-time Socket.IO broadcasts, typing status & idempotency (`realtime-socket.test.ts`)
 - Master Account Deletion cascade & zero-PII audit record (`account-deletion.test.ts`)
-- Live HTTP/WebSocket end-to-end audit (`full-backend-audit.ts`)
+- Live HTTP/WebSocket integration & account-eviction audits (`full-backend-audit.ts`, `modernized-e2e-audit.ts`)
 
 ---
 
@@ -251,17 +266,19 @@ Verified suites cover:
 
 - **[AI Instructions & Project Rules](./AGENTS.md)** — Complete specification & context for future AI assistants
 - **[User Guide (Markdown)](./docs/USER_GUIDE.md)** & **[User Guide (PDF)](./docs/USER_GUIDE.pdf)**
-- **[Unified Authentication & Firebase Guide](./docs/AUTHENTICATION_AND_FIREBASE.md)**
-- **[100% Free Production Hosting Guide](./docs/deployment/FREE_HOSTING_GUIDE.md)**
-- **[Production Deployment & Operations Guide](./docs/deployment/DEPLOYMENT_GUIDE.md)**
-- **[System Architecture](./docs/architecture/SYSTEM_ARCHITECTURE.md)**
-- **[Technology Stack & Rationale](./docs/TECH_STACK.md)**
-- **[Database Schema & ERD](./docs/database/DATABASE_SCHEMA.md)**
-- **[Phone OTP Flow](./docs/authentication/PHONE_OTP_FLOW.md)**
+- **[Architecture Overview](./docs/architecture.md)** & **[System Architecture Diagram](./docs/architecture/SYSTEM_ARCHITECTURE.md)**
+- **[Technology Stack & Rationale](./docs/TECH_STACK.md)** & **[Technology Decisions](./docs/architecture/technology-decisions.md)**
+- **[End-to-End Encryption (E2EE)](./docs/security/e2ee.md)**, **[Key Management](./docs/security/key-management.md)** & **[Device Management](./docs/security/device-management.md)**
+- **[Messaging Pipeline Overview](./docs/messaging.md)** & **[Real-Time Messaging Details](./docs/messaging/REALTIME_MESSAGING.md)**
+- **[Encrypted Media Sharing](./docs/media-sharing.md)** & **[Voice Messages](./docs/voice-messages.md)**
+- **[1-on-1 Calling](./docs/individual-calling.md)**, **[Group Calling (LiveKit SFU)](./docs/group-calling.md)**, **[Group Call E2EE](./docs/group-call-e2ee.md)** & **[WebRTC Audio Calling](./docs/audio-calling/WEBRTC_AUDIO_CALLING.md)**
+- **[Database Architecture](./docs/database.md)** & **[Database Schema & ERD](./docs/database/DATABASE_SCHEMA.md)**
+- **[REST API Reference](./docs/api-reference.md)** & **[Socket.IO Events Reference](./docs/socket-events.md)**
+- **[Infrastructure](./docs/infrastructure.md)** & **[Environment Variables](./docs/environment-variables.md)**
+- **[Unified Authentication & Firebase Guide](./docs/AUTHENTICATION_AND_FIREBASE.md)** & **[Phone OTP Flow](./docs/authentication/PHONE_OTP_FLOW.md)**
 - **[100-Friend Limit & Relationship Engine](./docs/friend-system/FRIEND_LIMIT_100.md)**
-- **[Real-Time Messaging Pipeline](./docs/messaging/REALTIME_MESSAGING.md)**
-- **[WebRTC Audio Calling](./docs/audio-calling/WEBRTC_AUDIO_CALLING.md)**
 - **[Master Permanent Account Deletion](./docs/account-deletion/MASTER_DELETE_ACCOUNT.md)**
 - **[Security & Threat Model](./docs/security/SECURITY_AND_PRIVACY.md)**
-- **[Testing Strategy](./docs/testing/TESTING_STRATEGY.md)**
+- **[100% Free Production Hosting Guide](./docs/deployment/FREE_HOSTING_GUIDE.md)**, **[Deployment Overview](./docs/architecture/deployment.md)** & **[Production Deployment Guide](./docs/deployment/DEPLOYMENT_GUIDE.md)**
+- **[Testing Overview](./docs/testing.md)**, **[Testing Strategy](./docs/testing/TESTING_STRATEGY.md)** & **[Troubleshooting](./docs/troubleshooting.md)**
 - **[Implementation Status](./docs/IMPLEMENTATION_STATUS.md)**

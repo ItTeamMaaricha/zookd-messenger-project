@@ -1,5 +1,6 @@
 import {
   CallStatus,
+  CallMode,
   MessageStatus,
   MessageType,
   ConversationType,
@@ -77,6 +78,50 @@ export interface MessageAttachment {
   fileName?: string | null;
   fileSize?: number | null;
   mimeType?: string | null;
+  isEncrypted?: boolean;
+  ciphertextSha256?: string | null;
+}
+
+export interface MessageReaction {
+  id: string;
+  messageId: string;
+  userId: string;
+  emoji: string;
+  createdAt: string;
+}
+
+export interface EncryptedDeviceEnvelope {
+  id: string;
+  messageId: string;
+  recipientUserId: string;
+  recipientDeviceId: string;
+  ciphertext: string;
+  nonce: string;
+  dhPublicKey?: string | null;
+  pn?: number | null;
+  n?: number | null;
+  x3dhHeader?: any;
+  senderKeyId?: number | null;
+  senderKeyIteration?: number | null;
+  senderKeySignature?: string | null;
+}
+
+export interface UserDevice {
+  id: string;
+  userId: string;
+  deviceId: string;
+  deviceName: string;
+  platform: string;
+  registrationId: number;
+  identityDhPublicKey: string;
+  identitySigningPublicKey: string;
+  signedPreKeyId: number;
+  signedPreKeyPublic: string;
+  signedPreKeySignature: string;
+  availablePreKeysCount?: number;
+  isRevoked: boolean;
+  lastSeenAt: string;
+  createdAt: string;
 }
 
 export interface MessageReceipt {
@@ -91,24 +136,33 @@ export interface Message {
   id: string;
   conversationId: string;
   senderId: string;
+  senderDeviceId?: string | null;
   content: string;
   type: MessageType;
   clientGeneratedId: string;
+  isEncrypted?: boolean;
+  protocolVersion?: number;
   replyToId?: string | null;
   replyTo?: {
     id: string;
     content: string;
     senderId: string;
+    isEncrypted?: boolean;
     sender?: {
       profile?: {
         displayName: string;
       } | null;
     };
   } | null;
+  forwardedFromId?: string | null;
   isEdited: boolean;
   isDeletedForEveryone: boolean;
+  isPinned?: boolean;
+  isStarred?: boolean;
   attachments?: MessageAttachment[];
   receipts?: MessageReceipt[];
+  reactions?: MessageReaction[];
+  envelopes?: EncryptedDeviceEnvelope[];
   status?: MessageStatus;
   createdAt: string;
   updatedAt: string;
@@ -144,11 +198,41 @@ export interface GroupMember {
   };
 }
 
+export interface CallParticipantInfo {
+  id: string;
+  callSessionId: string;
+  userId: string;
+  status: string;
+  isMuted: boolean;
+  joinedAt?: string | null;
+  leftAt?: string | null;
+  user?: {
+    id: string;
+    profile?: UserProfile | null;
+  };
+}
+
+export interface CallSessionInfo {
+  id: string;
+  mode: CallMode;
+  status: CallStatus;
+  roomName?: string | null;
+  initiatorId: string;
+  conversationId?: string | null;
+  e2eeKeySalt?: string | null;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  participants: CallParticipantInfo[];
+}
+
 export interface CallRecord {
   id: string;
   callerId: string;
   recipientId: string;
   conversationId?: string | null;
+  callSessionId?: string | null;
+  mode?: CallMode;
+  roomName?: string | null;
   status: CallStatus;
   startedAt?: string | null;
   endedAt?: string | null;

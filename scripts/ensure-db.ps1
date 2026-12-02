@@ -99,7 +99,7 @@ if ($pgBin) {
         Write-Host "Starting local PostgreSQL on port 5433..." -ForegroundColor Cyan
         if (-not (Test-Path (Join-Path $pgData "PG_VERSION"))) {
             New-Item -ItemType Directory -Force -Path $pgData | Out-Null
-            & $initDb -D $pgData -U messenger --auth=trust | Out-Null
+            & $initDb -D $pgData -U messenger --auth=trust -E UTF8 --locale=C | Out-Null
         }
 
         $pidFile = Join-Path $pgData "postmaster.pid"
@@ -120,7 +120,7 @@ if ($pgBin) {
     if (Test-Path $createDb) {
         $prevPref = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
-        & $createDb -h localhost -p 5433 -U messenger messenger_db *> $null
+        & $createDb -h localhost -p 5433 -U messenger -E UTF8 messenger_db *> $null
         $ErrorActionPreference = $prevPref
     }
 

@@ -175,19 +175,42 @@ export const createConversationSchema = z.object({
   recipientId: z.string().uuid({ message: 'Valid recipient ID is required' }),
 });
 
+export const encryptedEnvelopeSchema = z.object({
+  recipientUserId: z.string().uuid(),
+  recipientDeviceId: z.string().min(1).max(128),
+  ciphertext: z.string().min(1),
+  nonce: z.string().min(1),
+  dhPublicKey: z.string().optional().nullable(),
+  pn: z.number().int().nonnegative().optional().nullable(),
+  n: z.number().int().nonnegative().optional().nullable(),
+  x3dhHeader: z.any().optional().nullable(),
+  senderKeyId: z.number().int().optional().nullable(),
+  senderKeyIteration: z.number().int().nonnegative().optional().nullable(),
+  senderKeySignature: z.string().optional().nullable(),
+});
+
 export const sendMessageSchema = z.object({
   conversationId: z.string().uuid({ message: 'Valid conversation ID is required' }),
   content: z
     .string()
-    .trim()
-    .min(1, 'Message content cannot be empty')
-    .max(MAX_MESSAGE_LENGTH, `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters`),
+    .max(MAX_MESSAGE_LENGTH * 4, `Payload cannot exceed ${MAX_MESSAGE_LENGTH * 4} characters`)
+    .default(''),
   type: z.nativeEnum(MessageType).default(MessageType.TEXT),
   clientGeneratedId: z.string().min(1, 'Client generated ID is required for idempotency'),
   replyToId: z.string().uuid().optional().nullable(),
-  mediaUrl: z.string().url().optional().nullable(),
+  forwardedFromId: z.string().uuid().optional().nullable(),
+  isEncrypted: z.boolean().optional().default(false),
+  protocolVersion: z.number().int().min(1).optional().default(1),
+  senderDeviceId: z.string().min(1).max(128).optional().nullable(),
+  envelopes: z.array(encryptedEnvelopeSchema).optional(),
+  mediaUrl: z.string().min(1).optional().nullable(),
   mediaFileName: z.string().optional().nullable(),
   mediaFileSize: z.number().nonnegative().optional().nullable(),
+  mediaMimeType: z.string().optional().nullable(),
+  mediaEncrypted: z.boolean().optional().default(false),
+  mediaSha256: z.string().optional().nullable(),
+}).refine((d) => d.isEncrypted || (d.content && d.content.trim().length > 0) || !!d.mediaUrl, {
+  message: 'Message content, encrypted envelopes, or attachment is required',
 });
 
 export const editMessageSchema = z.object({
@@ -195,7 +218,62 @@ export const editMessageSchema = z.object({
     .string()
     .trim()
     .min(1, 'Message content cannot be empty')
-    .max(MAX_MESSAGE_LENGTH, `Message cannot exceed ${MAX_MESSAGE_LENGTH} characters`),
+    .max(MAX_MESSAGE_LENGTH * 4, `Message cannot exceed ${MAX_MESSAGE_LENGTH * 4} characters`),
+  isEncrypted: z.boolean().optional(),
+  envelopes: z.array(encryptedEnvelopeSchema).optional(),
+});
+
+export const registerDeviceSchema = z.object({
+  deviceId: z.string().min(3).max(128),
+  deviceName: z.string().min(1).max(128).default('Zookd Client'),
+  platform: z.enum(['web', 'android', 'ios', 'desktop']).default('web'),
+  registrationId: z.number().int().positive(),
+  identityDhPublicKey: z.string().min(16),
+  identitySigningPublicKey: z.string().min(16),
+  signedPreKeyId: z.number().int().positive(),
+  signedPreKeyPublic: z.string().min(16),
+  signedPreKeySignature: z.string().min(16),
+  oneTimePreKeys: z
+    .array(
+      z.object({
+        keyId: z.number().int().positive(),
+        publicKey: z.string().min(16),
+      })
+    )
+    .max(200)
+    .default([]),
+});
+
+export const replenishPreKeysSchema = z.object({
+  signedPreKeyId: z.number().int().positive().optional(),
+  signedPreKeyPublic: z.string().min(16).optional(),
+  signedPreKeySignature: z.string().min(16).optional(),
+  oneTimePreKeys: z
+    .array(
+      z.object({
+        keyId: z.number().int().positive(),
+        publicKey: z.string().min(16),
+      })
+    )
+    .min(1)
+    .max(200),
+});
+
+export const toggleReactionSchema = z.object({
+  emoji: z.string().trim().min(1).max(16),
+});
+
+export const escalateCallSchema = z.object({
+  inviteeUserIds: z.array(z.string().uuid()).min(1).max(20),
+});
+
+export const inviteToCallSchema = z.object({
+  userId: z.string().uuid(),
+});
+
+export const registerPushTokenSchema = z.object({
+  token: z.string().min(8).max(255),
+  platform: z.enum(['expo', 'fcm', 'apns', 'voip_apns', 'web']),
 });
 
 export const createGroupSchema = z.object({

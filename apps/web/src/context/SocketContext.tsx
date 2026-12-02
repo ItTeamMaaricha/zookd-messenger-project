@@ -1,17 +1,48 @@
 import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import { Room, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
 import { MessengerSocketManager } from '@messenger/api-client';
-import { SOCKET_EVENTS, CallRecord, Message } from '@messenger/shared';
+import { SOCKET_EVENTS, CallRecord, CallMode, CallStatus } from '@messenger/shared';
 import { useAuth } from './AuthContext';
+
+export interface ActiveCallParticipant {
+  userId: string;
+  name: string;
+  isMuted: boolean;
+  isSpeaking: boolean;
+}
+
+export interface IncomingInvitePayload {
+  callId: string;
+  callSessionId?: string;
+  roomName?: string;
+  e2eeKeySalt?: string;
+  inviterId: string;
+  conversationId?: string;
+  isGroupInvite: boolean;
+  callRecord?: CallRecord;
+}
 
 interface SocketContextType {
   socket: MessengerSocketManager | null;
   isConnected: boolean;
   activeCall: CallRecord | null;
-  incomingCall: CallRecord | null;
+  incomingCall: IncomingInvitePayload | null;
+  callMode: CallMode;
+  isMuted: boolean;
+  networkQuality: 'GOOD' | 'FAIR' | 'POOR';
+  sfuParticipants: ActiveCallParticipant[];
+  audioDevices: MediaDeviceInfo[];
+  selectedSinkId: string;
+  callNotice: string | null;
   initiateAudioCall: (recipientId: string, conversationId?: string) => Promise<void>;
-  acceptCall: () => void;
+  initiateGroupAudioCall: (conversationId: string) => Promise<void>;
+  escalateCallToGroup: (inviteeUserIds: string[]) => Promise<void>;
+  acceptCall: () => Promise<void>;
   rejectCall: () => void;
   endCall: () => void;
+  toggleMute: () => void;
+  selectAudioOutput: (deviceId: string) => Promise<void>;
+  clearCallNotice: () => void;
 }
 
 const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'https://zookd-messenger-project.onrender.com';
@@ -23,10 +54,274 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [socket, setSocket] = useState<MessengerSocketManager | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [activeCall, setActiveCall] = useState<CallRecord | null>(null);
-  const [incomingCall, setIncomingCall] = useState<CallRecord | null>(null);
+  const [incomingCall, setIncomingCall] = useState<IncomingInvitePayload | null>(null);
+  const [callMode, setCallMode] = useState<CallMode>(CallMode.P2P);
+  const [isMuted, setIsMuted] = useState(false);
+  const [networkQuality, setNetworkQuality] = useState<'GOOD' | 'FAIR' | 'POOR'>('GOOD');
+  const [sfuParticipants, setSfuParticipants] = useState<ActiveCallParticipant[]>([]);
+  const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedSinkId, setSelectedSinkId] = useState<string>('default');
+  const [callNotice, setCallNotice] = useState<string | null>(null);
+
   const socketRef = useRef<MessengerSocketManager | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const livekitRoomRef = useRef<Room | null>(null);
+  const sfuAudioElementsRef = useRef<Map<string, HTMLMediaElement>>(new Map());
+  const activeCallRef = useRef<CallRecord | null>(null);
+  const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const statsIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const callStartedAtRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    activeCallRef.current = activeCall;
+  }, [activeCall]);
+
+  // Create hidden remote audio sink element once
+  useEffect(() => {
+    const audio = new Audio();
+    audio.autoplay = true;
+    remoteAudioRef.current = audio;
+    return () => {
+      audio.pause();
+      audio.srcObject = null;
+    };
+  }, []);
+
+  const refreshAudioDevices = async () => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const devs = await navigator.mediaDevices.enumerateDevices();
+      setAudioDevices(devs.filter((d) => d.kind === 'audiooutput'));
+    } catch {}
+  };
+
+  const cleanupP2POnly = () => {
+    if (statsIntervalRef.current) {
+      clearInterval(statsIntervalRef.current);
+      statsIntervalRef.current = null;
+    }
+    if (peerConnectionRef.current) {
+      peerConnectionRef.current.close();
+      peerConnectionRef.current = null;
+    }
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((t) => t.stop());
+      localStreamRef.current = null;
+    }
+    if (remoteAudioRef.current) {
+      remoteAudioRef.current.srcObject = null;
+    }
+    pendingIceRef.current = [];
+  };
+
+  const cleanupCall = () => {
+    if (missedTimerRef.current) {
+      clearTimeout(missedTimerRef.current);
+      missedTimerRef.current = null;
+    }
+    cleanupP2POnly();
+    if (livekitRoomRef.current) {
+      livekitRoomRef.current.disconnect().catch(() => {});
+      livekitRoomRef.current = null;
+    }
+    sfuAudioElementsRef.current.forEach((el) => {
+      el.pause();
+      el.remove();
+    });
+    sfuAudioElementsRef.current.clear();
+    setSfuParticipants([]);
+    setActiveCall(null);
+    setIncomingCall(null);
+    setCallMode(CallMode.P2P);
+    setIsMuted(false);
+    setNetworkQuality('GOOD');
+    callStartedAtRef.current = null;
+  };
+
+  const createPeerConnection = async (callId: string, targetUserId: string) => {
+    let iceServers: RTCIceServer[] = [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    ];
+    try {
+      const iceRes = await api.getIceServers();
+      if (iceRes.success && iceRes.data?.iceServers?.length) {
+        iceServers = iceRes.data.iceServers;
+      }
+    } catch {}
+
+    const pc = new RTCPeerConnection({ iceServers });
+    peerConnectionRef.current = pc;
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+        video: false,
+      });
+      localStreamRef.current = stream;
+      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+      refreshAudioDevices();
+    } catch (mediaErr: any) {
+      setCallNotice('Microphone access unavailable; call audio transmit disabled.');
+      console.warn('Microphone capture warning:', mediaErr);
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.sendIceCandidate(callId, targetUserId, event.candidate.toJSON());
+      }
+    };
+
+    pc.ontrack = (event) => {
+      if (remoteAudioRef.current && event.streams[0]) {
+        remoteAudioRef.current.srcObject = event.streams[0];
+        remoteAudioRef.current.play().catch(() => {});
+      }
+    };
+
+    pc.oniceconnectionstatechange = async () => {
+      const state = pc.iceConnectionState;
+      if (state === 'connected' || state === 'completed') {
+        setNetworkQuality('GOOD');
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      } else if (state === 'disconnected') {
+        setNetworkQuality('POOR');
+        // Attempt ICE restart
+        try {
+          const offer = await pc.createOffer({ iceRestart: true });
+          await pc.setLocalDescription(offer);
+          socketRef.current?.sendCallOffer(callId, targetUserId, offer);
+        } catch {}
+      } else if (state === 'failed') {
+        setNetworkQuality('POOR');
+      }
+    };
+
+    // Network quality telemetry via WebRTC getStats()
+    statsIntervalRef.current = setInterval(async () => {
+      if (!peerConnectionRef.current) return;
+      try {
+        const stats = await peerConnectionRef.current.getStats();
+        stats.forEach((report) => {
+          if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+            const rtt = report.currentRoundTripTime ?? 0;
+            if (rtt > 0.35) setNetworkQuality('POOR');
+            else if (rtt > 0.15) setNetworkQuality('FAIR');
+            else setNetworkQuality('GOOD');
+          }
+        });
+      } catch {}
+    }, 2500);
+
+    return pc;
+  };
+
+  const connectToLiveKitRoom = async (callId: string, e2eeKeySalt?: string | null) => {
+    const tokenRes = await api.getCallToken(callId);
+    if (!tokenRes.success || !tokenRes.data) {
+      throw new Error(tokenRes.message || 'Unable to obtain SFU call token');
+    }
+
+    const { token, livekitUrl, roomName } = tokenRes.data;
+    const salt = e2eeKeySalt || tokenRes.data.e2eeKeySalt;
+
+    const roomOptions: any = {
+      adaptiveStream: false,
+      dynacast: true,
+    };
+
+    // Enable client-side SFU E2EE via WebRTC Encoded Transforms when supported by browser
+    if (salt && typeof (window as any).RTCRtpScriptTransform !== 'undefined') {
+      try {
+        const keyProvider = new ExternalE2EEKeyProvider();
+        await keyProvider.setKey(salt);
+        roomOptions.e2ee = {
+          keyProvider,
+          worker: new Worker(new URL('livekit-client/e2ee-worker', import.meta.url), { type: 'module' }),
+        };
+      } catch (e2eeErr) {
+        console.warn('LiveKit E2EE worker fallback to DTLS-SRTP:', e2eeErr);
+      }
+    }
+
+    const room = new Room(roomOptions);
+    livekitRoomRef.current = room;
+
+    const syncParticipants = () => {
+      const list: ActiveCallParticipant[] = [
+        {
+          userId: room.localParticipant.identity,
+          name: room.localParticipant.name || 'You',
+          isMuted: !room.localParticipant.isMicrophoneEnabled,
+          isSpeaking: room.localParticipant.isSpeaking,
+        },
+      ];
+      room.remoteParticipants.forEach((p) => {
+        list.push({
+          userId: p.identity,
+          name: p.name || 'Participant',
+          isMuted: !p.isMicrophoneEnabled,
+          isSpeaking: p.isSpeaking,
+        });
+      });
+      setSfuParticipants(list);
+    };
+
+    room
+      .on(RoomEvent.ParticipantConnected, syncParticipants)
+      .on(RoomEvent.ParticipantDisconnected, syncParticipants)
+      .on(RoomEvent.ActiveSpeakersChanged, syncParticipants)
+      .on(RoomEvent.TrackMuted, syncParticipants)
+      .on(RoomEvent.TrackUnmuted, syncParticipants)
+      .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+        if (track.kind === Track.Kind.Audio) {
+          const el = track.attach();
+          el.autoplay = true;
+          sfuAudioElementsRef.current.set(participant.identity, el);
+          document.body.appendChild(el);
+        }
+      })
+      .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
+        track.detach();
+        const el = sfuAudioElementsRef.current.get(participant.identity);
+        if (el) {
+          el.remove();
+          sfuAudioElementsRef.current.delete(participant.identity);
+        }
+      })
+      .on(RoomEvent.Disconnected, () => {
+        cleanupCall();
+      });
+
+    await room.connect(livekitUrl, token);
+    await room.localParticipant.setMicrophoneEnabled(true);
+    setCallMode(CallMode.SFU_GROUP);
+    setActiveCall((prev) =>
+      prev
+        ? { ...prev, mode: CallMode.SFU_GROUP, roomName, status: CallStatus.CONNECTED }
+        : ({
+            id: callId,
+            callerId: user?.id || '',
+            recipientId: '',
+            mode: CallMode.SFU_GROUP,
+            roomName,
+            status: CallStatus.CONNECTED,
+            createdAt: new Date().toISOString(),
+          } as CallRecord)
+    );
+    if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+    syncParticipants();
+
+    // Seamlessly close legacy P2P connection ONLY AFTER SFU audio room is active
+    cleanupP2POnly();
+  };
 
   useEffect(() => {
     if (!user) {
@@ -53,24 +348,127 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       s.on('disconnect', () => setIsConnected(false));
     });
 
-    // Handle account eviction (if user was permanently deleted)
     socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, async () => {
       alert('Your account has been permanently deleted.');
       await logout();
     });
 
-    // Handle incoming audio call
+    // 1-on-1 incoming call
     socketManager.on(SOCKET_EVENTS.CALL_INCOMING, (call: CallRecord) => {
-      setIncomingCall(call);
+      if (activeCallRef.current) {
+        socketManager.reportBusy(call.id, call.callerId);
+        return;
+      }
+      setIncomingCall({
+        callId: call.id,
+        callSessionId: call.callSessionId || undefined,
+        inviterId: call.callerId,
+        conversationId: call.conversationId || undefined,
+        isGroupInvite: false,
+        callRecord: call,
+      });
+      socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
+        callId: call.id,
+        targetUserId: call.callerId,
+      });
     });
 
-    socketManager.on(SOCKET_EVENTS.CALL_ACCEPT, async () => {
-      if (activeCall) {
-        setActiveCall((prev) => (prev ? { ...prev, status: 'CONNECTED' as any } : null));
+    // Group SFU or escalated active-call invitation
+    socketManager.on(SOCKET_EVENTS.CALL_PARTICIPANT_INVITED, (payload: any) => {
+      if (activeCallRef.current) return;
+      setIncomingCall({
+        callId: payload.callId,
+        callSessionId: payload.callSessionId,
+        roomName: payload.roomName,
+        e2eeKeySalt: payload.e2eeKeySalt,
+        inviterId: payload.inviterId,
+        conversationId: payload.conversationId,
+        isGroupInvite: true,
+      });
+    });
+
+    // Seamless transition from 1-on-1 P2P -> LiveKit SFU when another participant is added
+    socketManager.on(SOCKET_EVENTS.CALL_ESCALATED, async (payload: any) => {
+      if (!activeCallRef.current) return;
+      try {
+        await connectToLiveKitRoom(payload.callId, payload.e2eeKeySalt);
+        setCallNotice('Call upgraded to encrypted SFU group room.');
+      } catch (err: any) {
+        setCallNotice(err.message || 'Could not transition to SFU group room');
       }
     });
 
+    socketManager.on(SOCKET_EVENTS.CALL_ACCEPT, async ({ callId, userId: responderId }: any) => {
+      if (missedTimerRef.current) {
+        clearTimeout(missedTimerRef.current);
+        missedTimerRef.current = null;
+      }
+      const cur = activeCallRef.current;
+      if (!cur || cur.id !== callId) return;
+
+      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTING } : null));
+      try {
+        const pc = await createPeerConnection(callId, responderId);
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socketManager.sendCallOffer(callId, responderId, offer);
+      } catch (err: any) {
+        setCallNotice(err.message || 'Failed to establish WebRTC audio offer');
+      }
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_OFFER, async ({ callId, callerId, payload }: any) => {
+      try {
+        const pc = peerConnectionRef.current || (await createPeerConnection(callId, callerId));
+        await pc.setRemoteDescription(new RTCSessionDescription(payload));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socketManager.sendCallAnswer(callId, callerId, answer);
+
+        for (const cand of pendingIceRef.current) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        pendingIceRef.current = [];
+      } catch (err) {
+        console.warn('Error handling WebRTC offer:', err);
+      }
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_ANSWER, async ({ payload }: any) => {
+      try {
+        if (peerConnectionRef.current) {
+          await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload));
+          for (const cand of pendingIceRef.current) {
+            await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          pendingIceRef.current = [];
+        }
+      } catch (err) {
+        console.warn('Error handling WebRTC answer:', err);
+      }
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_ICE_CANDIDATE, async ({ payload }: any) => {
+      try {
+        if (peerConnectionRef.current && peerConnectionRef.current.remoteDescription) {
+          await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload));
+        } else {
+          pendingIceRef.current.push(payload);
+        }
+      } catch {}
+    });
+
     socketManager.on(SOCKET_EVENTS.CALL_REJECT, () => {
+      setCallNotice('Call declined');
+      cleanupCall();
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_CANCEL, () => {
+      cleanupCall();
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_BUSY, () => {
+      setCallNotice('User is busy on another call');
       cleanupCall();
     });
 
@@ -79,69 +477,169 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
 
     return () => {
+      cleanupCall();
       socketManager.disconnect();
     };
   }, [user]);
-
-  const cleanupCall = () => {
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((track) => track.stop());
-      localStreamRef.current = null;
-    }
-    if (peerConnectionRef.current) {
-      peerConnectionRef.current.close();
-      peerConnectionRef.current = null;
-    }
-    setActiveCall(null);
-    setIncomingCall(null);
-  };
 
   const initiateAudioCall = async (recipientId: string, conversationId?: string) => {
     if (!socketRef.current) return;
     try {
       const res = await api.initiateCall(recipientId, conversationId);
       if (res.success && res.data) {
+        setCallMode(CallMode.P2P);
         setActiveCall(res.data);
-
-        // Get microphone stream
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-          localStreamRef.current = stream;
-        } catch (mediaErr) {
-          console.warn('Microphone permission not granted or available in this context:', mediaErr);
-        }
-
         socketRef.current.emit(SOCKET_EVENTS.CALL_INITIATE, {
+          callId: res.data.id,
           recipientId,
           conversationId,
         });
+
+        // 45s missed-call timeout
+        missedTimerRef.current = setTimeout(() => {
+          const cur = activeCallRef.current;
+          if (cur && (cur.status === CallStatus.INITIATING || cur.status === CallStatus.RINGING)) {
+            api.updateCallState(cur.id, CallStatus.MISSED).catch(() => {});
+            socketRef.current?.cancelCall(cur.id, recipientId);
+            setCallNotice('No answer');
+            cleanupCall();
+          }
+        }, 45000);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to start call');
+      setCallNotice(err.message || 'Failed to start call');
     }
   };
 
-  const acceptCall = () => {
+  const initiateGroupAudioCall = async (conversationId: string) => {
+    try {
+      const res = await api.initiateGroupCall(conversationId);
+      if (res.success && res.data) {
+        const sessionId = res.data.callSession.id;
+        setCallMode(CallMode.SFU_GROUP);
+        setActiveCall({
+          id: sessionId,
+          callerId: user?.id || '',
+          recipientId: '',
+          conversationId,
+          callSessionId: sessionId,
+          mode: CallMode.SFU_GROUP,
+          roomName: res.data.roomName,
+          status: CallStatus.CONNECTING,
+          createdAt: new Date().toISOString(),
+        });
+        await connectToLiveKitRoom(sessionId, res.data.e2eeKeySalt);
+      }
+    } catch (err: any) {
+      setCallNotice(err.message || 'Failed to start SFU group call');
+      cleanupCall();
+    }
+  };
+
+  const escalateCallToGroup = async (inviteeUserIds: string[]) => {
+    if (!activeCall) return;
+    try {
+      const res = await api.escalateCallToGroup(activeCall.id, inviteeUserIds);
+      if (!res.success) {
+        throw new Error(res.message || 'Failed to add participant');
+      }
+      setCallNotice('Invitation sent. Upgrading call to group SFU...');
+    } catch (err: any) {
+      setCallNotice(err.message || 'Could not add participant to call');
+    }
+  };
+
+  const acceptCall = async () => {
     if (!incomingCall || !socketRef.current) return;
-    socketRef.current.emit(SOCKET_EVENTS.CALL_ACCEPT, {
-      callId: incomingCall.id,
-      targetUserId: incomingCall.callerId,
-    });
-    setActiveCall({ ...incomingCall, status: 'CONNECTED' as any });
+    const invite = incomingCall;
     setIncomingCall(null);
+
+    if (invite.isGroupInvite) {
+      try {
+        setCallMode(CallMode.SFU_GROUP);
+        setActiveCall({
+          id: invite.callId,
+          callerId: invite.inviterId,
+          recipientId: user?.id || '',
+          conversationId: invite.conversationId,
+          callSessionId: invite.callSessionId,
+          mode: CallMode.SFU_GROUP,
+          roomName: invite.roomName,
+          status: CallStatus.CONNECTING,
+          createdAt: new Date().toISOString(),
+        });
+        await connectToLiveKitRoom(invite.callId, invite.e2eeKeySalt);
+      } catch (err: any) {
+        setCallNotice(err.message || 'Unable to join SFU group call');
+        cleanupCall();
+      }
+      return;
+    }
+
+    const record = invite.callRecord!;
+    setCallMode(CallMode.P2P);
+    setActiveCall({ ...record, status: CallStatus.CONNECTING });
+    socketRef.current.emit(SOCKET_EVENTS.CALL_ACCEPT, {
+      callId: record.id,
+      targetUserId: record.callerId,
+    });
   };
 
   const rejectCall = () => {
     if (!incomingCall || !socketRef.current) return;
-    socketRef.current.rejectCall(incomingCall.id, incomingCall.callerId);
+    if (!incomingCall.isGroupInvite) {
+      socketRef.current.rejectCall(incomingCall.callId, incomingCall.inviterId);
+    }
     setIncomingCall(null);
   };
 
   const endCall = () => {
-    if (!activeCall || !socketRef.current) return;
+    if (!activeCall || !socketRef.current) {
+      cleanupCall();
+      return;
+    }
+    const durationSeconds = callStartedAtRef.current
+      ? Math.max(0, Math.round((Date.now() - callStartedAtRef.current) / 1000))
+      : 0;
     const targetUserId = activeCall.callerId === user?.id ? activeCall.recipientId : activeCall.callerId;
-    socketRef.current.endCall(activeCall.id, targetUserId);
+    if (callMode === CallMode.P2P && targetUserId) {
+      if (activeCall.status === CallStatus.INITIATING || activeCall.status === CallStatus.RINGING) {
+        socketRef.current.cancelCall(activeCall.id, targetUserId);
+      } else {
+        socketRef.current.endCall(activeCall.id, targetUserId, durationSeconds);
+      }
+    }
     cleanupCall();
+  };
+
+  const toggleMute = () => {
+    const next = !isMuted;
+    setIsMuted(next);
+    if (localStreamRef.current) {
+      localStreamRef.current.getAudioTracks().forEach((t) => {
+        t.enabled = !next;
+      });
+    }
+    if (livekitRoomRef.current) {
+      livekitRoomRef.current.localParticipant.setMicrophoneEnabled(!next).catch(() => {});
+    }
+    if (activeCall && socketRef.current && callMode === CallMode.P2P) {
+      const targetUserId = activeCall.callerId === user?.id ? activeCall.recipientId : activeCall.callerId;
+      if (targetUserId) socketRef.current.toggleMute(activeCall.id, targetUserId, next);
+    }
+  };
+
+  const selectAudioOutput = async (deviceId: string) => {
+    setSelectedSinkId(deviceId);
+    const el = remoteAudioRef.current as any;
+    if (el && typeof el.setSinkId === 'function') {
+      await el.setSinkId(deviceId).catch(() => {});
+    }
+    sfuAudioElementsRef.current.forEach((mediaEl: any) => {
+      if (typeof mediaEl.setSinkId === 'function') {
+        mediaEl.setSinkId(deviceId).catch(() => {});
+      }
+    });
   };
 
   return (
@@ -151,10 +649,22 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isConnected,
         activeCall,
         incomingCall,
+        callMode,
+        isMuted,
+        networkQuality,
+        sfuParticipants,
+        audioDevices,
+        selectedSinkId,
+        callNotice,
         initiateAudioCall,
+        initiateGroupAudioCall,
+        escalateCallToGroup,
         acceptCall,
         rejectCall,
         endCall,
+        toggleMute,
+        selectAudioOutput,
+        clearCallNotice: () => setCallNotice(null),
       }}
     >
       {children}
@@ -167,4 +677,3 @@ export const useSocket = () => {
   if (!context) throw new Error('useSocket must be used within SocketProvider');
   return context;
 };
-

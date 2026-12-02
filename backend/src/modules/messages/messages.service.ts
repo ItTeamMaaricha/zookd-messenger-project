@@ -1,18 +1,30 @@
 import { prisma } from '../../database/prisma.js';
 import {
-  env
-} from '../../config/env.js';
-import {
   ConversationType,
   MessageStatus,
   MessageType,
   MESSAGE_EDIT_WINDOW_MINUTES,
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
 } from '@messenger/shared';
+import { messagesDispatchedTotal } from '../../services/metrics.service.js';
+import { queueService } from '../../services/queue.service.js';
+
+const messageInclude = {
+  sender: { include: { profile: true } },
+  replyTo: {
+    include: {
+      sender: { include: { profile: true } },
+    },
+  },
+  attachments: true,
+  receipts: true,
+  reactions: true,
+  starredBy: true,
+  envelopes: true,
+};
 
 export class MessagesService {
   async getMessages(userId: string, conversationId: string, cursor?: string, limit = 30) {
-    // 1. Verify participant
     const isParticipant = await prisma.conversationParticipant.findUnique({
       where: { conversationId_userId: { conversationId, userId } },
     });
@@ -20,7 +32,6 @@ export class MessagesService {
       throw new Error('Access denied to conversation messages');
     }
 
-    // 2. Fetch messages, excluding those deleted for this user
     const messages = await prisma.message.findMany({
       where: {
         conversationId,
@@ -30,16 +41,7 @@ export class MessagesService {
       cursor: cursor ? { id: cursor } : undefined,
       skip: cursor ? 1 : 0,
       orderBy: { createdAt: 'desc' },
-      include: {
-        sender: { include: { profile: true } },
-        replyTo: {
-          include: {
-            sender: { include: { profile: true } },
-          },
-        },
-        attachments: true,
-        receipts: true,
-      },
+      include: messageInclude,
     });
 
     let nextCursor: string | undefined = undefined;
@@ -62,15 +64,35 @@ export class MessagesService {
       type?: MessageType;
       clientGeneratedId: string;
       replyToId?: string | null;
+      forwardedFromId?: string | null;
+      isEncrypted?: boolean;
+      protocolVersion?: number;
+      senderDeviceId?: string | null;
+      envelopes?: {
+        recipientUserId: string;
+        recipientDeviceId: string;
+        ciphertext: string;
+        nonce: string;
+        dhPublicKey?: string | null;
+        pn?: number | null;
+        n?: number | null;
+        x3dhHeader?: any;
+        senderKeyId?: number | null;
+        senderKeyIteration?: number | null;
+        senderKeySignature?: string | null;
+      }[];
       mediaUrl?: string | null;
       mediaFileName?: string | null;
       mediaFileSize?: number | null;
+      mediaMimeType?: string | null;
+      mediaEncrypted?: boolean;
+      mediaSha256?: string | null;
     }
   ) {
-    // 1. Check membership
     const participant = await prisma.conversationParticipant.findUnique({
       where: { conversationId_userId: { conversationId: data.conversationId, userId: senderId } },
       include: {
+        user: { include: { profile: true } },
         conversation: {
           include: { participants: true },
         },
@@ -83,7 +105,7 @@ export class MessagesService {
 
     const conversation = participant.conversation;
 
-    // 2. If private conversation, enforce mandatory friendship check
+    // If private conversation, enforce mandatory friendship check
     if (conversation.type === ConversationType.PRIVATE) {
       const otherParticipant = conversation.participants.find((p) => p.userId !== senderId);
       if (otherParticipant) {
@@ -94,7 +116,6 @@ export class MessagesService {
           throw new Error('Cannot send messages to a user who is not in your friends list');
         }
 
-        // Check blocking
         const isBlocked = await prisma.blockedUser.findFirst({
           where: {
             OR: [
@@ -109,44 +130,67 @@ export class MessagesService {
       }
     }
 
-    // 3. Idempotency check with clientGeneratedId
+    // Idempotency check
     const existingMessage = await prisma.message.findFirst({
       where: {
         conversationId: data.conversationId,
         senderId,
         clientGeneratedId: data.clientGeneratedId,
       },
-      include: {
-        sender: { include: { profile: true } },
-        replyTo: { include: { sender: { include: { profile: true } } } },
-        attachments: true,
-        receipts: true,
-      },
+      include: messageInclude,
     });
 
     if (existingMessage) {
       return this.formatMessage(existingMessage, senderId);
     }
 
-    // 4. Create message & attachments in transaction
+    const isEncrypted = Boolean(data.isEncrypted && data.envelopes && data.envelopes.length > 0);
+    // Server-blind rule: when encrypted, never store plaintext content on server
+    const storedContent = isEncrypted ? '[Encrypted Message]' : data.content;
+
     const message = await prisma.$transaction(async (tx) => {
       const created = await tx.message.create({
         data: {
           conversationId: data.conversationId,
           senderId,
-          content: data.content,
+          senderDeviceId: data.senderDeviceId || null,
+          content: storedContent,
           type: data.type || MessageType.TEXT,
           clientGeneratedId: data.clientGeneratedId,
-          replyToId: data.replyToId,
+          isEncrypted,
+          protocolVersion: data.protocolVersion || 1,
+          replyToId: data.replyToId || null,
+          forwardedFromId: data.forwardedFromId || null,
           attachments: data.mediaUrl
             ? {
                 create: {
                   url: data.mediaUrl,
-                  fileName: data.mediaFileName,
-                  fileSize: data.mediaFileSize,
+                  fileName: data.mediaFileName || null,
+                  fileSize: data.mediaFileSize || null,
+                  mimeType: data.mediaMimeType || null,
+                  isEncrypted: Boolean(data.mediaEncrypted),
+                  ciphertextSha256: data.mediaSha256 || null,
                 },
               }
             : undefined,
+          envelopes:
+            isEncrypted && data.envelopes
+              ? {
+                  create: data.envelopes.map((envItem) => ({
+                    recipientUserId: envItem.recipientUserId,
+                    recipientDeviceId: envItem.recipientDeviceId,
+                    ciphertext: envItem.ciphertext,
+                    nonce: envItem.nonce,
+                    dhPublicKey: envItem.dhPublicKey || null,
+                    pn: envItem.pn ?? null,
+                    n: envItem.n ?? null,
+                    x3dhHeader: envItem.x3dhHeader ?? undefined,
+                    senderKeyId: envItem.senderKeyId ?? null,
+                    senderKeyIteration: envItem.senderKeyIteration ?? null,
+                    senderKeySignature: envItem.senderKeySignature || null,
+                  })),
+                }
+              : undefined,
           receipts: {
             create: {
               userId: senderId,
@@ -154,15 +198,9 @@ export class MessagesService {
             },
           },
         },
-        include: {
-          sender: { include: { profile: true } },
-          replyTo: { include: { sender: { include: { profile: true } } } },
-          attachments: true,
-          receipts: true,
-        },
+        include: messageInclude,
       });
 
-      // Update conversation timestamp
       await tx.conversation.update({
         where: { id: data.conversationId },
         data: { updatedAt: new Date() },
@@ -171,48 +209,87 @@ export class MessagesService {
       return created;
     });
 
+    messagesDispatchedTotal.inc({
+      type: message.type,
+      encrypted: String(isEncrypted),
+    });
+
+    // Enqueue wake-up push notifications for offline recipients (never contains plaintext)
+    const recipientIds = conversation.participants
+      .map((p) => p.userId)
+      .filter((id) => id !== senderId);
+
+    if (recipientIds.length > 0) {
+      queueService
+        .enqueue(
+          'push:notify',
+          {
+            recipientUserIds: recipientIds,
+            eventType: 'MESSAGE',
+            conversationId: data.conversationId,
+            senderDisplayName: participant.user?.profile?.displayName || 'Zookd Contact',
+          },
+          `push-msg-${message.id}`
+        )
+        .catch(() => {});
+    }
+
     return this.formatMessage(message, senderId);
   }
 
-  async editMessage(userId: string, messageId: string, newContent: string) {
+  async editMessage(
+    userId: string,
+    messageId: string,
+    newContent: string,
+    isEncrypted?: boolean,
+    envelopes?: any[]
+  ) {
     const message = await prisma.message.findUnique({
       where: { id: messageId },
-      include: {
-        sender: { include: { profile: true } },
-        attachments: true,
-        receipts: true,
-      },
+      include: messageInclude,
     });
 
-    if (!message) {
-      throw new Error('Message not found');
-    }
+    if (!message) throw new Error('Message not found');
+    if (message.senderId !== userId) throw new Error('You can only edit your own messages');
+    if (message.isDeletedForEveryone) throw new Error('Cannot edit a deleted message');
 
-    if (message.senderId !== userId) {
-      throw new Error('You can only edit your own messages');
-    }
-
-    if (message.isDeletedForEveryone) {
-      throw new Error('Cannot edit a deleted message');
-    }
-
-    // Check time limit
     const elapsedMinutes = (Date.now() - message.createdAt.getTime()) / (1000 * 60);
     if (elapsedMinutes > MESSAGE_EDIT_WINDOW_MINUTES) {
       throw new Error(`Messages can only be edited within ${MESSAGE_EDIT_WINDOW_MINUTES} minutes`);
     }
 
-    const updated = await prisma.message.update({
-      where: { id: messageId },
-      data: {
-        content: newContent,
-        isEdited: true,
-      },
-      include: {
-        sender: { include: { profile: true } },
-        attachments: true,
-        receipts: true,
-      },
+    const useEncrypted = Boolean(isEncrypted && envelopes && envelopes.length > 0);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (useEncrypted && envelopes) {
+        await tx.encryptedMessageEnvelope.deleteMany({ where: { messageId } });
+        await tx.encryptedMessageEnvelope.createMany({
+          data: envelopes.map((envItem) => ({
+            messageId,
+            recipientUserId: envItem.recipientUserId,
+            recipientDeviceId: envItem.recipientDeviceId,
+            ciphertext: envItem.ciphertext,
+            nonce: envItem.nonce,
+            dhPublicKey: envItem.dhPublicKey || null,
+            pn: envItem.pn ?? null,
+            n: envItem.n ?? null,
+            x3dhHeader: envItem.x3dhHeader ?? undefined,
+            senderKeyId: envItem.senderKeyId ?? null,
+            senderKeyIteration: envItem.senderKeyIteration ?? null,
+            senderKeySignature: envItem.senderKeySignature || null,
+          })),
+        });
+      }
+
+      return tx.message.update({
+        where: { id: messageId },
+        data: {
+          content: useEncrypted ? '[Encrypted Message]' : newContent,
+          isEncrypted: useEncrypted ? true : message.isEncrypted,
+          isEdited: true,
+        },
+        include: messageInclude,
+      });
     });
 
     return this.formatMessage(updated, userId);
@@ -223,9 +300,7 @@ export class MessagesService {
       where: { id: messageId },
     });
 
-    if (!message) {
-      throw new Error('Message not found');
-    }
+    if (!message) throw new Error('Message not found');
 
     if (deleteForEveryone) {
       if (message.senderId !== userId) {
@@ -237,21 +312,108 @@ export class MessagesService {
         throw new Error(`Cannot delete for everyone after ${MESSAGE_DELETE_EVERYONE_WINDOW_HOURS} hours`);
       }
 
-      await prisma.message.update({
-        where: { id: messageId },
-        data: {
-          content: 'This message was deleted',
-          isDeletedForEveryone: true,
-        },
-      });
+      await prisma.$transaction([
+        prisma.encryptedMessageEnvelope.deleteMany({ where: { messageId } }),
+        prisma.message.update({
+          where: { id: messageId },
+          data: {
+            content: 'This message was deleted',
+            isDeletedForEveryone: true,
+            isEncrypted: false,
+          },
+        }),
+      ]);
     } else {
-      // Delete for me
       await prisma.messageDeletedForUser.upsert({
         where: { messageId_userId: { messageId, userId } },
         create: { messageId, userId },
         update: {},
       });
     }
+  }
+
+  async toggleReaction(userId: string, messageId: string, emoji: string) {
+    const msg = await prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, conversationId: true },
+    });
+    if (!msg) throw new Error('Message not found');
+
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId: msg.conversationId, userId } },
+    });
+    if (!participant) throw new Error('Access denied');
+
+    const existing = await prisma.messageReaction.findUnique({
+      where: { messageId_userId_emoji: { messageId, userId, emoji } },
+    });
+
+    if (existing) {
+      await prisma.messageReaction.delete({ where: { id: existing.id } });
+    } else {
+      await prisma.messageReaction.create({ data: { messageId, userId, emoji } });
+    }
+
+    const reactions = await prisma.messageReaction.findMany({
+      where: { messageId },
+      orderBy: { createdAt: 'asc' },
+    });
+
+    return {
+      conversationId: msg.conversationId,
+      messageId,
+      reactions: reactions.map((r) => ({
+        id: r.id,
+        messageId: r.messageId,
+        userId: r.userId,
+        emoji: r.emoji,
+        createdAt: r.createdAt.toISOString(),
+      })),
+    };
+  }
+
+  async pinMessage(userId: string, messageId: string, pinned = true) {
+    const msg = await prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, conversationId: true },
+    });
+    if (!msg) throw new Error('Message not found');
+
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId: msg.conversationId, userId } },
+    });
+    if (!participant) throw new Error('Access denied');
+
+    await prisma.message.update({
+      where: { id: messageId },
+      data: { isPinned: pinned },
+    });
+
+    return { conversationId: msg.conversationId, messageId, isPinned: pinned };
+  }
+
+  async starMessage(userId: string, messageId: string, starred = true) {
+    const msg = await prisma.message.findUnique({
+      where: { id: messageId },
+      select: { id: true, conversationId: true },
+    });
+    if (!msg) throw new Error('Message not found');
+
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId: msg.conversationId, userId } },
+    });
+    if (!participant) throw new Error('Access denied');
+
+    if (starred) {
+      await prisma.messageStar.upsert({
+        where: { messageId_userId: { messageId, userId } },
+        create: { messageId, userId },
+        update: {},
+      });
+    } else {
+      await prisma.messageStar.deleteMany({ where: { messageId, userId } });
+    }
+    return { messageId, isStarred: starred };
   }
 
   async markDelivered(userId: string, messageId: string) {
@@ -276,30 +438,52 @@ export class MessagesService {
     ]);
   }
 
-  private formatMessage(m: any, viewerUserId: string) {
+  public formatMessage(m: any, viewerUserId?: string) {
     const isDeleted = m.isDeletedForEveryone;
+    const allEnvelopes = Array.isArray(m.envelopes) ? m.envelopes : [];
+    const visibleEnvelopes = viewerUserId
+      ? allEnvelopes.filter((e: any) => e.recipientUserId === viewerUserId)
+      : allEnvelopes;
+
     return {
       id: m.id,
       conversationId: m.conversationId,
       senderId: m.senderId,
+      senderDeviceId: m.senderDeviceId || null,
       content: isDeleted ? 'This message was deleted' : m.content,
       type: isDeleted ? MessageType.TEXT : m.type,
       clientGeneratedId: m.clientGeneratedId,
+      isEncrypted: Boolean(m.isEncrypted && !isDeleted),
+      protocolVersion: m.protocolVersion || 1,
       replyToId: m.replyToId,
+      forwardedFromId: m.forwardedFromId || null,
       replyTo: m.replyTo
         ? {
             id: m.replyTo.id,
             content: m.replyTo.isDeletedForEveryone ? 'This message was deleted' : m.replyTo.content,
             senderId: m.replyTo.senderId,
+            isEncrypted: Boolean(m.replyTo.isEncrypted),
             sender: m.replyTo.sender ? { profile: m.replyTo.sender.profile } : null,
           }
         : null,
       isEdited: m.isEdited,
       isDeletedForEveryone: m.isDeletedForEveryone,
+      isPinned: Boolean(m.isPinned),
+      isStarred: viewerUserId
+        ? Array.isArray(m.starredBy) && m.starredBy.some((s: any) => s.userId === viewerUserId)
+        : false,
       attachments: isDeleted ? [] : m.attachments,
       receipts: m.receipts,
-      createdAt: m.createdAt.toISOString(),
-      updatedAt: m.updatedAt.toISOString(),
+      reactions: (m.reactions || []).map((r: any) => ({
+        id: r.id,
+        messageId: r.messageId,
+        userId: r.userId,
+        emoji: r.emoji,
+        createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : r.createdAt,
+      })),
+      envelopes: isDeleted ? [] : visibleEnvelopes,
+      createdAt: m.createdAt instanceof Date ? m.createdAt.toISOString() : m.createdAt,
+      updatedAt: m.updatedAt instanceof Date ? m.updatedAt.toISOString() : m.updatedAt,
       sender: m.sender
         ? {
             id: m.sender.id,
@@ -311,4 +495,3 @@ export class MessagesService {
 }
 
 export const messagesService = new MessagesService();
-

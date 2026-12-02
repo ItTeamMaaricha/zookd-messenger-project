@@ -45,6 +45,14 @@ export const SOCKET_EVENTS = {
   MESSAGE_READ: 'message:read',
   MESSAGE_EDITED: 'message:edited',
   MESSAGE_DELETED: 'message:deleted',
+  MESSAGE_REACTION: 'message:reaction',
+  MESSAGE_PINNED: 'message:pinned',
+  MESSAGE_STARRED: 'message:starred',
+
+  // Devices & Encryption
+  DEVICE_REGISTERED: 'device:registered',
+  DEVICE_REVOKED: 'device:revoked',
+  GROUP_KEY_ROTATED: 'group:key:rotated',
 
   // Typing
   TYPING_START: 'typing:start',
@@ -66,18 +74,25 @@ export const SOCKET_EVENTS = {
   GROUP_MEMBER_REMOVED: 'group:member:removed',
   GROUP_ADMIN_PROMOTED: 'group:admin:promoted',
 
-  // Audio Calls (WebRTC signaling)
+  // Audio Calls (WebRTC & LiveKit SFU signaling)
   CALL_INITIATE: 'call:initiate',
   CALL_INCOMING: 'call:incoming',
   CALL_RINGING: 'call:ringing',
   CALL_ACCEPT: 'call:accept',
   CALL_REJECT: 'call:reject',
+  CALL_CANCEL: 'call:cancel',
+  CALL_BUSY: 'call:busy',
   CALL_OFFER: 'call:offer',
   CALL_ANSWER: 'call:answer',
   CALL_ICE_CANDIDATE: 'call:ice-candidate',
+  CALL_MUTE: 'call:mute',
   CALL_END: 'call:end',
   CALL_MISSED: 'call:missed',
   CALL_STATE_CHANGE: 'call:state-change',
+  CALL_ESCALATED: 'call:escalated',
+  CALL_PARTICIPANT_INVITED: 'call:participant:invited',
+  CALL_PARTICIPANT_JOINED: 'call:participant:joined',
+  CALL_PARTICIPANT_LEFT: 'call:participant:left',
 
   // Account Eviction (when account is permanently deleted)
   ACCOUNT_DELETED: 'account:deleted',
@@ -94,8 +109,15 @@ export enum CallStatus {
   RECONNECTING = 'RECONNECTING',
   ENDED = 'ENDED',
   REJECTED = 'REJECTED',
+  CANCELED = 'CANCELED',
+  BUSY = 'BUSY',
   MISSED = 'MISSED',
   FAILED = 'FAILED',
+}
+
+export enum CallMode {
+  P2P = 'P2P',
+  SFU_GROUP = 'SFU_GROUP',
 }
 
 // Message Status
@@ -111,8 +133,10 @@ export enum MessageStatus {
 export enum MessageType {
   TEXT = 'TEXT',
   IMAGE = 'IMAGE',
+  VIDEO = 'VIDEO',
   FILE = 'FILE',
   AUDIO = 'AUDIO',
+  VOICE = 'VOICE',
   SYSTEM = 'SYSTEM',
 }
 

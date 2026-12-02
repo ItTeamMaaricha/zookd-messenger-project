@@ -322,13 +322,24 @@ export class MessengerApiClient {
     type?: string;
     clientGeneratedId: string;
     replyToId?: string | null;
+    forwardedFromId?: string | null;
+    isEncrypted?: boolean;
+    protocolVersion?: number;
+    senderDeviceId?: string | null;
+    envelopes?: any[];
+    mediaUrl?: string | null;
+    mediaFileName?: string | null;
+    mediaFileSize?: number | null;
+    mediaMimeType?: string | null;
+    mediaEncrypted?: boolean;
+    mediaSha256?: string | null;
   }): Promise<ApiResponse<Message>> {
     const res = await this.http.post('/messages', data);
     return res.data;
   }
 
-  async editMessage(messageId: string, content: string): Promise<ApiResponse<Message>> {
-    const res = await this.http.patch(`/messages/${messageId}`, { content });
+  async editMessage(messageId: string, content: string, isEncrypted?: boolean, envelopes?: any[]): Promise<ApiResponse<Message>> {
+    const res = await this.http.patch(`/messages/${messageId}`, { content, isEncrypted, envelopes });
     return res.data;
   }
 
@@ -336,6 +347,68 @@ export class MessengerApiClient {
     const res = await this.http.delete(`/messages/${messageId}`, {
       params: { deleteForEveryone },
     });
+    return res.data;
+  }
+
+  async toggleReaction(messageId: string, emoji: string): Promise<ApiResponse<{ messageId: string; reactions: any[] }>> {
+    const res = await this.http.post(`/messages/${messageId}/reactions`, { emoji });
+    return res.data;
+  }
+
+  async pinMessage(conversationId: string, messageId: string, pinned = true): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/messages/${messageId}/pin`, { conversationId, pinned });
+    return res.data;
+  }
+
+  async starMessage(messageId: string, starred = true): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/messages/${messageId}/star`, { starred });
+    return res.data;
+  }
+
+  // Devices & E2EE Key Bundles
+  async registerDevice(data: {
+    deviceId: string;
+    deviceName: string;
+    platform: 'web' | 'android' | 'ios' | 'desktop';
+    registrationId: number;
+    identityDhPublicKey: string;
+    identitySigningPublicKey: string;
+    signedPreKeyId: number;
+    signedPreKeyPublic: string;
+    signedPreKeySignature: string;
+    oneTimePreKeys: { keyId: number; publicKey: string }[];
+  }): Promise<ApiResponse<any>> {
+    const res = await this.http.post('/devices/register', data);
+    return res.data;
+  }
+
+  async replenishPreKeys(deviceId: string, data: {
+    signedPreKeyId?: number;
+    signedPreKeyPublic?: string;
+    signedPreKeySignature?: string;
+    oneTimePreKeys: { keyId: number; publicKey: string }[];
+  }): Promise<ApiResponse<{ availablePreKeysCount: number }>> {
+    const res = await this.http.post(`/devices/${deviceId}/prekeys`, data);
+    return res.data;
+  }
+
+  async getMyDevices(): Promise<ApiResponse<any[]>> {
+    const res = await this.http.get('/devices');
+    return res.data;
+  }
+
+  async revokeDevice(deviceId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/devices/${deviceId}`);
+    return res.data;
+  }
+
+  async getUserPreKeyBundles(userId: string): Promise<ApiResponse<any[]>> {
+    const res = await this.http.get(`/devices/user/${userId}/bundles`);
+    return res.data;
+  }
+
+  async getGroupPreKeyBundles(conversationId: string): Promise<ApiResponse<any[]>> {
+    const res = await this.http.get(`/devices/conversation/${conversationId}/bundles`);
     return res.data;
   }
 
@@ -376,9 +449,34 @@ export class MessengerApiClient {
     return res.data;
   }
 
-  // Calls
+  // Calls & SFU
+  async getIceServers(): Promise<ApiResponse<{ iceServers: any[] }>> {
+    const res = await this.http.get('/calls/ice-servers');
+    return res.data;
+  }
+
   async initiateCall(recipientId: string, conversationId?: string): Promise<ApiResponse<CallRecord>> {
     const res = await this.http.post('/calls', { recipientId, conversationId });
+    return res.data;
+  }
+
+  async initiateGroupCall(conversationId: string): Promise<ApiResponse<any>> {
+    const res = await this.http.post('/calls/group', { conversationId });
+    return res.data;
+  }
+
+  async escalateCallToGroup(callId: string, inviteeUserIds: string[]): Promise<ApiResponse<any>> {
+    const res = await this.http.post(`/calls/${callId}/escalate`, { inviteeUserIds });
+    return res.data;
+  }
+
+  async inviteToCall(callId: string, userId: string): Promise<ApiResponse<any>> {
+    const res = await this.http.post(`/calls/${callId}/invite`, { userId });
+    return res.data;
+  }
+
+  async getCallToken(callId: string): Promise<ApiResponse<{ token: string; livekitUrl: string; roomName: string; e2eeKeySalt?: string | null }>> {
+    const res = await this.http.post(`/calls/${callId}/token`);
     return res.data;
   }
 
@@ -389,6 +487,12 @@ export class MessengerApiClient {
 
   async updateCallState(callId: string, status: string, durationSeconds?: number): Promise<ApiResponse<CallRecord>> {
     const res = await this.http.patch(`/calls/${callId}/state`, { status, durationSeconds });
+    return res.data;
+  }
+
+  // Push Notifications
+  async registerPushToken(token: string, platform: 'expo' | 'fcm' | 'apns' | 'voip_apns' | 'web'): Promise<ApiResponse<void>> {
+    const res = await this.http.post('/users/me/push-token', { token, platform });
     return res.data;
   }
 

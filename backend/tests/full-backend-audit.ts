@@ -128,7 +128,7 @@ async function runFullBackendAudit() {
   try {
     const res = await apiRequest('/friends', { headers: aliceHeaders });
     const isFriendWithBob = res.data?.data?.friends?.some((f: any) => f.friendId === bobUser?.id);
-    record('Friends: 100-Friend Privacy Engine (/friends)', res.status === 200 && isFriendWithBob, `Friend count: ${res.data?.data?.friendCount}/100`);
+    record('Friends: 100-Friend Privacy Engine (/friends)', res.status === 200 && isFriendWithBob, `Friend count: ${res.data?.data?.count ?? res.data?.data?.friendCount}/100`);
   } catch (err: any) {
     record('Friends: 100-Friend Privacy Engine', false, err.message);
   }
