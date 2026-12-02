@@ -265,9 +265,10 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
 
     story.append(Paragraph("<b>6.3 Master Irreversible Account Deletion:</b>", h2_style))
     story.append(Paragraph(
-        "Under <b>Settings → Security → Delete Account</b>, users can permanently delete their account. "
-        "Upon OTP confirmation, all profile information, messages, attachments, sessions, and friendships are permanently "
-        "erased from the database with <b>Zero Personally Identifiable Information (PII)</b> retained.",
+        "Under <b>Settings → Permanently Delete My Account</b>, users can permanently delete their account. "
+        "After verifying a 6-digit OTP and typing the exact confirmation phrase <b>DELETE MY ACCOUNT PERMANENTLY</b>, "
+        "all profile information, uploaded media, messages, call logs, sessions, and friendships are permanently "
+        "erased with <b>Zero Personally Identifiable Information (PII)</b> retained (irrecoverable by the operator).",
         body_style
     ))
 

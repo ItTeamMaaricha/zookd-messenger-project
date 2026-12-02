@@ -146,14 +146,12 @@ sequenceDiagram
    }
    ```
 
-#### Step 5: Backend Firebase Admin SDK (Optional / Recommended)
-1. In Firebase Console, navigate to **Project settings** $\rightarrow$ **Service accounts**.
-2. Click **Generate new private key** and download the JSON credentials file.
-3. Set the following environment variables in `backend/.env`:
+#### Step 5: Backend Firebase Verification Configuration
+The backend verifies Firebase ID tokens via Google's public `tokeninfo` verification endpoint (`https://oauth2.googleapis.com/tokeninfo`) against your project ID (no service account JSON required):
+1. Set in `backend/.env` (defaults already match `zookd-messenger`):
    ```bash
    FIREBASE_PROJECT_ID="zookd-messenger"
-   FIREBASE_CLIENT_EMAIL="firebase-adminsdk-...@zookd-messenger.iam.gserviceaccount.com"
-   FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----"
+   FIREBASE_API_KEY="AIzaSy..."
    ```
 
 ---
@@ -329,6 +327,28 @@ Exchanges a verified Google Firebase `idToken` for Zookd Messenger JWT tokens.
   }
   ```
 
+### 6. `ALL /api/v1/auth/seed-demo-accounts`
+Idempotently seeds or refreshes all 5 demo accounts, mutual friendships (`Alice` $\leftrightarrow$ `Bob` $\leftrightarrow$ `Shashank`), pending friend request (`Charlie` $\rightarrow$ `Alice`), and sample conversations in the connected PostgreSQL database (local or hosted). Also runs automatically on server boot (`seedDemoAccounts()`).
+
+- **Response (200 OK)**:
+  ```json
+  {
+    "success": true,
+    "message": "Demo accounts seeded successfully",
+    "data": {
+      "success": true,
+      "users": [
+        { "name": "Alice Johnson", "phone": "+10000000001" },
+        { "name": "Alice (QA Test)", "phone": "+1000000001" },
+        { "name": "Bob Smith", "phone": "+10000000002" },
+        { "name": "Charlie Davis", "phone": "+10000000003" },
+        { "name": "Shashank", "phone": "+918004669175" }
+      ],
+      "defaultPassword": "password123 (also accepts Password123!)"
+    }
+  }
+  ```
+
 ---
 
 ## 5. Security & Cryptographic Standards
@@ -346,14 +366,16 @@ Exchanges a verified Google Firebase `idToken` for Zookd Messenger JWT tokens.
 
 ## 6. Seed Accounts for Testing
 
-The database includes pre-configured test users ready for testing across web and mobile:
+Both local PostgreSQL (`pnpm db:seed`) and the hosted database (`seedDemoAccounts()` on boot / `GET /api/v1/auth/seed-demo-accounts`) are pre-populated with 5 ready-to-use demo accounts across web and mobile:
 
-| Name | Phone Number | Password | Notes |
-|---|---|---|---|
-| **Alice Smith** | `+10000000001` | `Password123!` | Primary seeded user |
-| **Bob Jones** | `+10000000002` | `Password123!` | Test contact |
-| **Charlie Brown** | `+10000000003` | `Password123!` | Test contact |
-| **Diana Prince** | `+10000000004` | `Password123!` | Test contact |
-| **Evan Wright** | `+10000000005` | `Password123!` | Test contact |
+| Name | Username | Country / Dial Code | National Input | Full E.164 Number | Password (`ALLOW_DEV_MOCK_OTP=true`) | Notes |
+|---|---|---|---|---|---|---|
+| **Alice Johnson** | `alice` | 🇺🇸 US (`+1`) | `0000000001` | `+10000000001` | `password123` / `Password123!` | Friend with Bob & Shashank |
+| **Alice (QA Test)** | `alicetest` | 🇺🇸 US (`+1`) | `000000001` | `+1000000001` | `password123` / `Password123!` | 9-digit US QA fast-test account |
+| **Bob Smith** | `bob` | 🇺🇸 US (`+1`) | `0000000002` | `+10000000002` | `password123` / `Password123!` | Friend with Alice & Shashank |
+| **Charlie Davis** | `charlie` | 🇺🇸 US (`+1`) | `0000000003` | `+10000000003` | `password123` / `Password123!` | Pending friend request $\rightarrow$ Alice |
+| **Shashank** | `shashank` | 🇮🇳 India (`+91`) | `8004669175` | `+918004669175` | `password123` / `Password123!` | Friend with Alice & Bob |
 
-In development mode (`NODE_ENV=development` with `ALLOW_DEV_MOCK_OTP=true`), the static code `123456` or the generated `devOtp` displayed in the UI banner can always be used to bypass SMS delivery.
+- When `ALLOW_DEV_MOCK_OTP=true`, `loginWithPassword()` accepts both **`password123`** and **`Password123!`** interchangeably for seeded demo accounts.
+- `formatToE164()` preserves leading-zero test numbers (e.g., `0000000001` stays `+10000000001`).
+- In development mode (`ALLOW_DEV_MOCK_OTP=true`), the UI displays a **"Demo Verification Code (Autofill Code)"** banner with `devOtp`, an instant **"⚡ Get Instant Test Code"** button, and static OTP `123456` bypass.

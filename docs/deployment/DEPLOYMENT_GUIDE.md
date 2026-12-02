@@ -1,6 +1,8 @@
 # Zookd Messenger — Production Deployment & Operations Guide
 
-This guide provides end-to-end instructions for deploying **Zookd Messenger** to production environments (AWS, Railway, DigitalOcean, VPS, Render, or Kubernetes).
+This guide provides end-to-end instructions for deploying **Zookd Messenger** to production environments (Render, Neon, Vercel, Railway, DigitalOcean/VPS, or Docker Compose).
+
+> Looking for a **\$0/month free tier setup**? See [`FREE_HOSTING_GUIDE.md`](./FREE_HOSTING_GUIDE.md).
 
 ---
 
@@ -10,28 +12,26 @@ This guide provides end-to-end instructions for deploying **Zookd Messenger** to
                       [ Internet / End Users ]
                                  │
              ┌───────────────────┴───────────────────┐
-             │ HTTPS / WSS Reverse Proxy (Nginx/Cloudflare)
+             │ HTTPS / WSS Reverse Proxy (Render/Nginx/Cloudflare)
              ▼                                       ▼
-     [ Web App (Nginx) ]                   [ Backend API (Node.js) ]
-     Static SPA / HTML5                   Port 4000 (Express & Socket.IO)
+     [ Web App (Vercel/Nginx) ]             [ Backend API (Node.js) ]
+     Static SPA / HTML5                     Port 4000 (Express & Socket.IO)
                                                      │
                    ┌─────────────────┬───────────────┴───────────────┐
                    ▼                 ▼                               ▼
-          [ PostgreSQL 16 ]     [ Redis 7 ]                  [ Coturn TURN/STUN ]
-          Managed Database     Pub/Sub & Cache             WebRTC Audio Relays
+          [ PostgreSQL 16 ]     [ Redis 7 / Memory ]         [ STUN / Coturn TURN ]
+          Neon / Managed PG     Pub/Sub & Cache              WebRTC Audio Relays
 ```
 
 ---
 
-## 2. Production Docker Deployment (One-Command Setup)
+## 2. Docker Deployment Options
 
-The repository provides production-hardened multi-stage Dockerfiles:
+The repository provides two Docker build setups:
+- **Monorepo Root `Dockerfile`** + **`render.yaml`** (Recommended for PaaS platforms like Render; builds `@messenger/shared`, `@messenger/api-client`, and `@messenger/backend` together with pnpm 12 `allowBuilds`, installs OpenSSL/libc6-compat for Prisma, runs `npx prisma db push --skip-generate`, and boots `node dist/server.js`).
+- **Compose Stack** (`backend/Dockerfile`, `apps/web/Dockerfile`, `infrastructure/docker/docker-compose.prod.yml`): Full multi-container self-hosted stack including PostgreSQL, Redis, and Coturn TURN.
 
-- `backend/Dockerfile` (Node.js 20 Alpine, multi-stage pnpm build)
-- `apps/web/Dockerfile` (Node.js 20 Alpine build $\rightarrow$ Nginx Alpine static server)
-- `infrastructure/docker/docker-compose.prod.yml`
-
-### Starting the Production Stack
+### Starting the Self-Hosted Production Compose Stack
 
 ```bash
 # 1. Copy and configure production secrets
@@ -45,152 +45,64 @@ docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.
 
 ## 3. Production Readiness Checklist
 
-Before taking the application live for paying customers:
-
 ### Security & Authentication
 
-- [ ] **`NODE_ENV=production`**: Enforces strict error logging and disables development stack traces.
-- [ ] **`ALLOW_DEV_MOCK_OTP=false`**: Disables static `123456` and prevents mock OTP bypass.
-- [ ] **JWT Secrets**: Generate strong cryptographic 64-character hex strings:
+- [ ] **`NODE_ENV=production`**: Enforces production error handling.
+- [ ] **`ALLOW_DEV_MOCK_OTP=false`**: Disables static `123456` OTP bypass, disables `devOtp` response disclosure, and enforces strict password matching. *(Keep `true` only on dedicated QA/demo instances).*
+- [ ] **JWT Secrets**: Generate strong 64-character hex strings:
   ```bash
-  openssl rand -hex 32 # for JWT_ACCESS_SECRET
-  openssl rand -hex 32 # for JWT_REFRESH_SECRET
+  openssl rand -hex 32 # JWT_ACCESS_SECRET
+  openssl rand -hex 32 # JWT_REFRESH_SECRET
   ```
-- [ ] **CORS Origins**: Configure `CORS_ORIGINS` to match your registered domains (e.g. `https://zookd.com,https://app.zookd.com`).
+- [ ] **CORS Origins**: Express and Socket.IO automatically accept configured `CORS_ORIGINS`, `localhost`, `127.0.0.1`, and `*.vercel.app` origins. Restrict further in `CORS_ORIGINS` for custom domains.
 - [ ] **Firebase SMS Region Policy**: In Firebase Console $\rightarrow$ Authentication $\rightarrow$ Settings $\rightarrow$ SMS Region Policy, enable target countries.
 
 ### Database & Storage
 
-- [ ] **PostgreSQL Backups**: Enable automated daily snapshots and point-in-time recovery on your managed PostgreSQL provider (Supabase, Neon, AWS RDS).
-- [ ] **Prisma Migrations**: Execute `npx prisma migrate deploy` in your production build pipeline.
-- [ ] **Object Storage**: For high-volume production media attachments, set `STORAGE_DRIVER=s3` (or `r2` / `minio`) with valid S3 access keys.
+- [ ] **PostgreSQL Backups**: Enable automated daily snapshots on your PostgreSQL provider (Neon, Supabase, AWS RDS).
+- [ ] **Schema Sync**: Container CMD automatically executes `npx prisma db push --skip-generate` before starting the server, and `seedDemoAccounts()` runs safely/idempotently.
+- [ ] **Object Storage**: For persistent horizontal media uploads, set `STORAGE_DRIVER=s3` (or `r2` / `minio`) with valid bucket credentials instead of ephemeral container `local` storage.
 
 ### Real-Time & WebRTC Voice Calling
 
-- [ ] **Coturn TURN Server**: Ensure public IP address and credentials are set in `TURN_SERVER_URL`, `TURN_SERVER_USERNAME`, and `TURN_SERVER_CREDENTIAL` so voice calls can traverse strict carrier firewalls and mobile 4G/5G symmetric NATs.
-- [ ] **Redis Pub/Sub**: Set `REDIS_ENABLED=true` when running multiple backend instances behind a load balancer.
+- [ ] **STUN / Coturn TURN Server**: Configure `STUN_SERVERS` (default Google STUN) and optionally `TURN_SERVER_URL`, `TURN_SERVER_USERNAME`, `TURN_SERVER_CREDENTIAL` for strict mobile symmetric NAT traversal.
+- [ ] **Redis Mode**: Set `REDIS_ENABLED=false` for single-instance hosting (uses built-in in-memory store cleanly) or `REDIS_ENABLED=true` with `REDIS_URL` for multi-instance scaling.
 
 ---
 
 ## 4. Mobile Native App Store Builds (Android & iOS)
 
-### 1. Android Production APK / Google Play App Bundle (AAB)
-
 ```bash
 cd apps/mobile
-
-# Configure EAS credentials
 npx eas-cli login
 npx eas-cli project:init
 
-# Build Android App Bundle (AAB) for Google Play Store:
+# Android Google Play AAB (production) or APK (preview)
 npx eas-cli build --platform android --profile production
-```
 
-### 2. iOS Production App Store Build
-
-_(Requires Apple Developer Account)_
-
-```bash
-cd apps/mobile
-
-# Build iOS IPA for App Store submission:
+# iOS App Store IPA (requires Apple Developer Account)
 npx eas-cli build --platform ios --profile production
 ```
 
 ---
 
-## 5. Health Monitoring & Maintenance
+## 5. Health Monitoring, Logging & Maintenance
 
-- **Health Check Endpoint**: `GET /health` returns `200 OK` with timestamp.
-- **API Documentation**: Interactive Swagger available at `GET /api-docs`.
-- **Graceful Shutdown**: Node.js catches `SIGINT` and `SIGTERM`, drains active WebSocket connections, and closes PostgreSQL connections cleanly without data loss.
-
----
-
-## 6. Cloud Platform Hosting Options (Step-by-Step)
-
-### Option A: Railway.app (Recommended for Fast Cloud Deployment)
-Railway natively supports multi-container Docker, PostgreSQL, Redis, and WebSockets out of the box with zero DevOps:
-1. Create an account at [Railway.app](https://railway.app).
-2. Click **New Project** $\rightarrow$ **Provision PostgreSQL**.
-3. Click **Add Service** $\rightarrow$ **Provision Redis**.
-4. Click **Add Service** $\rightarrow$ **GitHub Repo** $\rightarrow$ Select `ItTeamMaaricha/zookd-messenger-project`.
-5. Under service settings:
-   - **Root Directory**: leave as `/`
-   - **Dockerfile Path**: `backend/Dockerfile`
-   - **Variables**: Reference `${{Postgres.DATABASE_URL}}` for `DATABASE_URL` and `${{Redis.REDIS_URL}}` for `REDIS_URL`. Set `NODE_ENV=production`, `ALLOW_DEV_MOCK_OTP=false`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`.
-6. Click **Generate Domain** (e.g. `zookd-api-production.up.railway.app`). Railway provisions SSL certificates and supports WebSockets automatically.
+- **Health Check Endpoint**: `GET /health` returns `200 OK` with `{ status: "healthy", timestamp }`.
+- **Interactive API Docs**: Swagger UI at `GET /api-docs`.
+- **Rich Console Logging**:
+  - `requestLogger` (`backend/src/middleware/logger.middleware.ts`) outputs color-coded HTTP method, path, status, latency, user/phone tag, and server error message.
+  - `SocketServer` (`backend/src/sockets/socket.server.ts`) logs WebSocket auth, rooms, messaging, typing, and WebRTC signaling.
+- **Graceful Shutdown**: Handles `SIGINT` and `SIGTERM`, draining HTTP/Socket.IO connections and disconnecting Prisma cleanly.
+- **Remote Demo Account Seed**: Trigger `GET` or `POST /api/v1/auth/seed-demo-accounts` to verify or re-seed test accounts.
 
 ---
 
-### Option B: DigitalOcean Droplet or Ubuntu VPS ($6 - $12/month)
-For maximum control, cost-effectiveness, and built-in WebRTC STUN/TURN:
+## 6. Standalone Web & Monorepo Client Connection
 
-1. **Provision a VPS**:
-   - Ubuntu 22.04 LTS or 24.04 LTS (minimum 2 vCPU, 2GB RAM).
-2. **Install Docker & Docker Compose**:
-   ```bash
-   sudo apt update && sudo apt install -y docker.io docker-compose-plugin git ufw
-   sudo systemctl enable --now docker
-   ```
-3. **Clone the Repository**:
-   ```bash
-   git clone git@github.com:ItTeamMaaricha/zookd-messenger-project.git /opt/zookd
-   cd /opt/zookd
-   ```
-4. **Configure Production Environment**:
-   ```bash
-   cp .env.example .env.production
-   nano .env.production
-   ```
-   *Fill in your strong JWT secrets (`openssl rand -hex 32`), database password, and your production domain.*
-5. **Start Services with Docker Compose**:
-   ```bash
-   docker compose -f infrastructure/docker/docker-compose.prod.yml --env-file .env.production up -d --build
-   ```
-6. **Set up Domain & SSL with Certbot / Nginx**:
-   ```bash
-   sudo apt install -y nginx certbot python3-certbot-nginx
-   sudo certbot --nginx -d api.yourdomain.com -d app.yourdomain.com
-   ```
-   Configure Nginx reverse proxy to forward traffic:
-   - `api.yourdomain.com` $\rightarrow$ `http://localhost:4000` (with `Upgrade` and `Connection` headers for WebSockets)
-   - `app.yourdomain.com` $\rightarrow$ `http://localhost:80` (Web SPA)
+For **Web (`apps/web` / `ItTeamMaaricha/zookd-messenger-web`)**:
+- Set `VITE_API_URL=https://zookd-messenger-project.onrender.com/api/v1` and `VITE_SOCKET_URL=https://zookd-messenger-project.onrender.com` in Vercel environment variables (or switch locally via `pnpm use:hosted` / `pnpm use:local`).
+- Because `apps/web` uses self-contained `./src/shared` and `./src/api-client` aliases, Vercel builds directly without monorepo workspace errors.
 
----
-
-### Option C: Render.com
-1. Create a **Web Service** on Render pointing to your GitHub repository.
-2. Select **Docker** environment and specify `backend/Dockerfile`.
-3. Add a **PostgreSQL** instance in the Render dashboard and link the `DATABASE_URL`.
-4. Set environment variables (`NODE_ENV=production`, `PORT=4000`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`).
-5. Render assigns an HTTPS/WSS URL (`https://zookd-backend.onrender.com`).
-
----
-
-## 7. Connecting Frontend & Mobile Apps to the Live Backend
-
-Once your backend is hosted (e.g., at `https://api.yourdomain.com`):
-
-### 1. Web Application (`apps/web`)
-Create or edit `apps/web/.env.production`:
-```env
-VITE_API_URL=https://api.yourdomain.com/api/v1
-VITE_SOCKET_URL=https://api.yourdomain.com
-```
-Rebuild and deploy:
-```bash
-npm run build
-```
-
-### 2. Mobile Application (`apps/mobile`)
-Edit `apps/mobile/app.json` or `apps/mobile/.env`:
-```env
-EXPO_PUBLIC_API_URL=https://api.yourdomain.com/api/v1
-EXPO_PUBLIC_SOCKET_URL=https://api.yourdomain.com
-```
-Generate your production Android/iOS builds:
-```bash
-npx eas-cli build --platform android --profile production
-```
+For **Mobile (`apps/mobile` / `ItTeamMaaricha/zookd-messenger-mobile`)**:
+- Set `EXPO_PUBLIC_API_URL` and `EXPO_PUBLIC_SOCKET_URL` in `apps/mobile/.env`.

@@ -1,26 +1,32 @@
-# zookd-messenger-project
+# Zookd Messenger
 
-Production-Ready Cross-Platform Messaging Application (Android, iOS, and Web) with WhatsApp UI, WebRTC Voice Calling, 100-Friend Privacy Engine, and Firebase Phone Auth.
+Production-Ready Cross-Platform Messaging Application (Android, iOS, and Web) with authentic WhatsApp UI, WebRTC Peer-to-Peer Voice Calling, Strict 100-Friend Privacy Engine, Unified Password + Google Firebase Phone Authentication, and Zero-PII Master Account Deletion.
 
-Built with a unified TypeScript monorepo, **React Native (Expo)**, **React 18 (Vite)**, **Node.js (Express)**, **PostgreSQL (Prisma ORM)**, **Socket.IO**, and **WebRTC**.
+Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **React 18 (Vite)**, **Node.js (Express)**, **PostgreSQL 16 (Prisma ORM)**, **Socket.IO**, and **WebRTC**.
+
+> **For AI Assistants**: Read [`AGENTS.md`](./AGENTS.md) first for all project rules, architectural constraints, multi-repo sync requirements, and owner instructions.
 
 ---
 
 ## 🌟 Key Features
 
-- 📱 **Phone Number Identity & OTP Authentication**: E.164 phone number formatting, Argon2id hashing, rate limiting, and dev OTP fallback.
-- 🤝 **Friend-First Messaging Model**: Users **must** become accepted friends before initiating 1-on-1 private conversations.
-- 🔒 **Strict 100-Friend Maximum Limit**: Every user account is strictly capped at 100 accepted friends, enforced atomically at the database transaction level.
-- 💬 **Real-Time Messaging**: Socket.IO transport, client-generated UUID idempotency, delivery and read receipts, typing indicators, presence, and message attachments.
-- 👥 **Group Conversations**: Group creation with friends-only member restriction, role management (Admins/Members), and ownership transfer.
-- 📁 **Participant-Specific Chat Archiving**: Users can archive chats independently without affecting the status for other participants.
-- 📞 **WebRTC Peer-to-Peer Audio Calling**: P2P audio calls with Socket.IO signaling, STUN/TURN fallback support (RFC 5766), active call timers, and mute controls.
+- 📱 **Unified Phone Identity, Password & Firebase OTP Auth**:
+  - E.164 international phone numbers with 200+ country code selector (preserving test numbers like `0000000001`).
+  - Returning logins use **Phone Number + Password** (Argon2id hashed) for instant login without SMS waiting.
+  - Registration and Self-Service Password Reset verify phone ownership via **Google Firebase Phone Auth** (10,000 free global SMS/month) or custom HTTP / Twilio / dev mock OTP (`devOtp` autofill banner when `ALLOW_DEV_MOCK_OTP=true`).
+- 🤝 **Friend-First Messaging Model**: Users **must** become accepted friends before initiating 1-on-1 private conversations or calls.
+- 🔒 **Strict 100-Friend Maximum Limit**: Every user account is strictly capped at 100 accepted friends, enforced atomically at the PostgreSQL transaction level for both sender and recipient.
+- 💬 **Real-Time Messaging**: Socket.IO transport with live message delivery, typing indicators (`typing:start`/`typing:stop`), online presence, client-generated UUID idempotency, delivery/read receipts, 15-minute edit window, "Delete for Me", "Delete for Everyone" (24h window), and media attachments.
+- 👥 **Group Conversations**: Group creation with friends-only member restriction (up to 200 members), role management (Admins/Members), and automatic admin promotion.
+- 📁 **Participant-Specific Chat Archiving**: Users can archive chats independently without affecting other participants.
+- 📞 **WebRTC Peer-to-Peer Audio Calling**: P2P audio calls with Socket.IO SDP/ICE signaling, Google STUN / Coturn TURN fallback (RFC 5766), active call timers, mute/speaker controls, and chat header call button on Web & Mobile. *(By design, Stories/Status and Video Calling are excluded).*
+- 🎨 **Centralized Branding (`BrandLogo`)**: Single master brand config (`packages/shared/src/constants/brand.ts`) powering both Web and Mobile logos, names, taglines, and colors.
 - 🗑️ **MASTER PERMANENT ACCOUNT DELETION (Highest Priority)**:
   - Accessible via Settings: **"Permanently Delete My Account"**.
-  - Re-authenticates with OTP and requires exact confirmation phrase: `DELETE MY ACCOUNT PERMANENTLY`.
-  - Atomically hard-deletes user record, cascades through profile, sessions, friend relationships, group memberships, call logs, and messages.
-  - Deletes physical media files from disk/S3 and purges Redis cache keys.
-  - Zero PII retained; anonymous audit record stores only execution counters.
+  - Re-authenticates with OTP (`ACCOUNT_DELETION`) and requires exact confirmation phrase: `DELETE MY ACCOUNT PERMANENTLY`.
+  - Atomically hard-deletes user record, cascading through profile, sessions, friend relationships, group memberships, call logs, and messages.
+  - Deletes physical media files from disk/S3 and purges cache keys.
+  - Zero PII retained; anonymous audit record (`AccountDeletionAudit`) stores only execution counters.
   - **Operator cannot recover data.**
 
 ---
@@ -30,12 +36,13 @@ Built with a unified TypeScript monorepo, **React Native (Expo)**, **React 18 (V
 | Layer                 | Technologies                                                  |
 | --------------------- | ------------------------------------------------------------- |
 | **Mobile App**        | React Native, Expo SDK 52, Expo Router, TypeScript            |
-| **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, TypeScript         |
-| **Backend**           | Node.js, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod     |
-| **Database**          | PostgreSQL 16 (with UUIDs, cascades, compound unique indexes) |
-| **Caching & PubSub**  | Redis 7 (with graceful in-memory fallback)                    |
-| **Real-Time & Audio** | Socket.IO, WebRTC (STUN / Coturn TURN server)                 |
-| **Monorepo Tooling**  | pnpm workspaces, Turborepo, Vitest                            |
+| **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, Firebase Auth SDK  |
+| **Backend**           | Node.js 20, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod  |
+| **Database**          | PostgreSQL 16 (Neon.tech in prod / local PG on port `5433` or Docker) |
+| **Caching & PubSub**  | Redis 7 (optional; resilient built-in in-memory fallback via `REDIS_ENABLED=false`) |
+| **Real-Time & Audio** | Socket.IO, WebRTC (Google STUN / Coturn TURN)                 |
+| **Hosting Stack**     | Render (Docker API), Neon.tech (Postgres), Vercel (Web SPA)   |
+| **Monorepo Tooling**  | pnpm 12 workspaces, Turborepo, Vitest, tsx                    |
 
 ---
 
@@ -43,31 +50,34 @@ Built with a unified TypeScript monorepo, **React Native (Expo)**, **React 18 (V
 
 ```
 messenger/
+├── AGENTS.md                    # Complete project instructions & rules for future AI assistants
+├── Dockerfile                   # Root multi-stage Docker build (used by Render deployment)
+├── render.yaml                  # Render.com service blueprint
 ├── apps/
-│   ├── web/                     # React 18 / Vite 3-column desktop & web client
+│   ├── web/                     # React 18 / Vite 3-column WhatsApp-style web client (also synced to zookd-messenger-web)
 │   │   ├── src/
-│   │   │   ├── components/      # ChatList, ChatWindow, FriendsModal, AudioCallModal, SettingsModal
+│   │   │   ├── components/      # AuthScreen, BrandLogo, ChatList, ChatWindow, SidebarRail, FriendsModal, AudioCallModal, SettingsModal
 │   │   │   ├── context/         # AuthContext, SocketContext
-│   │   │   └── App.tsx
-│   │   ├── package.json
-│   │   └── vite.config.ts
-│   └── mobile/                  # React Native / Expo cross-platform mobile client
-│       ├── app/
-│       │   ├── (auth)/          # login.tsx, otp.tsx
-│       │   ├── (tabs)/          # index.tsx (Chats), friends.tsx, archived.tsx, settings.tsx
-│       │   ├── chat/[id].tsx    # Chat Room
-│       │   ├── call/[id].tsx    # WebRTC Audio Call Screen
-│       │   └── group/new.tsx    # New Group Modal
-│       ├── app.json
-│       └── package.json
+│   │   │   ├── lib/             # firebase.ts (Phone Auth + invisible reCAPTCHA)
+│   │   │   ├── shared/          # Standalone copy of @messenger/shared for Vercel builds
+│   │   │   └── api-client/      # Standalone copy of @messenger/api-client for Vercel builds
+│   │   ├── .env.hosted          # Hosted Render API target preset
+│   │   ├── .env.local-dev       # Local backend target preset
+│   │   └── vite.config.ts       # Local dev server & /api, /socket.io proxy
+│   └── mobile/                  # React Native / Expo mobile client (also synced to zookd-messenger-mobile)
+│       ├── app/                 # (auth)/login.tsx, otp.tsx, (tabs)/index,friends,archived,settings, chat/[id], call/[id], group/new
+│       ├── components/          # BrandLogo.tsx
+│       ├── lib/                 # firebase.ts
+│       ├── metro.config.js      # Monorepo workspace resolution for Metro bundler
+│       └── app.json
 ├── backend/                     # Node.js / Express / Socket.IO API
 │   ├── src/
-│   │   ├── config/              # Validated environment configuration (env.ts)
+│   │   ├── config/              # Validated env config (env.ts with booleanEnv parser)
 │   │   ├── database/            # Prisma client singleton
-│   │   ├── middleware/          # Auth, Validation, Rate-Limiting, Error Handling
+│   │   ├── middleware/          # Auth, Validation, Rate-Limiting, ANSI Color Request Logger, Error Handler
 │   │   ├── modules/
-│   │   │   ├── auth/            # Phone OTP authentication & JWT token rotation
-│   │   │   ├── users/           # User profile & user search
+│   │   │   ├── auth/            # Login, Register, Reset Password, Send/Verify OTP, Firebase Verify, Demo Seed endpoint
+│   │   │   ├── users/           # User profile, privacy settings & user search
 │   │   │   ├── friends/         # 100-friend limit atomic transaction engine
 │   │   │   ├── conversations/   # 1-on-1 private chat with friend validation
 │   │   │   ├── messages/        # Real-time messages, edits, deletes, receipts
@@ -76,88 +86,56 @@ messenger/
 │   │   │   ├── calls/           # WebRTC call history & signaling endpoints
 │   │   │   ├── account-deletion/# MASTER PERMANENT ACCOUNT DELETION ORCHESTRATOR
 │   │   │   └── media/           # Media upload & validation
-│   │   ├── sockets/             # Socket.IO connection handler & WebRTC signaling
-│   │   ├── app.ts               # Express app configuration & Swagger documentation
-│   │   └── server.ts            # HTTP + Socket.IO server entrypoint
+│   │   ├── services/            # seed.service.ts (auto-seed), sms.service.ts, storage.service.ts, redis.service.ts
+│   │   ├── sockets/             # Socket.IO server with formatted event logging & WebRTC signaling
+│   │   ├── app.ts               # Express app, dynamic CORS (.vercel.app + localhost), Swagger (/api-docs)
+│   │   └── server.ts            # HTTP + Socket.IO entrypoint (auto-seeds demo accounts)
 │   ├── prisma/
 │   │   ├── schema.prisma        # Complete PostgreSQL relational schema
-│   │   └── seed.ts              # Seed script with test users & friendships
-│   ├── tests/                   # Automated Vitest integration test suite
-│   └── package.json
+│   │   └── seed.ts              # CLI seed script with 5 test users & friendships
+│   └── tests/                   # Vitest unit tests + full-backend-audit.ts integration script
 ├── packages/
-│   ├── shared/                  # Shared Zod schemas, constants, types (100 limit)
-│   └── api-client/              # Universal REST API & Socket.IO client SDK
+│   ├── shared/                  # Shared Zod schemas, constants (MAX_FRIENDS_LIMIT = 100, BRAND_CONFIG), types
+│   └── api-client/              # Universal REST API & Socket.IO client SDK (unwraps server error messages)
 ├── infrastructure/
-│   ├── docker/                  # Docker Compose (PostgreSQL, Redis, MinIO, Coturn)
-│   └── coturn/                  # Coturn TURN/STUN configuration (RFC 5766)
-├── docs/                        # Complete technical documentation suite
-├── .env.example
-├── pnpm-workspace.yaml
-├── turbo.json
-└── README.md
+│   ├── docker/                  # Docker Compose (PostgreSQL, Redis, MinIO, Coturn, prod compose)
+│   ├── coturn/                  # Coturn TURN/STUN configuration (RFC 5766)
+│   └── postgres/                # Auto-managed local PostgreSQL data directory (port 5433)
+├── scripts/
+│   ├── dev.sh                   # One-command full-stack launcher
+│   ├── ensure-db.sh             # Auto-starts local PostgreSQL on port 5433
+│   └── generate_user_guide_pdf.py # Generates docs/USER_GUIDE.pdf
+└── docs/                        # Complete technical documentation & user manual
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Getting Started (Local Development)
 
 ### 1. Prerequisites
 
-- **Node.js**: v18.0.0 or higher (v20+ recommended)
-- **pnpm**: v9.0.0 or higher
-- **PostgreSQL**: 15+ (or Docker)
-- **Redis** _(Optional)_: Redis 7 (includes in-memory fallback for local development)
+- **Node.js**: v20+ recommended (v18+ minimum)
+- **pnpm**: v12+ (`npm install -g pnpm@12.19.0`)
+- **PostgreSQL**: Local `pg_ctl`/`postgres` binaries (auto-started on port `5433` by `scripts/ensure-db.sh`) **or** Docker Compose
 
-### 2. Environment Configuration
-
-Copy `.env.example` to `.env`:
-
-```bash
-cp .env.example .env
-```
-
-Ensure `DATABASE_URL` points to your PostgreSQL instance:
-
-```env
-DATABASE_URL=postgresql://messenger:messenger_password@localhost:5432/messenger_db?schema=public
-ALLOW_DEV_MOCK_OTP=true
-```
-
-### 3. Start Infrastructure (Docker Compose)
-
-```bash
-docker compose -f infrastructure/docker/docker-compose.yml up -d
-```
-
-_Starts PostgreSQL on port 5432, Redis on 6379, MinIO on 9000/9001, and Coturn on 3478._
-
-### 4. Install Dependencies
+### 2. Quick One-Command Startup
 
 ```bash
 pnpm install
-```
-
-### 5. Database Migrations & Seeding
-
-```bash
-# Push schema to database
-pnpm --filter @messenger/backend db:migrate
-
-# Seed development test data (Alice, Bob, Charlie)
-pnpm db:seed
-```
-
-### 6. Run the Entire Project
-
-```bash
-# Run all services concurrently (backend, web, mobile)
 pnpm dev
 ```
 
-Alternatively, run services individually:
+`pnpm dev` executes `scripts/dev.sh`, which automatically:
+1. Configures `ANDROID_HOME` for Android Studio emulators if installed.
+2. Copies `.env.example` $\rightarrow$ `.env` $\rightarrow$ `backend/.env` if missing.
+3. Starts local PostgreSQL on port `5433` via `scripts/ensure-db.sh`.
+4. Builds `@messenger/shared` and `@messenger/api-client`, generates Prisma client, pushes schema, and seeds demo accounts.
+5. Starts **Backend (`http://localhost:4000`)**, **Web (`http://localhost:5173`)**, and **Expo Metro (`http://localhost:8081`)** concurrently.
+
+### 3. Running Services Individually
 
 ```bash
-# Start Backend API & WebSocket Server (Port 4000)
+# Start Backend API & WebSocket Server (auto-starts local PostgreSQL on 5433)
 pnpm dev:backend
 
 # Start Web Application (Port 5173)
@@ -167,70 +145,92 @@ pnpm dev:web
 pnpm dev:mobile
 ```
 
+### 4. Switching Web App Between Local & Hosted Backends
+
+```bash
+# Point local web app (http://localhost:5173) to the hosted Render backend
+pnpm use:hosted
+
+# Point local web app back to your local backend (http://localhost:4000)
+pnpm use:local
+```
+
+---
+
+## 👤 Demo & QA Accounts
+
+All databases (local via `pnpm db:seed` and hosted on startup via `seedDemoAccounts()` or `GET /api/v1/auth/seed-demo-accounts`) are seeded with 5 ready-to-use test accounts:
+
+| User | Country Code | Phone Number | Password (`ALLOW_DEV_MOCK_OTP=true`) |
+| :--- | :--- | :--- | :--- |
+| **Alice Johnson** | 🇺🇸 `+1` | `0000000001` (`+10000000001`) | `password123` or `Password123!` |
+| **Alice (QA Test)** | 🇺🇸 `+1` | `000000001` (`+1000000001`) | `password123` or `Password123!` |
+| **Bob Smith** | 🇺🇸 `+1` | `0000000002` (`+10000000002`) | `password123` or `Password123!` |
+| **Charlie Davis** | 🇺🇸 `+1` | `0000000003` (`+10000000003`) | `password123` or `Password123!` |
+| **Shashank** | 🇮🇳 `+91` | `8004669175` (`+918004669175`) | `password123` or `Password123!` |
+
+> In development (`ALLOW_DEV_MOCK_OTP=true`), OTP requests return `devOtp` on screen with a **Tap to autofill** banner, and `123456` also works as a dev bypass code.
+
 ---
 
 ## 📱 Running on Native Platforms
 
 ### Web Browser
-
 Open [http://localhost:5173](http://localhost:5173).
 
-### Android (Expo)
+### Android Emulator / Device (Expo)
+On Android emulators, `apps/mobile/app/_layout.tsx` automatically rewrites `localhost` to `10.0.2.2` so local API and Socket.IO traffic reaches your host machine backend cleanly.
 
 ```bash
 cd apps/mobile
-npx expo run:android
-# Or scan the QR code using the Expo Go app on your Android device
+npx expo start --android
+# Or native build: npx expo run:android
 ```
 
 ### iOS (Expo)
-
 ```bash
 cd apps/mobile
 npx expo run:ios
-# Requires macOS with Xcode installed, or scan QR code via Expo Go on iOS
+# Or scan QR code via Expo Go
 ```
 
 ---
 
-## 🧪 Automated Testing
-
-Execute the automated test suite verifying:
-
-- Mandatory strict 100-friend limit atomic enforcement
-- Rejection of messaging between strangers (friendship prerequisite)
-- Master Account Deletion cascade and zero-PII audit record
-- Participant-specific chat archiving
+## 🧪 Automated Testing & Audits
 
 ```bash
+# Run unit tests across workspace (Vitest)
 pnpm test
+
+# Run full end-to-end backend integration audit (requires running backend on port 4000)
+npx tsx backend/tests/full-backend-audit.ts
 ```
+
+Verified suites cover:
+- Mandatory strict 100-friend limit atomic enforcement (`friend-limit.test.ts`)
+- Rejection of messaging between strangers (`messaging-rules.test.ts`)
+- Password hashing, validation schemas & Firebase verification (`auth-password.test.ts`)
+- SMS service providers & E.164 normalization (`sms-service.test.ts`)
+- Real-time Socket.IO broadcasts, typing status & idempotency (`realtime-socket.test.ts`)
+- Master Account Deletion cascade & zero-PII audit record (`account-deletion.test.ts`)
+- Live HTTP/WebSocket end-to-end audit (`full-backend-audit.ts`)
 
 ---
 
 ## 📖 In-Depth Documentation
 
-Detailed architectural and operational documentation is available in the [`docs/`](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs) folder:
-
-- [System Architecture](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/architecture/SYSTEM_ARCHITECTURE.md)
-- [Database Schema & ERD](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/database/DATABASE_SCHEMA.md)
-- [Phone OTP Authentication](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/authentication/PHONE_OTP_FLOW.md)
-- [100-Friend Limit & Relationship Engine](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/friend-system/FRIEND_LIMIT_100.md)
-- [Real-Time Messaging Pipeline](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/messaging/REALTIME_MESSAGING.md)
-- [WebRTC Audio Calling](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/audio-calling/WEBRTC_AUDIO_CALLING.md)
-- [Master Permanent Account Deletion](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/account-deletion/MASTER_DELETE_ACCOUNT.md)
-- [Security & Threat Model](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/security/SECURITY_AND_PRIVACY.md)
-- [Deployment Guide](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/deployment/DEPLOYMENT_GUIDE.md)
-- [Testing Strategy](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/testing/TESTING_STRATEGY.md)
-- [Implementation Status](file:///home/moon/Documents/Dev-Projects/zookd/messenger/docs/IMPLEMENTATION_STATUS.md)
-
----
-
-## 🔒 Master Permanent Account Deletion Guarantee
-
-The application operator guarantees that once a user executes **Permanently Delete My Account** with phone OTP re-verification and the exact phrase `DELETE MY ACCOUNT PERMANENTLY`:
-
-1. All database records (profile, friendships, requests, receipts, calls) are hard-deleted via PostgreSQL cascade.
-2. Physical avatar and attachment files are unlinked from disk/S3.
-3. Active WebSocket connections and Redis presence keys are purged.
-4. **No personal data is retained or recoverable.**
+- **[AI Instructions & Project Rules](./AGENTS.md)** — Complete specification & context for future AI assistants
+- **[User Guide (Markdown)](./docs/USER_GUIDE.md)** & **[User Guide (PDF)](./docs/USER_GUIDE.pdf)**
+- **[Unified Authentication & Firebase Guide](./docs/AUTHENTICATION_AND_FIREBASE.md)**
+- **[100% Free Production Hosting Guide](./docs/deployment/FREE_HOSTING_GUIDE.md)**
+- **[Production Deployment & Operations Guide](./docs/deployment/DEPLOYMENT_GUIDE.md)**
+- **[System Architecture](./docs/architecture/SYSTEM_ARCHITECTURE.md)**
+- **[Database Schema & ERD](./docs/database/DATABASE_SCHEMA.md)**
+- **[Phone OTP Flow](./docs/authentication/PHONE_OTP_FLOW.md)**
+- **[100-Friend Limit & Relationship Engine](./docs/friend-system/FRIEND_LIMIT_100.md)**
+- **[Real-Time Messaging Pipeline](./docs/messaging/REALTIME_MESSAGING.md)**
+- **[WebRTC Audio Calling](./docs/audio-calling/WEBRTC_AUDIO_CALLING.md)**
+- **[Master Permanent Account Deletion](./docs/account-deletion/MASTER_DELETE_ACCOUNT.md)**
+- **[Security & Threat Model](./docs/security/SECURITY_AND_PRIVACY.md)**
+- **[Testing Strategy](./docs/testing/TESTING_STRATEGY.md)**
+- **[Implementation Status](./docs/IMPLEMENTATION_STATUS.md)**

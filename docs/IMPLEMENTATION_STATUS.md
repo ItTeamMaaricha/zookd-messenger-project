@@ -4,27 +4,51 @@
 
 | Phase | Description | Status |
 |---|---|---|
-| **Phase 1** | Monorepo & Configuration (pnpm, Turbo, TypeScript) | ✅ Complete |
-| **Phase 2** | Database Architecture & Prisma Schema (PostgreSQL) | ✅ Complete |
+| **Phase 1** | Monorepo & Configuration (pnpm 12, Turborepo, TypeScript) | ✅ Complete |
+| **Phase 2** | Database Architecture & Prisma Schema (PostgreSQL 16) | ✅ Complete |
 | **Phase 3** | Shared Contracts & API Client SDK (`@messenger/shared`, `@messenger/api-client`) | ✅ Complete |
 | **Phase 4** | Authentication & Phone OTP Lifecycle (Argon2id, JWT, Dev fallback) | ✅ Complete |
 | **Phase 5** | Strict 100-Friend Relationship Engine (Atomic DB transactions) | ✅ Complete |
-| **Phase 6** | Real-Time Messaging & Idempotency (Socket.IO, Receipts, Edit, Delete) | ✅ Complete |
+| **Phase 6** | Real-Time Messaging & Idempotency (Socket.IO, Typing Status, Receipts, Edit, Delete) | ✅ Complete |
 | **Phase 7** | Group Chat System (Friend-only membership, Roles) | ✅ Complete |
 | **Phase 8** | Participant-Specific Chat Archiving | ✅ Complete |
-| **Phase 9** | WebRTC Audio Calling (Signaling, STUN/TURN, Active states) | ✅ Complete |
+| **Phase 9** | WebRTC Audio Calling (Signaling, STUN/TURN, Active states, Header call button) | ✅ Complete |
 | **Phase 10** | MASTER PERMANENT ACCOUNT DELETION (Hard delete, Zero-PII audit) | ✅ Complete |
-| **Phase 11** | Responsive Web Application (WhatsApp/Messenger 3-column layout) | ✅ Complete |
-| **Phase 12** | Mobile Application (Expo SDK 52, Android, iOS, Expo Web) | ✅ Complete |
-| **Phase 13** | Automated QA & Integration Tests | ✅ Complete |
-| **Phase 14** | Complete Documentation & Deployment Guides | ✅ Complete |
+| **Phase 11** | Responsive Web Application (WhatsApp 3-column layout, Centralized `BrandLogo`) | ✅ Complete |
+| **Phase 12** | Mobile Application (Expo SDK 52, Android, iOS, `metro.config.js`, `10.0.2.2` host mapping) | ✅ Complete |
+| **Phase 13** | Automated QA, Unit Tests & Live Integration Audit (`Vitest` + `full-backend-audit.ts`) | ✅ Complete |
+| **Phase 14** | Complete Documentation, User Guide PDF & Deployment Guides | ✅ Complete |
 | **Phase 15** | Unified Password + Google Firebase Phone Auth & Self-Service Reset | ✅ Complete |
+| **Phase 16** | Production Cloud Hosting (Render + Neon + Vercel), Auto-Seeding, Console Logging & Env Toggles | ✅ Complete |
+
+---
+
+## Recent Engineering Updates (Phase 16)
+
+1. **Free Production Hosting Live Architecture**:
+   - **Backend (`ItTeamMaaricha/zookd-messenger-project`)**: Deployed via root `Dockerfile` and `render.yaml` on Render (`https://zookd-messenger-project.onrender.com`), with auto Prisma schema push on container start (`npx prisma db push --skip-generate`) and pnpm 12 `allowBuilds` support.
+   - **Database**: Hosted on Neon.tech Serverless PostgreSQL 16 (and local dev PostgreSQL auto-managed on port `5433` via `scripts/ensure-db.sh`).
+   - **Web Client (`ItTeamMaaricha/zookd-messenger-web`)**: Self-contained with synced `apps/web/src/shared` and `apps/web/src/api-client` for clean Vercel deployment without `workspace:*` resolution issues.
+   - **Dynamic CORS**: Express & Socket.IO dynamically allow `localhost`, `127.0.0.1`, `*.vercel.app`, and `CORS_ORIGINS`.
+2. **Idempotent Startup Demo Seeding & Remote Seed Endpoint**:
+   - `backend/src/services/seed.service.ts` (`seedDemoAccounts()`) automatically seeds all 5 test accounts (`Alice Johnson +10000000001`, `Alice QA +1000000001`, `Bob Smith +10000000002`, `Charlie Davis +10000000003`, `Shashank +918004669175`) on backend startup.
+   - `ALL /api/v1/auth/seed-demo-accounts` allows triggering or verifying seeding on hosted environments.
+   - Dev login (`loginWithPassword`) accepts both `password123` and `Password123!` interchangeably when `ALLOW_DEV_MOCK_OTP=true`.
+3. **Environment & Developer Ergonomics**:
+   - Added `pnpm use:hosted` and `pnpm use:local` scripts in root `package.json` to switch `apps/web/.env` between Render and `http://localhost:4000`.
+   - Fixed `backend/src/config/env.ts` boolean parsing (`booleanEnv`) so `REDIS_ENABLED=false` uses the in-memory cache cleanly without `ECONNREFUSED 127.0.0.1:6379` log spam.
+   - Added color-coded HTTP request logging (`backend/src/middleware/logger.middleware.ts`) and formatted Socket.IO / WebRTC event logging (`backend/src/sockets/socket.server.ts`).
+   - Preserved leading-zero test numbers (`0000000001`) in `formatToE164()` and unwrapped server validation/auth error messages in `MessengerApiClient.extractError()`.
+   - Saved complete project owner instructions & architectural rules in `AGENTS.md`.
+
+---
 
 ## Verified Business Constraints
-1. **100-Friend Limit**: Confirmed atomic transaction checks on both sender and recipient capacities.
-2. **Facebook-Style Friendship Prerequisite**: Verified that non-friends cannot initiate conversations or transmit messages.
-3. **Master Account Deletion**: Confirmed hard deletion of user, sessions, profile, attachments, and absence of PII in audit records.
-4. **Mandatory Password Login**: Confirmed returning users authenticate directly via phone + password without SMS delay.
-5. **Self-Service Password Reset**: Confirmed users reset forgotten passwords securely with SMS OTP verification.
-6. **Google Firebase Integration**: Documented and verified zero-cost global SMS auth pipeline with Firebase Phone Auth.
 
+1. **100-Friend Limit**: Confirmed atomic transaction checks on both sender and recipient capacities (`tests/friend-limit.test.ts`).
+2. **Facebook-Style Friendship Prerequisite**: Verified that non-friends cannot initiate conversations or transmit messages (`tests/messaging-rules.test.ts`).
+3. **Master Account Deletion**: Confirmed hard deletion of user, sessions, profile, attachments, and absence of PII in audit records (`tests/account-deletion.test.ts`).
+4. **Mandatory Password Login**: Confirmed returning users authenticate directly via phone + password without SMS delay (`tests/auth-password.test.ts`).
+5. **Self-Service Password Reset**: Confirmed users reset forgotten passwords securely with SMS OTP verification.
+6. **Google Firebase Integration**: Verified Firebase Phone Auth integration on web/mobile alongside backend token verification and dev OTP fallback.
+7. **Full-Stack Integration Audit**: End-to-end REST + Socket.IO audit script (`backend/tests/full-backend-audit.ts`) verified live flows across health, auth, friendships, messaging, groups, archiving, and permanent account deletion.

@@ -1,0 +1,156 @@
+# AGENTS.md — Zookd Messenger Project Instructions & Context for Future AI
+
+> **Read this file first.** This document preserves **all product requirements, architectural rules, UI/UX standards, bug-fix lessons, operational workflows, and explicit instructions** given by the project owner (`Shashank`) across development sessions so any future AI coding assistant can continue work seamlessly without regressions or repeated mistakes.
+
+---
+
+## 1. Core Product Identity & Non-Negotiable Rules
+
+### 1.1 Application Identity & Branding
+- **Application Name**: **Zookd Messenger** (`zookd messenger`)
+- **Centralized Branding Requirement**:
+  - Brand identity MUST remain centralized so changing app name, tagline, colors, or logo SVG in one place updates both Web and Mobile apps.
+  - **Master Config**: [`packages/shared/src/constants/brand.ts`](packages/shared/src/constants/brand.ts) (`BRAND_CONFIG`) and synced [`apps/web/src/shared/constants/brand.ts`](apps/web/src/shared/constants/brand.ts).
+  - **Web Component**: [`apps/web/src/components/brand/BrandLogo.tsx`](apps/web/src/components/brand/BrandLogo.tsx)
+  - **Mobile Component**: [`apps/mobile/components/BrandLogo.tsx`](apps/mobile/components/BrandLogo.tsx)
+- **Target Platforms (All connected to shared PostgreSQL + Express + Socket.IO APIs)**:
+  1. **Android** (React Native + Expo SDK 52 + Expo Router)
+  2. **iOS** (React Native + Expo SDK 52 + Expo Router)
+  3. **Web Browser** (React 18 + Vite + TailwindCSS)
+
+### 1.2 UI / UX Direction
+- **WhatsApp-Inspired UI**: The UI across both Web and Mobile MUST look and feel like **WhatsApp** (dark theme `#111b21` / `#202c33`, WhatsApp teal-green `#00a884` primary accent, 3-column desktop web layout, clean message bubbles, delivery/read tick states, inline chat audio call button).
+  - *(Historical note: Yellow was briefly requested during early prototyping, then superseded by the explicit instruction: **"make UI of this app to look like whats app"**. Keep WhatsApp styling `#00a884` consistently).*
+- **Voice Calling UI Requirement**: Every private 1-on-1 chat header MUST include an accessible **Voice/Audio Call button** on both Web and Mobile.
+
+### 1.3 Strictly Included vs. Excluded Features
+- **Included Features**:
+  - 1-on-1 real-time messaging (WebSocket instant updates, typing indicators `typing:start` / `typing:stop`, online presence, delivery & read receipts, message editing within 15 min, "Delete for Me", "Delete for Everyone" within 24h, media uploads).
+  - Peer-to-peer **WebRTC Audio Calling** (with Socket.IO SDP/ICE signaling, Google STUN / Coturn TURN fallback, mute, speaker toggle on mobile, timer, call history).
+  - **Group Conversations** (up to 200 members, **friends-only membership restriction**, Admin/Member roles).
+  - **Participant-Specific Chat Archiving** (archiving a chat hides it only for the archiving user; other participants are unaffected).
+- **Explicitly Excluded Features (DO NOT ADD unless asked)**:
+  - **NO Stories / Status feature**
+  - **NO Video Calling feature** ("for now")
+
+### 1.4 Privacy & Relationship Constraints
+1. **Strict 100-Friend Limit**:
+   - Every user account can have at most **100 accepted friends** (`MAX_FRIENDS_LIMIT = 100`).
+   - Enforced atomically inside PostgreSQL transactions on BOTH sender and recipient when accepting friend requests (preventing race conditions).
+2. **Facebook-Style Friendship Prerequisite**:
+   - Users **MUST** become accepted friends before they can create a 1-on-1 private conversation, send messages, or call each other.
+   - Strangers cannot message each other; enforced on both REST API and Socket.IO layers.
+
+### 1.5 Authentication, Phone Identity & Password Flows
+- **Phone Number Root Identity (E.164)**:
+  - Users sign up and sign in using their **Country Code selector dropdown** + phone number formatted to E.164 (`formatToE164`).
+  - **Important Bug-Fix Rule**: `formatToE164` MUST preserve leading-zero test numbers (e.g. `+1` + `0000000001` $\rightarrow$ `+10000000001`, only stripping a single trunk `0` when > 10 digits without `00`).
+- **Unified Auth Architecture**:
+  - **Sign Up**: Country code + phone number $\rightarrow$ 6-digit OTP verification (Google Firebase Phone Auth primary + backend SMS/OTP fallback) + **User sets Password** (min 6 chars) + optional Display Name (`POST /api/v1/auth/register`).
+  - **Returning Login**: Phone number + **Password** (`POST /api/v1/auth/login`) so returning logins never wait on SMS delivery.
+  - **Forgot / Reset Password**: Phone number $\rightarrow$ checks account exists (`RESET_PASSWORD` purpose) $\rightarrow$ verifies OTP $\rightarrow$ sets new password (`POST /api/v1/auth/reset-password`) & logs user in cleanly.
+  - **Google Firebase Phone Auth**: Free global SMS delivery (10,000 verifications/month) via `firebase/auth` (web reCAPTCHA + mobile `google-services.json`), exchanging `idToken` at `POST /api/v1/auth/firebase-verify`. Also supports zero-cost `custom_http` Android SMS gateway or Twilio/AWS SNS.
+  - **Dev / Testing OTP UX**: When `ALLOW_DEV_MOCK_OTP=true`, backend returns `devOtp` in `/auth/send-otp` response and web/mobile UI displays a **"Demo OTP Code / Tap to autofill"** banner + **"⚡ Get Instant Test Code"** button so testing works without paying for SMS. Backend also accepts `123456` in dev mode.
+  - **Human-Readable Error Unwrapping**: `MessengerApiClient.extractError()` unwraps `error.response.data.message` so UI displays exact server messages instead of raw Axios strings like `Request failed with status code 400`.
+
+### 1.6 MASTER PERMANENT ACCOUNT DELETION (Highest Priority)
+- Every user MUST have a **"Permanently Delete My Account"** button in Settings.
+- Requires **OTP re-authentication** (`POST /api/v1/account-deletion/request`) AND exact typed confirmation phrase: **`DELETE MY ACCOUNT PERMANENTLY`** (`POST /api/v1/account-deletion/confirm`).
+- **Zero-PII Irreversible Purge Guarantee**:
+  - Atomically hard-deletes user record in PostgreSQL, cascading through profile, sessions, friendships, friend requests, receipts, call logs, and push tokens.
+  - Transfers Group Admin role (or deletes empty groups), deletes 1-on-1 private conversations, deletes physical avatars and attachments from disk/S3, purges Redis/in-memory cache keys, and disconnects active sockets.
+  - Creates **only** an anonymous `AccountDeletionAudit` record containing UUID `jobId`, timestamps, and aggregate counts — **ZERO PII**.
+  - **The operator MUST NOT be able to recover any deleted user data.** Account resets cleanly as if it never existed.
+
+---
+
+## 2. Repository Architecture, Standalone Sync & Git Rules
+
+### 2.1 Multi-Repo Synchronization Topology
+This workspace contains **three Git repositories** tied to separate GitHub remotes (all kept on `main`):
+
+| Path | GitHub Remote | Purpose |
+| :--- | :--- | :--- |
+| `/` (Monorepo Root) | `git@github.com:ItTeamMaaricha/zookd-messenger-project.git` | Full monorepo (Backend, Shared, API Client, Docs, Infra, Scripts, Render Docker deploy) |
+| `/apps/web` | `git@github.com:ItTeamMaaricha/zookd-messenger-web.git` | Standalone React/Vite web repo deployed directly on Vercel |
+| `/apps/mobile` | `git@github.com:ItTeamMaaricha/zookd-messenger-mobile.git` | Standalone React Native / Expo mobile repo |
+
+### 2.2 CRITICAL: Vercel & Standalone `apps/web` Rule
+- When Vercel builds `ItTeamMaaricha/zookd-messenger-web`, it does **not** have access to monorepo sibling directories (`../../packages/*`), and `npm install` fails if `package.json` contains `"workspace:*"` references.
+- **Therefore, `apps/web` is intentionally self-contained**:
+  - `apps/web/vite.config.ts` aliases `@messenger/shared` $\rightarrow$ `./src/shared` and `@messenger/api-client` $\rightarrow$ `./src/api-client`.
+  - `apps/web/tsconfig.json` & `apps/web/package.json` use local path aliases rather than `workspace:*`.
+  - **Rule for Future AI**: Whenever you modify `packages/shared/` or `packages/api-client/`, **ALWAYS mirror/sync those changes into `apps/web/src/shared/` and `apps/web/src/api-client/`** and verify standalone `apps/web` builds cleanly (`cd apps/web && npm run build`).
+- Maintain clean `.gitignore` files in **all three repos** (ignoring `node_modules`, `dist`, `.env`, uploads, build artifacts). Do not push secrets or `.env` files to GitHub.
+
+### 2.3 Expo / Mobile Monorepo Resolution Rule
+- Mobile uses `apps/mobile/metro.config.js` configured with `watchFolders` (monorepo root) and `nodeModulesPaths` (both `apps/mobile/node_modules` and root `node_modules`) so `pnpm dev:mobile` works cleanly under pnpm symlinks.
+- `apps/mobile/app/_layout.tsx` uses `resolveHostUrl()` to automatically translate `localhost` $\rightarrow$ `10.0.2.2` on Android so Android Studio emulators reach the local backend automatically.
+
+---
+
+## 3. Local Development, Database & Environment Switching
+
+### 3.1 One-Command Startup & Auto-Database Engine
+- **`pnpm dev`**: Executes `scripts/dev.sh`, which:
+  1. Auto-detects `ANDROID_HOME` (`~/Android/Sdk` or `~/Android/sdk`) and adds `platform-tools` + `emulator` to `PATH`.
+  2. Copies `.env` to `backend/.env` (creating `.env` from `.env.example` if absent).
+  3. Runs `scripts/ensure-db.sh` to auto-initialize/start local PostgreSQL on **port `5433`** (`infrastructure/postgres/data`, clearing any stale `postmaster.pid`).
+  4. Builds `@messenger/shared`, `@messenger/api-client`, generates Prisma client, pushes schema, and runs `db:seed`.
+  5. Starts Backend (`4000`), Web (`5173`), and Expo Metro (`8081`) via Turborepo.
+- **`pnpm dev:backend`**: Runs `bash scripts/ensure-db.sh` before starting `tsx watch src/server.ts`, ensuring Postgres on port `5433` is always up.
+- **PostgreSQL Port Note**: Local workspace PostgreSQL uses **port `5433`** (`DATABASE_URL=postgresql://messenger:messenger_password@localhost:5433/messenger_db?schema=public`) in active local `.env`. (`infrastructure/docker/docker-compose.yml` uses port `5432` if Docker Compose is used).
+- **Redis Fallback Parsing**: `backend/src/config/env.ts` MUST parse booleans using `booleanEnv(default)` instead of Zod's `z.coerce.boolean()` (because `z.coerce.boolean()` treats the string `"false"` as `true`!). With `REDIS_ENABLED=false`, the backend cleanly uses the in-memory fallback with zero `ECONNREFUSED 127.0.0.1:6379` log spam.
+
+### 3.2 Switching Web App Between Local & Hosted Backends
+Use the root package scripts in `package.json`:
+- **Connect Web to Hosted Render API** (`https://zookd-messenger-project.onrender.com`):
+  ```bash
+  pnpm use:hosted
+  ```
+- **Connect Web to Local Backend API** (`http://localhost:4000`):
+  ```bash
+  pnpm use:local
+  ```
+*(These copy `apps/web/.env.hosted` or `apps/web/.env.local-dev` into `apps/web/.env`; Vite restarts/reloads accordingly).*
+
+### 3.3 Seeded Demo Accounts (Local & Hosted)
+Both `backend/prisma/seed.ts` (CLI reset+seed) and `backend/src/services/seed.service.ts` (idempotent auto-seed on backend startup + `ALL /api/v1/auth/seed-demo-accounts`) ensure these 5 demo accounts exist:
+
+| Display Name | Username | Phone Number | Accepted Dev/Demo Passwords | Notes |
+| :--- | :--- | :--- | :--- | :--- |
+| **Alice Johnson** | `alice` | `+10000000001` | `password123` / `Password123!` | Friend with Bob & Shashank |
+| **Alice (QA Test)** | `alicetest` | `+1000000001` | `password123` / `Password123!` | 9-digit US QA fast-test number |
+| **Bob Smith** | `bob` | `+10000000002` | `password123` / `Password123!` | Friend with Alice & Shashank |
+| **Charlie Davis** | `charlie` | `+10000000003` | `password123` / `Password123!` | Pending friend request $\rightarrow$ Alice |
+| **Shashank** | `shashank` | `+918004669175` | `password123` / `Password123!` | India `+91`, friend with Alice & Bob |
+
+- **Password Compatibility Note**: In `backend/src/modules/auth/auth.service.ts`, when `ALLOW_DEV_MOCK_OTP` is enabled, `loginWithPassword()` accepts both `password123` and `Password123!` interchangeably for accounts seeded with the default demo password.
+- **Remote Seed Verification Endpoint**: `GET` or `POST` `https://zookd-messenger-project.onrender.com/api/v1/auth/seed-demo-accounts` idempotently seeds/resets demo accounts on any connected database.
+
+---
+
+## 4. Production Hosting & Observability Standards
+
+- **Backend Production URL (Render)**: `https://zookd-messenger-project.onrender.com`
+  - Built via root [`Dockerfile`](Dockerfile) and [`render.yaml`](render.yaml).
+  - Render **Root Directory** MUST remain blank (`.`) so the monorepo `packages/` and `backend/` copy cleanly.
+  - `backend/tsconfig.json` keeps `noImplicitAny: false` or typed Prisma transaction callbacks compatible with Docker `tsc` builds, and `pnpm-workspace.yaml` configures `allowBuilds` for pnpm 12 (`argon2`, `esbuild`, `@prisma/engines`, `prisma`).
+  - Dynamic CORS in `backend/src/app.ts` and `backend/src/sockets/socket.server.ts` allows `*`, `CORS_ORIGINS`, `localhost`, `127.0.0.1`, and `*.vercel.app` origins automatically.
+- **Database**: Neon.tech Serverless PostgreSQL 16 (`$0/month` free tier). Container entrypoint automatically runs `npx prisma db push --skip-generate && node dist/server.js`.
+- **Console Logging**:
+  - `backend/src/middleware/logger.middleware.ts` MUST log all HTTP requests with timestamp, color-coded HTTP method, URL, status code, duration (ms), phone/user context, and error reason.
+  - `backend/src/sockets/socket.server.ts` logs WebSocket connections, disconnections, message events, typing events, and WebRTC signaling.
+
+---
+
+## 5. Engineering & Workflow Standards for Future AI
+
+1. **Always implement real working changes** — never stop at plans, folder stubs, or placeholder functions.
+2. **Real-Time Consistency**: Ensure socket events update messages, typing indicators, receipts, friend requests, and calls immediately in UI without requiring page reloads or re-opening chats.
+3. **Keep Documentation Synchronized**:
+   - Update [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) after significant phases/changes.
+   - Update [`README.md`](README.md) and relevant files in [`docs/`](docs/) whenever routes, scripts, env vars, or workflows change.
+   - Keep [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and regenerate [`docs/USER_GUIDE.pdf`](docs/USER_GUIDE.pdf) via `python3 scripts/generate_user_guide_pdf.py` whenever user-facing features change.
+   - Keep `AGENTS.md` updated if the project owner gives new permanent rules or architectural changes.
+4. **Verification Gate**: After code changes, run relevant typechecks, builds (`pnpm build`), Vitest suite (`pnpm test`), and backend integration audit (`npx tsx backend/tests/full-backend-audit.ts` against running backend) before reporting completion.
