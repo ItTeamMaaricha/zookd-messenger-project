@@ -19,6 +19,7 @@ import {
   Palette,
   Moon,
   Sun,
+  Monitor,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -30,6 +31,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const { user, api, logout, updateProfile } = useAuth();
   const {
     themeMode,
+    resolvedThemeMode,
     primaryColor,
     colorOptions,
     savingAppearance,
@@ -168,44 +170,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <p className="text-xs text-rose-500">{appearanceError}</p>
               )}
 
-              {/* Theme Mode Toggle */}
-              <div className="grid grid-cols-2 gap-3">
+              {/* Theme Mode Toggle (System / Dark / Light) */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => handleAppearanceChange(() => setThemeMode('SYSTEM'))}
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
+                    themeMode === 'SYSTEM'
+                      ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                      : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                  }`}
+                >
+                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#111b21] via-[#111b21] to-[#efeae2] border border-wa-border flex items-center justify-center text-white shrink-0">
+                    <Monitor className="w-4 h-4 drop-shadow" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-semibold text-wa-text-primary">System</p>
+                    <p className="text-[10px] text-wa-text-secondary truncate">
+                      Auto ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
+                    </p>
+                  </div>
+                  {themeMode === 'SYSTEM' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
+                </button>
+
                 <button
                   type="button"
                   onClick={() => handleAppearanceChange(() => setThemeMode('DARK'))}
-                  className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                     themeMode === 'DARK'
                       ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
                       : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
                   }`}
                 >
-                  <div className="w-9 h-9 rounded-lg bg-[#111b21] border border-[#222e35] flex items-center justify-center text-[#e9edef] shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#111b21] border border-[#222e35] flex items-center justify-center text-[#e9edef] shrink-0">
                     <Moon className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-wa-text-primary">Dark Mode</p>
-                    <p className="text-[11px] text-wa-text-secondary truncate">Classic night theme</p>
+                    <p className="text-xs font-semibold text-wa-text-primary">Dark</p>
+                    <p className="text-[10px] text-wa-text-secondary truncate">Night theme</p>
                   </div>
-                  {themeMode === 'DARK' && <Check className="w-4 h-4 text-wa-green shrink-0" />}
+                  {themeMode === 'DARK' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
                 </button>
 
                 <button
                   type="button"
                   onClick={() => handleAppearanceChange(() => setThemeMode('LIGHT'))}
-                  className={`flex items-center gap-3 p-3 rounded-xl border text-left transition-all ${
+                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
                     themeMode === 'LIGHT'
                       ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
                       : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
                   }`}
                 >
-                  <div className="w-9 h-9 rounded-lg bg-[#efeae2] border border-[#d1d7db] flex items-center justify-center text-[#111b21] shrink-0">
+                  <div className="w-8 h-8 rounded-lg bg-[#efeae2] border border-[#d1d7db] flex items-center justify-center text-[#111b21] shrink-0">
                     <Sun className="w-4 h-4" />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-wa-text-primary">Light Mode</p>
-                    <p className="text-[11px] text-wa-text-secondary truncate">Bright daylight theme</p>
+                    <p className="text-xs font-semibold text-wa-text-primary">Light</p>
+                    <p className="text-[10px] text-wa-text-secondary truncate">Daylight theme</p>
                   </div>
-                  {themeMode === 'LIGHT' && <Check className="w-4 h-4 text-wa-green shrink-0" />}
+                  {themeMode === 'LIGHT' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
                 </button>
               </div>
 

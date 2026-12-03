@@ -1,6 +1,6 @@
-# Theming & Appearance Preferences (`Dark` / `Light` & Accent Colors)
+# Theming & Appearance Preferences (`System` / `Dark` / `Light` & Accent Colors)
 
-Zookd Messenger supports **Dark Mode** and **Light Mode** paired with **6 curated Primary Accent Colors**, persisted per user in PostgreSQL and synchronized seamlessly across Web and Mobile. By default, accounts use WhatsApp-inspired **Dark Mode** (`#111b21` background) with **WhatsApp Emerald** (`#00a884`).
+Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **6 curated Primary Accent Colors**, persisted per user in PostgreSQL and synchronized seamlessly across Web and Mobile. By default, accounts use WhatsApp-inspired **Dark Mode** (`#111b21` background) with **WhatsApp Emerald** (`#00a884`).
 
 ---
 
@@ -9,18 +9,20 @@ Zookd Messenger supports **Dark Mode** and **Light Mode** paired with **6 curate
 ```mermaid
 flowchart LR
     UI["Settings UI (Web SettingsModal / Mobile SettingsScreen)"] -->|Optimistic update| Local["Local Storage (localStorage / expo-secure-store)"]
+    OS["OS / Browser Color Scheme (matchMedia / useColorScheme)"] -->|Resolved when SYSTEM| ThemeCtx["ThemeProvider / MobileThemeProvider"]
     UI -->|PATCH /api/v1/users/me/appearance| SDK["MessengerApiClient.updateAppearance()"]
     SDK --> Controller["UsersController.updateAppearance()"]
     Controller -->|Zod updateAppearanceSchema| Service["UsersService.updateAppearance()"]
     Service --> DB[("PostgreSQL user_profiles (themeMode, primaryColor)")]
-    DB -->|GET /users/me & Auth login/refresh| AuthSync["AuthContext -> ThemeProvider"]
-    AuthSync -->|DOM CSS vars / React Native palette| UI
+    DB -->|GET /users/me & Auth login/refresh| ThemeCtx
+    ThemeCtx -->|DOM CSS vars / React Native palette| UI
 ```
 
 ### Key Behaviors
-- **Zero-Flash Startup**: Both Web (`localStorage`) and Mobile (`expo-secure-store` / `localStorage`) hydrate the last chosen theme immediately before auth completes.
-- **Account Sync on Sign-In**: When `getMe`, `loginWithPassword`, `registerWithPassword`, `verifyOtp`, `verifyFirebaseToken`, or `refreshTokens` resolves, the server returns `user.profile.themeMode` and `user.profile.primaryColor`, automatically syncing the active device UI and local cache to match the user's account.
-- **Optimistic Switching**: Changing Dark/Light mode or clicking an accent swatch updates all UI surfaces, icons, bubble tails, and brand logos instantaneously while persisting asynchronously to PostgreSQL.
+- **Zero-Flash Startup**: Both Web (`localStorage`) and Mobile (`expo-secure-store` / `localStorage`) hydrate the last chosen theme (`SYSTEM`, `DARK`, or `LIGHT`) immediately before auth completes.
+- **Automatic OS/Device Sync (`SYSTEM`)**: When set to `SYSTEM`, Web listens to `window.matchMedia('(prefers-color-scheme: dark)')` (`change` events) and Mobile reacts via React Native's `useColorScheme()` hook, automatically switching the UI whenever device settings change.
+- **Account Sync on Sign-In**: When `getMe`, `loginWithPassword`, `registerWithPassword`, `verifyOtp`, `verifyFirebaseToken`, or `refreshTokens` resolves, the server returns `user.profile.themeMode` and `user.profile.primaryColor`, automatically syncing the active device UI and local cache to match the user's saved preference.
+- **Optimistic Switching**: Changing between System/Dark/Light mode or clicking an accent swatch updates all UI surfaces, icons, bubble tails, and brand logos instantaneously while persisting asynchronously to PostgreSQL.
 
 ---
 
@@ -74,7 +76,7 @@ Stored directly on `UserProfile`:
 ```prisma
 model UserProfile {
   ...
-  themeMode     String   @default("DARK")    @db.VarChar(16) // DARK, LIGHT
+  themeMode     String   @default("DARK")    @db.VarChar(16) // DARK, LIGHT, SYSTEM
   primaryColor  String   @default("emerald") @db.VarChar(32) // emerald, ocean, indigo, violet, rose, amber
   ...
 }
@@ -83,9 +85,9 @@ model UserProfile {
 ### API Endpoints
 - **`PATCH /api/v1/users/me/appearance`** (Protected by `requireAuth` & `validateRequest(updateAppearanceSchema)`):
   ```json
-  // Request Body (either or both fields required)
+  // Request Body (either or both fields required; themeMode accepts DARK | LIGHT | SYSTEM)
   {
-    "themeMode": "LIGHT",
+    "themeMode": "SYSTEM",
     "primaryColor": "ocean"
   }
   ```
@@ -110,8 +112,8 @@ Using space-separated RGB channels (e.g., `--wa-primary-rgb: 0 168 132`) allows 
 
 ### Key Files
 - **[`apps/web/src/index.css`](../apps/web/src/index.css)**: Defines `:root` / `html[data-theme='dark']` and `html[data-theme='light']` surface variables, WhatsApp radial-dot chat wallpapers (`.whatsapp-chat-bg`), and outgoing/incoming CSS border bubble tails (`.wa-bubble-tail-out::after`, `.wa-bubble-tail-in::after`).
-- **[`apps/web/src/context/ThemeContext.tsx`](../apps/web/src/context/ThemeContext.tsx)**: Exposes `useTheme()`, updates `data-theme`, `.dark`/`.light` classes, `colorScheme`, and `--wa-primary-*` / `--wa-bubble-out-rgb` CSS variables on `document.documentElement`, and persists updates via `api.updateAppearance()`.
-- **[`apps/web/src/components/settings/SettingsModal.tsx`](../apps/web/src/components/settings/SettingsModal.tsx)**: Renders the **Appearance** section (Dark Mode / Light Mode cards + 6-swatch Primary Accent Color grid + Saving/Saved status).
+- **[`apps/web/src/context/ThemeContext.tsx`](../apps/web/src/context/ThemeContext.tsx)**: Exposes `useTheme()`, subscribes to `window.matchMedia('(prefers-color-scheme: dark)')`, computes `resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark)`, updates `data-theme`, `.dark`/`.light` classes, `colorScheme`, and `--wa-primary-*` / `--wa-bubble-out-rgb` CSS variables on `document.documentElement`, and persists updates via `api.updateAppearance()`.
+- **[`apps/web/src/components/settings/SettingsModal.tsx`](../apps/web/src/components/settings/SettingsModal.tsx)**: Renders the **Appearance** section (**System**, **Dark**, and **Light** cards + 6-swatch Primary Accent Color grid + Saving/Saved status).
 - **[`apps/web/src/components/brand/BrandLogo.tsx`](../apps/web/src/components/brand/BrandLogo.tsx)**: Uses `rgb(var(--wa-primary-rgb))` and `rgb(var(--wa-primary-light-rgb))` in its SVG gradient so even the Zookd logo dynamically adapts to the user's selected accent color.
 
 ---
@@ -119,11 +121,12 @@ Using space-separated RGB channels (e.g., `--wa-primary-rgb: 0 168 132`) allows 
 ## 5. Mobile Implementation (`apps/mobile`)
 
 ### React Native `MobileThemeProvider`
-- **[`apps/mobile/lib/theme.tsx`](../apps/mobile/lib/theme.tsx)**: Provides `useMobileTheme()` returning `{ themeMode, primaryColor, palette, colorOptions, savingAppearance, setThemeMode, setPrimaryColor, setAppearance }`.
+- **[`apps/mobile/lib/theme.tsx`](../apps/mobile/lib/theme.tsx)**: Provides `useMobileTheme()` returning `{ themeMode, resolvedThemeMode, primaryColor, palette, colorOptions, savingAppearance, setThemeMode, setPrimaryColor, setAppearance }`.
+  - Listens reactively to OS appearance changes via `useColorScheme()` from `react-native`.
   - Uses `expo-secure-store` on iOS/Android (and `localStorage` on Expo Web) for fast startup hydration.
   - Syncs from `user.profile` automatically and persists changes via `apiClient.updateAppearance()`.
 - **[`apps/mobile/app/_layout.tsx`](../apps/mobile/app/_layout.tsx)**: Wraps the app in `<MobileThemeProvider>` and updates `<StatusBar style={palette.isDark ? 'light' : 'dark'} />` alongside Stack header/content colors.
-- **[`apps/mobile/app/(tabs)/settings.tsx`](../apps/mobile/app/%28tabs%29/settings.tsx)**: Adds an **APPEARANCE** card with **Dark / Light** toggles and the **6 Primary Color** chips.
+- **[`apps/mobile/app/(tabs)/settings.tsx`](../apps/mobile/app/%28tabs%29/settings.tsx)**: Adds an **APPEARANCE** card with **System / Dark / Light** toggles and the **6 Primary Color** chips.
 - All tabs, chat bubbles, auth screens, group creation, call overlay, and `BrandLogo` compute dynamic styles via `useMemo(() => createStyles(palette), [palette])`.
 
 ---

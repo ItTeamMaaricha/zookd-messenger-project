@@ -12,6 +12,7 @@
     "dev:backend:win": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/ensure-db.ps1 && pnpm --filter @messenger/backend dev",
     "dev:web": "pnpm --filter @messenger/web dev",
     "dev:mobile": "pnpm --filter @messenger/mobile start",
+    "dev:mobile:android": "pnpm --filter @messenger/mobile android",
     "use:hosted": "cp apps/web/.env.hosted apps/web/.env && echo '✅ Web app switched to HOSTED API (https://zookd-messenger-project.onrender.com)'",
     "use:hosted:win": "node -e \"require('fs').copyFileSync('apps/web/.env.hosted', 'apps/web/.env'); console.log('Web app switched to HOSTED API (https://zookd-messenger-project.onrender.com)')\"",
     "use:local": "cp apps/web/.env.local-dev apps/web/.env && echo '✅ Web app switched to LOCAL API (http://localhost:4000)'",

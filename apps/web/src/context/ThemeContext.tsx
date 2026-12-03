@@ -4,11 +4,13 @@ import {
   DEFAULT_THEME_MODE,
   PrimaryColorId,
   PrimaryColorOption,
+  ResolvedThemeMode,
   THEME_PRIMARY_COLORS,
   ThemeMode,
   ThemePalette,
   getPrimaryColorOption,
   getThemePalette,
+  resolveThemeMode,
 } from '@messenger/shared';
 import { useAuth } from './AuthContext';
 
@@ -17,6 +19,7 @@ const PRIMARY_COLOR_STORAGE_KEY = 'zookd_primary_color';
 
 interface ThemeContextType {
   themeMode: ThemeMode;
+  resolvedThemeMode: ResolvedThemeMode;
   primaryColor: PrimaryColorId;
   primaryColorOption: PrimaryColorOption;
   palette: ThemePalette;
@@ -32,10 +35,11 @@ const ThemeContext = createContext<ThemeContextType | null>(null);
 const readStoredMode = (): ThemeMode => {
   try {
     const val = localStorage.getItem(THEME_MODE_STORAGE_KEY);
-    return val === 'LIGHT' ? 'LIGHT' : DEFAULT_THEME_MODE;
-  } catch {
-    return DEFAULT_THEME_MODE;
-  }
+    if (val === 'LIGHT' || val === 'DARK' || val === 'SYSTEM') {
+      return val;
+    }
+  } catch {}
+  return DEFAULT_THEME_MODE;
 };
 
 const readStoredColor = (): PrimaryColorId => {
@@ -48,10 +52,19 @@ const readStoredColor = (): PrimaryColorId => {
   return DEFAULT_PRIMARY_COLOR;
 };
 
-const applyThemeToDom = (mode: ThemeMode, colorId: PrimaryColorId) => {
+const getSystemPrefersDark = (): boolean => {
+  try {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches;
+    }
+  } catch {}
+  return true;
+};
+
+const applyThemeToDom = (resolvedMode: ResolvedThemeMode, colorId: PrimaryColorId) => {
   const root = document.documentElement;
   const color = getPrimaryColorOption(colorId);
-  const isLight = mode === 'LIGHT';
+  const isLight = resolvedMode === 'LIGHT';
 
   root.setAttribute('data-theme', isLight ? 'light' : 'dark');
   root.classList.toggle('dark', !isLight);
@@ -71,12 +84,33 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const { user, api, refreshUser } = useAuth();
   const [themeMode, setThemeModeState] = useState<ThemeMode>(readStoredMode);
   const [primaryColor, setPrimaryColorState] = useState<PrimaryColorId>(readStoredColor);
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(getSystemPrefersDark);
   const [savingAppearance, setSavingAppearance] = useState(false);
+
+  // Reactively listen to OS / browser color scheme changes
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const handleChange = (e: MediaQueryListEvent) => {
+      setSystemPrefersDark(e.matches);
+    };
+    setSystemPrefersDark(mq.matches);
+    if (mq.addEventListener) {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+    mq.addListener(handleChange);
+    return () => mq.removeListener(handleChange);
+  }, []);
 
   // Sync from authenticated backend user profile whenever user loads/switches
   useEffect(() => {
     if (user?.profile) {
-      const serverMode: ThemeMode = user.profile.themeMode === 'LIGHT' ? 'LIGHT' : 'DARK';
+      const rawMode = user.profile.themeMode;
+      const serverMode: ThemeMode =
+        rawMode === 'LIGHT' || rawMode === 'DARK' || rawMode === 'SYSTEM'
+          ? rawMode
+          : DEFAULT_THEME_MODE;
       const serverColor: PrimaryColorId = THEME_PRIMARY_COLORS.some(
         (c) => c.id === user.profile?.primaryColor
       )
@@ -92,10 +126,12 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }
   }, [user?.id, user?.profile?.themeMode, user?.profile?.primaryColor]);
 
-  // Apply CSS custom properties whenever theme or primary color changes
+  const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
+
+  // Apply CSS custom properties whenever resolved theme or primary color changes
   useEffect(() => {
-    applyThemeToDom(themeMode, primaryColor);
-  }, [themeMode, primaryColor]);
+    applyThemeToDom(resolvedThemeMode, primaryColor);
+  }, [resolvedThemeMode, primaryColor]);
 
   const setAppearance = useCallback(
     async (next: { themeMode?: ThemeMode; primaryColor?: PrimaryColorId }) => {
@@ -134,12 +170,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 
   const primaryColorOption = getPrimaryColorOption(primaryColor);
-  const palette = getThemePalette(themeMode, primaryColor);
+  const palette = getThemePalette(themeMode, primaryColor, systemPrefersDark);
 
   return (
     <ThemeContext.Provider
       value={{
         themeMode,
+        resolvedThemeMode,
         primaryColor,
         primaryColorOption,
         palette,

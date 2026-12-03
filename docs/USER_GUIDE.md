@@ -104,7 +104,7 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 ### 7.1 Profile, Appearance (Dark/Light & Colors) & Linked E2EE Devices
 - Update your **Display Name**, profile avatar, and personalized **Bio**.
-- Customize your **Appearance** in Settings: switch between **Dark Mode** and **Light Mode**, and choose your preferred **Primary Accent Color** (`WhatsApp Emerald`, `Ocean Blue`, `Royal Indigo`, `Electric Violet`, `Crimson Rose`, or `Warm Amber`). Your appearance preference is saved to your account so it persists across sessions and devices.
+- Customize your **Appearance** in Settings: choose **System** (automatically follows your device/OS light or dark setting), **Dark Mode**, or **Light Mode**, and pick your preferred **Primary Accent Color** (`WhatsApp Emerald`, `Ocean Blue`, `Royal Indigo`, `Electric Violet`, `Crimson Rose`, or `Warm Amber`). Your appearance preference is saved to your account so it persists across sessions and devices.
 - View your registered **E2EE Linked Devices** (`Settings` → `Security / Devices`), check key status, and revoke compromised or unused devices immediately (`DELETE /api/v1/devices/:deviceId`).
 
 ### 7.2 Privacy Controls

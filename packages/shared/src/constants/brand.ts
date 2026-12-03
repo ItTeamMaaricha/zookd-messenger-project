@@ -57,7 +57,18 @@ export const BRAND_CONFIG: BrandConfig = {
   },
 };
 
-export type ThemeMode = 'DARK' | 'LIGHT';
+export type ThemeMode = 'DARK' | 'LIGHT' | 'SYSTEM';
+export type ResolvedThemeMode = 'DARK' | 'LIGHT';
+
+export const resolveThemeMode = (
+  mode?: ThemeMode | string | null,
+  systemPrefersDark = true
+): ResolvedThemeMode => {
+  if (mode === 'LIGHT') return 'LIGHT';
+  if (mode === 'DARK') return 'DARK';
+  if (mode === 'SYSTEM') return systemPrefersDark ? 'DARK' : 'LIGHT';
+  return 'DARK';
+};
 
 export type PrimaryColorId =
   | 'emerald'
@@ -180,6 +191,7 @@ export const getPrimaryColorOption = (colorId?: string | null): PrimaryColorOpti
 
 export interface ThemePalette {
   mode: ThemeMode;
+  resolvedMode: ResolvedThemeMode;
   isDark: boolean;
   primaryColor: PrimaryColorOption;
   bgPanel: string;
@@ -201,15 +213,19 @@ export interface ThemePalette {
 
 export const getThemePalette = (
   mode?: ThemeMode | string | null,
-  primaryColorId?: PrimaryColorId | string | null
+  primaryColorId?: PrimaryColorId | string | null,
+  systemPrefersDark = true
 ): ThemePalette => {
-  const normalizedMode: ThemeMode = mode === 'LIGHT' ? 'LIGHT' : 'DARK';
-  const isDark = normalizedMode === 'DARK';
+  const normalizedMode: ThemeMode =
+    mode === 'LIGHT' || mode === 'DARK' || mode === 'SYSTEM' ? mode : DEFAULT_THEME_MODE;
+  const resolvedMode = resolveThemeMode(normalizedMode, systemPrefersDark);
+  const isDark = resolvedMode === 'DARK';
   const color = getPrimaryColorOption(primaryColorId);
 
   if (isDark) {
     return {
       mode: normalizedMode,
+      resolvedMode,
       isDark: true,
       primaryColor: color,
       bgPanel: '#111b21',
@@ -232,6 +248,7 @@ export const getThemePalette = (
 
   return {
     mode: normalizedMode,
+    resolvedMode,
     isDark: false,
     primaryColor: color,
     bgPanel: '#ffffff',

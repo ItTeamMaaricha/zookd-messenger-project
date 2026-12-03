@@ -163,6 +163,8 @@ pnpm dev:web
 
 # Start Mobile Application (Expo Metro on Port 8081)
 pnpm dev:mobile
+# Auto-install Expo Go SDK 52 (via curl if missing), set adb reverse, and open Android emulator:
+pnpm dev:mobile:android
 ```
 
 #### Windows 10
@@ -175,6 +177,8 @@ pnpm dev:web
 
 # Start Mobile Application (Expo Metro on Port 8081)
 pnpm dev:mobile
+# Auto-install Expo Go SDK 52 (via curl if missing), set adb reverse, and open Android emulator:
+pnpm dev:mobile:android
 ```
 
 ### 4. Switching Web App Between Local & Hosted Backends

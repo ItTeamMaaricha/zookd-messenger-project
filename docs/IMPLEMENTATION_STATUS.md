@@ -21,7 +21,7 @@
 | **Phase 15** | Unified Password + Google Firebase Phone Auth & Self-Service Reset | ✅ Complete |
 | **Phase 16** | Production Cloud Hosting (Render + Neon + Vercel), Auto-Seeding, Console Logging & Env Toggles | ✅ Complete |
 | **Phase 17** | Architecture Modernization: E2EE (X3DH + Double Ratchet + Sender Keys), Encrypted Media/Voice Notes, WebRTC 1-on-1 & LiveKit SFU Escalation, S3/R2 Storage, BullMQ, Pino + Prometheus Metrics | ✅ Complete (Web + Backend + Shared + Mobile E2EE Crypto; Native Mobile Calling requires EAS Dev Builds) |
-| **Phase 18** | Appearance Preferences: Dark & Light Theme Modes + 6 Selectable Primary Accent Colors (`emerald`, `ocean`, `indigo`, `violet`, `rose`, `amber`) synced to PostgreSQL (`PATCH /api/v1/users/me/appearance`) across Web & Mobile | ✅ Complete |
+| **Phase 18** | Appearance Preferences: System (Auto OS-sync) / Dark / Light Theme Modes + 6 Selectable Primary Accent Colors (`emerald`, `ocean`, `indigo`, `violet`, `rose`, `amber`) synced to PostgreSQL (`PATCH /api/v1/users/me/appearance`) across Web & Mobile | ✅ Complete |
 
 ---
 

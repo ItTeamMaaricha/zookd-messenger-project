@@ -16,12 +16,13 @@ import {
   ThemePalette,
 } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
-import { Check, Moon, Sun, Palette } from 'lucide-react-native';
+import { Check, Moon, Sun, Monitor, Palette } from 'lucide-react-native';
 
 export default function SettingsScreen() {
   const { user, logout } = useAuth();
   const {
     themeMode,
+    resolvedThemeMode,
     primaryColor,
     colorOptions,
     palette,
@@ -113,6 +114,20 @@ export default function SettingsScreen() {
           <TouchableOpacity
             style={[
               styles.modeBtn,
+              themeMode === 'SYSTEM' && {
+                borderColor: palette.primaryColor.primary,
+                backgroundColor: `${palette.primaryColor.primary}1F`,
+              },
+            ]}
+            onPress={() => handleAppearance(() => setThemeMode('SYSTEM'))}
+          >
+            <Monitor color={themeMode === 'SYSTEM' ? palette.primaryColor.primary : palette.textSecondary} size={15} />
+            <Text style={styles.modeBtnText}>System</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.modeBtn,
               themeMode === 'DARK' && {
                 borderColor: palette.primaryColor.primary,
                 backgroundColor: `${palette.primaryColor.primary}1F`,
@@ -120,7 +135,7 @@ export default function SettingsScreen() {
             ]}
             onPress={() => handleAppearance(() => setThemeMode('DARK'))}
           >
-            <Moon color={themeMode === 'DARK' ? palette.primaryColor.primary : palette.textSecondary} size={16} />
+            <Moon color={themeMode === 'DARK' ? palette.primaryColor.primary : palette.textSecondary} size={15} />
             <Text style={styles.modeBtnText}>Dark</Text>
           </TouchableOpacity>
 
@@ -134,10 +149,15 @@ export default function SettingsScreen() {
             ]}
             onPress={() => handleAppearance(() => setThemeMode('LIGHT'))}
           >
-            <Sun color={themeMode === 'LIGHT' ? palette.primaryColor.primary : palette.textSecondary} size={16} />
+            <Sun color={themeMode === 'LIGHT' ? palette.primaryColor.primary : palette.textSecondary} size={15} />
             <Text style={styles.modeBtnText}>Light</Text>
           </TouchableOpacity>
         </View>
+        {themeMode === 'SYSTEM' && (
+          <Text style={[styles.subLabel, { marginTop: 6, marginBottom: 0, fontSize: 11 }]}>
+            Following device appearance ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
+          </Text>
+        )}
 
         <Text style={[styles.subLabel, { marginTop: 12 }]}>Primary Color</Text>
         <View style={styles.swatchGrid}>

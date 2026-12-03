@@ -17,16 +17,17 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
     vi.restoreAllMocks();
   });
 
-  it('validates themeMode and primaryColor via updateAppearanceSchema', () => {
+  it('validates themeMode (DARK, LIGHT, SYSTEM) and primaryColor via updateAppearanceSchema', () => {
     expect(updateAppearanceSchema.safeParse({ themeMode: 'LIGHT', primaryColor: 'ocean' }).success).toBe(true);
     expect(updateAppearanceSchema.safeParse({ themeMode: 'DARK' }).success).toBe(true);
+    expect(updateAppearanceSchema.safeParse({ themeMode: 'SYSTEM' }).success).toBe(true);
     expect(updateAppearanceSchema.safeParse({ primaryColor: 'rose' }).success).toBe(true);
     expect(updateAppearanceSchema.safeParse({}).success).toBe(false);
     expect(updateAppearanceSchema.safeParse({ themeMode: 'SEPIA' }).success).toBe(false);
     expect(updateAppearanceSchema.safeParse({ primaryColor: 'neon-pink' }).success).toBe(false);
   });
 
-  it('generates distinct palettes for dark and light modes with all 6 primary color options', () => {
+  it('generates distinct palettes for dark, light, and system modes with all 6 primary color options', () => {
     expect(THEME_PRIMARY_COLORS).toHaveLength(6);
     const defaultPalette = getThemePalette();
     expect(defaultPalette.mode).toBe(DEFAULT_THEME_MODE);
@@ -40,9 +41,21 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
     expect(lightOcean.primaryColor.primary).toBe(getPrimaryColorOption('ocean').primary);
     expect(lightOcean.bubbleOut).toBe('#dbeafe');
     expect(lightOcean.bubbleOutText).toBe('#111b21');
+
+    const systemLight = getThemePalette('SYSTEM', 'violet', false);
+    expect(systemLight.mode).toBe('SYSTEM');
+    expect(systemLight.resolvedMode).toBe('LIGHT');
+    expect(systemLight.isDark).toBe(false);
+    expect(systemLight.bgPanel).toBe('#ffffff');
+
+    const systemDark = getThemePalette('SYSTEM', 'violet', true);
+    expect(systemDark.mode).toBe('SYSTEM');
+    expect(systemDark.resolvedMode).toBe('DARK');
+    expect(systemDark.isDark).toBe(true);
+    expect(systemDark.bgPanel).toBe('#111b21');
   });
 
-  it('persists and maps user appearance preferences in UsersService', async () => {
+  it('persists and maps user appearance preferences (including SYSTEM) in UsersService', async () => {
     const mockUpdatedProfile = {
       id: 'prof-1',
       userId: 'user-1',
@@ -55,7 +68,7 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
       isOnlineVisible: true,
       lastSeenPrivacy: 'EVERYONE',
       readReceiptsEnabled: true,
-      themeMode: 'LIGHT',
+      themeMode: 'SYSTEM',
       primaryColor: 'indigo',
       createdAt: new Date(),
       updatedAt: new Date(),
@@ -67,18 +80,18 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
       .mockResolvedValueOnce(mockUpdatedProfile as any);
 
     const updated = await usersService.updateAppearance('user-1', {
-      themeMode: 'LIGHT',
+      themeMode: 'SYSTEM',
       primaryColor: 'indigo',
     });
 
     expect(updateSpy).toHaveBeenCalledWith({
       where: { userId: 'user-1' },
       data: {
-        themeMode: 'LIGHT',
+        themeMode: 'SYSTEM',
         primaryColor: 'indigo',
       },
     });
-    expect(updated.themeMode).toBe('LIGHT');
+    expect(updated.themeMode).toBe('SYSTEM');
     expect(updated.primaryColor).toBe('indigo');
   });
 });

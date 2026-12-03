@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { Platform } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { MessengerApiClient } from '@messenger/api-client';
 import {
@@ -7,12 +7,14 @@ import {
   DEFAULT_THEME_MODE,
   PrimaryColorId,
   PrimaryColorOption,
+  ResolvedThemeMode,
   THEME_PRIMARY_COLORS,
   ThemeMode,
   ThemePalette,
   User,
   getPrimaryColorOption,
   getThemePalette,
+  resolveThemeMode,
 } from '@messenger/shared';
 
 const THEME_MODE_KEY = 'zookd_theme_mode';
@@ -47,6 +49,7 @@ async function setStoredValue(key: string, value: string): Promise<void> {
 
 export interface MobileThemeContextType {
   themeMode: ThemeMode;
+  resolvedThemeMode: ResolvedThemeMode;
   primaryColor: PrimaryColorId;
   primaryColorOption: PrimaryColorOption;
   palette: ThemePalette;
@@ -59,6 +62,7 @@ export interface MobileThemeContextType {
 
 const MobileThemeContext = createContext<MobileThemeContextType>({
   themeMode: DEFAULT_THEME_MODE,
+  resolvedThemeMode: 'DARK',
   primaryColor: DEFAULT_PRIMARY_COLOR,
   primaryColorOption: getPrimaryColorOption(DEFAULT_PRIMARY_COLOR),
   palette: getThemePalette(DEFAULT_THEME_MODE, DEFAULT_PRIMARY_COLOR),
@@ -82,6 +86,9 @@ export const MobileThemeProvider: React.FC<MobileThemeProviderProps> = ({
   refreshUser,
   children,
 }) => {
+  const systemScheme = useColorScheme();
+  const systemPrefersDark = systemScheme !== 'light';
+
   const [themeMode, setThemeModeState] = useState<ThemeMode>(DEFAULT_THEME_MODE);
   const [primaryColor, setPrimaryColorState] = useState<PrimaryColorId>(DEFAULT_PRIMARY_COLOR);
   const [savingAppearance, setSavingAppearance] = useState(false);
@@ -95,7 +102,7 @@ export const MobileThemeProvider: React.FC<MobileThemeProviderProps> = ({
         getStoredValue(PRIMARY_COLOR_KEY),
       ]);
       if (!active) return;
-      if (storedMode === 'LIGHT' || storedMode === 'DARK') {
+      if (storedMode === 'LIGHT' || storedMode === 'DARK' || storedMode === 'SYSTEM') {
         setThemeModeState(storedMode);
       }
       if (storedColor && THEME_PRIMARY_COLORS.some((c) => c.id === storedColor)) {
@@ -110,7 +117,11 @@ export const MobileThemeProvider: React.FC<MobileThemeProviderProps> = ({
   // Sync from authenticated backend user profile
   useEffect(() => {
     if (user?.profile) {
-      const serverMode: ThemeMode = user.profile.themeMode === 'LIGHT' ? 'LIGHT' : 'DARK';
+      const rawMode = user.profile.themeMode;
+      const serverMode: ThemeMode =
+        rawMode === 'LIGHT' || rawMode === 'DARK' || rawMode === 'SYSTEM'
+          ? rawMode
+          : DEFAULT_THEME_MODE;
       const serverColor: PrimaryColorId = THEME_PRIMARY_COLORS.some(
         (c) => c.id === user.profile?.primaryColor
       )
@@ -157,13 +168,15 @@ export const MobileThemeProvider: React.FC<MobileThemeProviderProps> = ({
     [setAppearance]
   );
 
+  const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
   const primaryColorOption = getPrimaryColorOption(primaryColor);
-  const palette = getThemePalette(themeMode, primaryColor);
+  const palette = getThemePalette(themeMode, primaryColor, systemPrefersDark);
 
   return (
     <MobileThemeContext.Provider
       value={{
         themeMode,
+        resolvedThemeMode,
         primaryColor,
         primaryColorOption,
         palette,

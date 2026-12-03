@@ -294,19 +294,24 @@ async function run() {
     assert(!fs.existsSync(localFilePath), 'Encrypted attachment physically purged on Master Account Deletion');
     console.log('✅ PASS: Encrypted Media + Master Account Deletion physical purge & socket eviction verified');
 
-    // 8. User Appearance Preference (Dark/Light themeMode + Primary Color) persistence
+    // 8. User Appearance Preference (Dark/Light/System themeMode + Primary Color) persistence
     const setLightRes = await req('/users/me/appearance', {
       method: 'PATCH',
       body: JSON.stringify({ themeMode: 'LIGHT', primaryColor: 'ocean' }),
     }, aliceAuth.accessToken);
-    assert(setLightRes.status === 200 && setLightRes.data.data.themeMode === 'LIGHT' && setLightRes.data.data.primaryColor === 'ocean', 'PATCH /users/me/appearance updated preferences');
+    assert(setLightRes.status === 200 && setLightRes.data.data.themeMode === 'LIGHT' && setLightRes.data.data.primaryColor === 'ocean', 'PATCH /users/me/appearance updated preferences to LIGHT');
+    const setSystemRes = await req('/users/me/appearance', {
+      method: 'PATCH',
+      body: JSON.stringify({ themeMode: 'SYSTEM', primaryColor: 'violet' }),
+    }, aliceAuth.accessToken);
+    assert(setSystemRes.status === 200 && setSystemRes.data.data.themeMode === 'SYSTEM' && setSystemRes.data.data.primaryColor === 'violet', 'PATCH /users/me/appearance updated preferences to SYSTEM');
     const meCheck = await req('/users/me', {}, aliceAuth.accessToken);
-    assert(meCheck.status === 200 && meCheck.data.data.profile.themeMode === 'LIGHT' && meCheck.data.data.profile.primaryColor === 'ocean', 'GET /users/me reflects persisted themeMode & primaryColor');
+    assert(meCheck.status === 200 && meCheck.data.data.profile.themeMode === 'SYSTEM' && meCheck.data.data.profile.primaryColor === 'violet', 'GET /users/me reflects persisted SYSTEM themeMode & primaryColor');
     await req('/users/me/appearance', {
       method: 'PATCH',
       body: JSON.stringify({ themeMode: 'DARK', primaryColor: 'emerald' }),
     }, aliceAuth.accessToken);
-    console.log('✅ PASS: Backend appearance preference (themeMode + primaryColor) persisted & restored');
+    console.log('✅ PASS: Backend appearance preference (LIGHT/SYSTEM + primaryColor) persisted & restored');
   } finally {
     await req(`/devices/${aBundle.deviceId}`, { method: 'DELETE' }, aliceAuth.accessToken).catch(() => {});
     await req(`/devices/${bBundle.deviceId}`, { method: 'DELETE' }, bobAuth.accessToken).catch(() => {});

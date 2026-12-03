@@ -37,9 +37,8 @@ EXPO_PUBLIC_SOCKET_URL=http://localhost:4000
 # Start Expo Metro bundler (from monorepo root)
 pnpm dev:mobile
 
-# Or inside apps/mobile
-npx expo start --android
-npx expo start --ios
+# Auto-setup ADB reverse + Expo Go SDK 52 + open on running Android emulator directly
+pnpm dev:mobile:android
 
 # Native dev builds
 npx expo run:android
@@ -48,3 +47,5 @@ npx expo run:ios
 # Production APK / AAB build via EAS
 npx eas-cli build --platform android --profile preview
 ```
+
+> **Android Emulator Note**: `apps/mobile/scripts/start-expo.mjs` sets `EXPO_NO_DOCTOR=1` and `EXPO_NO_DEPENDENCY_VALIDATION=1` (preventing `@expo/cli` Node 22+/26 `Body is unusable` fetch crashes), auto-launches your first AVD if none is running, forwards ports `8081` & `4000` over `adb reverse`, and installs `Expo-Go-2.32.20.apk` via `curl` if Expo Go is missing.

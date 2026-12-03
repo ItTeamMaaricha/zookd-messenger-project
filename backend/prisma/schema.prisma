@@ -62,7 +62,7 @@ model UserProfile {
   isOnlineVisible     Boolean  @default(true)
   lastSeenPrivacy     String   @default("EVERYONE") // EVERYONE, FRIENDS_ONLY, NOBODY
   readReceiptsEnabled Boolean  @default(true)
-  themeMode           String   @default("DARK") @db.VarChar(16) // DARK, LIGHT
+  themeMode           String   @default("DARK") @db.VarChar(16) // DARK, LIGHT, SYSTEM
   primaryColor        String   @default("emerald") @db.VarChar(32) // emerald, ocean, indigo, violet, rose, amber
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt

@@ -248,7 +248,7 @@ export class MessengerApiClient {
   }
 
   async updateAppearance(appearance: {
-    themeMode?: 'DARK' | 'LIGHT';
+    themeMode?: 'DARK' | 'LIGHT' | 'SYSTEM';
     primaryColor?: string;
   }): Promise<ApiResponse<UserProfile>> {
     const res = await this.http.patch('/users/me/appearance', appearance);
