@@ -1,12 +1,32 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert, Image, Linking } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { apiClient, socketManager, useAuth } from '../_layout';
-import { Conversation, ConversationType, Message, ThemePalette } from '@messenger/shared';
-import { ArrowLeft, Phone, Send, CheckCheck } from 'lucide-react-native';
+import { Conversation, ConversationType, Message, MessageType, ThemePalette } from '@messenger/shared';
+import { ArrowLeft, Phone, Send, CheckCheck, FileText, Download, Lock } from 'lucide-react-native';
 import { mobileE2ee } from '../../lib/e2eeMobile';
 import { useMobileTheme } from '../../lib/theme';
+
+const resolveMobileMediaUrl = (rawUrl: string): string => {
+  if (!rawUrl) return '';
+  if (/^(https?:|file:|content:)/i.test(rawUrl)) return rawUrl;
+  const baseUrl = (apiClient.http.defaults.baseURL as string) || '';
+  const path = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+  try {
+    const origin = new URL(baseUrl).origin;
+    return `${origin}${path}`;
+  } catch {
+    return path;
+  }
+};
+
+const formatMobileFileSize = (bytes?: number | null): string => {
+  if (!bytes || bytes <= 0) return 'File';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
 
 export default function ChatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -46,6 +66,10 @@ export default function ChatScreen() {
       ]);
       if (msgRes.success && msgRes.data) {
         setMessages(msgRes.data.messages);
+        const latestIncoming = msgRes.data.messages.find((m) => m.senderId !== user?.id);
+        if (latestIncoming) {
+          socketManager.markRead(latestIncoming.id, id);
+        }
       }
       if (convRes.success && convRes.data) {
         setConversation(convRes.data);
@@ -69,7 +93,30 @@ export default function ChatScreen() {
           }
           return [newMsg, ...prev];
         });
+        if (newMsg.senderId !== user?.id) {
+          socketManager.markDelivered(newMsg.id, id);
+          socketManager.markRead(newMsg.id, id);
+        }
       }
+    });
+
+    const unEditedMsg = socketManager.on('message:edited', (editedMsg: Message) => {
+      if (editedMsg.conversationId === id) {
+        setMessages((prev) => prev.map((m) => (m.id === editedMsg.id ? editedMsg : m)));
+      }
+    });
+
+    const unDeletedMsg = socketManager.on('message:deleted', ({ messageId, deleteForEveryone }: any) => {
+      setMessages((prev) => {
+        if (deleteForEveryone) {
+          return prev.map((m) =>
+            m.id === messageId
+              ? { ...m, isDeletedForEveryone: true, isEncrypted: false, content: 'This message was deleted', attachments: [] }
+              : m
+          );
+        }
+        return prev.filter((m) => m.id !== messageId);
+      });
     });
 
     const unTypingStart = socketManager.on('typing:start', ({ conversationId, userId: remoteUserId }: any) => {
@@ -92,6 +139,8 @@ export default function ChatScreen() {
     return () => {
       socketManager.leaveConversation(id);
       unNewMsg();
+      unEditedMsg();
+      unDeletedMsg();
       unTypingStart();
       unTypingStop();
       if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
@@ -248,12 +297,92 @@ export default function ChatScreen() {
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => {
           const isMe = item.senderId === user?.id;
+          const displayText = decryptedMap[item.id] ?? item.content;
+          const attachments = !item.isDeletedForEveryone ? item.attachments || [] : [];
+          const attachmentNames = attachments.map((a) => a.fileName).filter(Boolean);
+          const showText =
+            Boolean(displayText) &&
+            !(attachments.length > 0 && attachmentNames.includes(displayText));
+
           return (
             <View style={[styles.bubble, isMe ? styles.bubbleMe : styles.bubbleThem]}>
-              <Text style={[styles.bubbleText, isMe && { color: palette.bubbleOutText }]}>
-                {decryptedMap[item.id] ?? item.content}
-              </Text>
+              {attachments.map((att) => {
+                const uri = resolveMobileMediaUrl(att.url);
+                const fileName = att.fileName || 'Attachment';
+                if (att.isEncrypted || att.url.endsWith('.enc')) {
+                  return (
+                    <View key={att.id} style={styles.docCard}>
+                      <Lock color={palette.primaryColor.primary} size={18} />
+                      <View style={styles.docInfo}>
+                        <Text
+                          style={[styles.docName, isMe && { color: palette.bubbleOutText }]}
+                          numberOfLines={1}
+                        >
+                          {fileName}
+                        </Text>
+                        <Text style={[styles.docMeta, isMe && { color: palette.bubbleOutMuted }]}>
+                          {formatMobileFileSize(att.fileSize)} • Encrypted
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                }
+
+                const isImage =
+                  item.type === MessageType.IMAGE || (att.mimeType || '').startsWith('image/');
+                if (isImage) {
+                  return (
+                    <TouchableOpacity
+                      key={att.id}
+                      onPress={() => Linking.openURL(uri)}
+                      activeOpacity={0.85}
+                    >
+                      <Image source={{ uri }} style={styles.attachmentImage} resizeMode="cover" />
+                    </TouchableOpacity>
+                  );
+                }
+
+                return (
+                  <TouchableOpacity
+                    key={att.id}
+                    style={styles.docCard}
+                    onPress={() => Linking.openURL(uri)}
+                    activeOpacity={0.75}
+                  >
+                    <FileText color={palette.primaryColor.primary} size={20} />
+                    <View style={styles.docInfo}>
+                      <Text
+                        style={[styles.docName, isMe && { color: palette.bubbleOutText }]}
+                        numberOfLines={1}
+                      >
+                        {fileName}
+                      </Text>
+                      <Text style={[styles.docMeta, isMe && { color: palette.bubbleOutMuted }]}>
+                        {formatMobileFileSize(att.fileSize)}
+                      </Text>
+                    </View>
+                    <Download color={palette.primaryColor.primary} size={18} />
+                  </TouchableOpacity>
+                );
+              })}
+
+              {showText && (
+                <Text style={[styles.bubbleText, isMe && { color: palette.bubbleOutText }]}>
+                  {displayText}
+                </Text>
+              )}
               <View style={styles.timeRow}>
+                {item.isEdited && !item.isDeletedForEveryone && (
+                  <Text
+                    style={[
+                      styles.bubbleTime,
+                      { fontStyle: 'italic', marginRight: 4 },
+                      isMe && { color: palette.bubbleOutMuted },
+                    ]}
+                  >
+                    edited
+                  </Text>
+                )}
                 <Text style={[styles.bubbleTime, isMe && { color: palette.bubbleOutMuted }]}>
                   {new Date(item.createdAt).toLocaleTimeString([], {
                     hour: '2-digit',
@@ -385,6 +514,37 @@ const createStyles = (palette: ThemePalette) =>
       color: palette.textPrimary,
       fontSize: 15,
       lineHeight: 20,
+    },
+    attachmentImage: {
+      width: 220,
+      height: 180,
+      borderRadius: 8,
+      marginBottom: 4,
+      backgroundColor: 'rgba(0,0,0,0.15)',
+    },
+    docCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRadius: 8,
+      backgroundColor: 'rgba(0,0,0,0.12)',
+      marginBottom: 4,
+      minWidth: 200,
+    },
+    docInfo: {
+      flex: 1,
+    },
+    docName: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: '600',
+    },
+    docMeta: {
+      color: palette.textSecondary,
+      fontSize: 11,
+      marginTop: 1,
     },
     timeRow: {
       flexDirection: 'row',

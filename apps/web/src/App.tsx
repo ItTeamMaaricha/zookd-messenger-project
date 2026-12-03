@@ -22,6 +22,17 @@ export const App: React.FC = () => {
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [typingConversations, setTypingConversations] = useState<Record<string, string>>({});
+  const [toastNotice, setToastNotice] = useState<{ message: string; type: 'error' | 'info' } | null>(null);
+
+  const showNotice = (message: string, type: 'error' | 'info' = 'error') => {
+    setToastNotice({ message, type });
+  };
+
+  useEffect(() => {
+    if (!toastNotice) return;
+    const timer = setTimeout(() => setToastNotice(null), 4500);
+    return () => clearTimeout(timer);
+  }, [toastNotice]);
 
   // Modals
   const [isFriendsModalOpen, setIsFriendsModalOpen] = useState(false);
@@ -50,7 +61,17 @@ export const App: React.FC = () => {
     try {
       const res = await api.getMessages(convId);
       if (res.success && res.data && res.data.messages) {
-        setMessages(res.data.messages.slice().reverse()); // chronological order
+        const chronological = res.data.messages.slice().reverse();
+        setMessages(chronological);
+
+        // Mark latest message from peer as read right away
+        const latestIncoming = [...chronological].reverse().find((m) => m.senderId !== user?.id);
+        if (latestIncoming && socket) {
+          socket.markRead(latestIncoming.id, convId);
+        }
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+        );
       }
     } catch (err) {
       console.error('Error loading messages:', err);
@@ -76,11 +97,16 @@ export const App: React.FC = () => {
     }
   }, [socket, activeConversationId]);
 
-  // Real-time message listener (new, edit, delete)
+  // Real-time message & presence listeners (new, edit, delete, receipts, online/offline)
   useEffect(() => {
     if (!socket) return;
 
     const unNew = socket.on('message:new', (newMsg: Message) => {
+      const isFromPeer = newMsg.senderId !== user?.id;
+      if (isFromPeer) {
+        socket.markDelivered(newMsg.id, newMsg.conversationId);
+      }
+
       if (newMsg.conversationId === activeConversationId) {
         setMessages((prev) => {
           if (prev.some((m) => m.id === newMsg.id || m.clientGeneratedId === newMsg.clientGeneratedId)) {
@@ -88,8 +114,17 @@ export const App: React.FC = () => {
           }
           return [...prev, newMsg];
         });
+        if (isFromPeer) {
+          socket.markRead(newMsg.id, newMsg.conversationId);
+        }
       }
-      loadConversations();
+      loadConversations().then(() => {
+        if (newMsg.conversationId === activeConversationId) {
+          setConversations((prev) =>
+            prev.map((c) => (c.id === activeConversationId ? { ...c, unreadCount: 0 } : c))
+          );
+        }
+      });
     });
 
     const unEdit = socket.on('message:edited', (editedMsg: Message) => {
@@ -104,7 +139,7 @@ export const App: React.FC = () => {
         if (deleteForEveryone) {
           return prev.map((m) =>
             m.id === messageId
-              ? { ...m, isDeletedForEveryone: true, isEncrypted: false, content: 'This message was deleted' }
+              ? { ...m, isDeletedForEveryone: true, isEncrypted: false, content: 'This message was deleted', attachments: [] }
               : m
           );
         }
@@ -121,14 +156,65 @@ export const App: React.FC = () => {
       setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isPinned } : m)));
     });
 
+    const updateReceipt = ({ messageId, userId: receiptUserId, status, timestamp }: any) => {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== messageId) return m;
+          const existing = m.receipts || [];
+          const hasStatus = existing.some((r) => r.userId === receiptUserId && r.status === status);
+          if (hasStatus) return m;
+          return {
+            ...m,
+            receipts: [
+              ...existing,
+              {
+                id: `${messageId}_${receiptUserId}_${status}`,
+                messageId,
+                userId: receiptUserId,
+                status,
+                timestamp: timestamp || new Date().toISOString(),
+              },
+            ],
+          };
+        })
+      );
+    };
+
+    const unDelivered = socket.on('message:delivered', updateReceipt);
+    const unRead = socket.on('message:read', updateReceipt);
+
+    const updatePeerOnline = (peerUserId: string, online: boolean) => {
+      setConversations((prev) =>
+        prev.map((conv) => ({
+          ...conv,
+          participants: conv.participants.map((p) =>
+            p.userId === peerUserId && p.user?.profile
+              ? { ...p, user: { ...p.user, profile: { ...p.user.profile, isOnline: online } } }
+              : p
+          ),
+        }))
+      );
+    };
+
+    const unOnline = socket.on('user:online', ({ userId: peerId }: any) => {
+      if (peerId) updatePeerOnline(peerId, true);
+    });
+    const unOffline = socket.on('user:offline', ({ userId: peerId }: any) => {
+      if (peerId) updatePeerOnline(peerId, false);
+    });
+
     return () => {
       unNew();
       unEdit();
       unDelete();
       unReaction();
       unPinned();
+      unDelivered();
+      unRead();
+      unOnline();
+      unOffline();
     };
-  }, [socket, activeConversationId]);
+  }, [socket, activeConversationId, user?.id]);
 
   // Global typing tracker for all conversations
   useEffect(() => {
@@ -162,6 +248,7 @@ export const App: React.FC = () => {
     replyToId?: string | null;
     forwardedFromId?: string | null;
     media?: DecryptedMediaPointer | null;
+    plainAttachment?: { url: string; fileName: string; fileSize: number; mimeType: string } | null;
     targetConversationId?: string;
   }) => {
     const convId = options.targetConversationId || activeConversationId;
@@ -186,6 +273,7 @@ export const App: React.FC = () => {
       webE2ee.setCachedDecrypted(user.id, clientGeneratedId, encrypted.localPayload);
 
       const useEncrypted = encrypted.envelopes.length > 0;
+      const attached = options.media || options.plainAttachment || null;
       const res = await api.sendMessage({
         conversationId: convId,
         content: useEncrypted ? '[Encrypted Message]' : options.content,
@@ -196,16 +284,16 @@ export const App: React.FC = () => {
         isEncrypted: useEncrypted,
         senderDeviceId: encrypted.senderDeviceId,
         envelopes: encrypted.envelopes,
-        mediaUrl: options.media?.url || null,
-        mediaFileName: options.media?.fileName || null,
-        mediaFileSize: options.media?.fileSize || null,
-        mediaMimeType: options.media?.mimeType || null,
+        mediaUrl: attached?.url || null,
+        mediaFileName: attached?.fileName || null,
+        mediaFileSize: attached?.fileSize || null,
+        mediaMimeType: attached?.mimeType || null,
         mediaEncrypted: Boolean(options.media),
         mediaSha256: options.media?.ciphertextSha256B64 || null,
       });
 
       if (res.success && res.data) {
-        webE2ee.setCachedDecrypted(user.id, res.data.id, encrypted.localPayload);
+        webE2ee.setCachedDecrypted(user.id, res.data.id, encrypted.localPayload, res.data.updatedAt);
         if (convId === activeConversationId) {
           setMessages((prev) => {
             if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
@@ -217,12 +305,24 @@ export const App: React.FC = () => {
         loadConversations();
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to send message');
+      const msg = err?.message || 'Failed to send message';
+      showNotice(msg, 'error');
+      throw err;
     }
   };
 
   const handleEditMessage = async (messageId: string, content: string) => {
     if (!activeConversationId || !user) return;
+    const existingMsg = messages.find((m) => m.id === messageId);
+    if (
+      existingMsg &&
+      (existingMsg.type !== MessageType.TEXT ||
+        (existingMsg.attachments && existingMsg.attachments.length > 0))
+    ) {
+      const msg = 'Only text messages can be edited';
+      showNotice(msg, 'error');
+      throw new Error(msg);
+    }
     const convObj = conversations.find((c) => c.id === activeConversationId);
     try {
       const encrypted = await webE2ee.encryptMessageForConversation(
@@ -232,7 +332,6 @@ export const App: React.FC = () => {
         convObj?.type || ConversationType.PRIVATE,
         { text: content }
       );
-      webE2ee.setCachedDecrypted(user.id, messageId, encrypted.localPayload);
       const useEncrypted = encrypted.envelopes.length > 0;
       const res = await api.editMessage(
         messageId,
@@ -241,10 +340,16 @@ export const App: React.FC = () => {
         encrypted.envelopes
       );
       if (res.success && res.data) {
+        webE2ee.setCachedDecrypted(user.id, messageId, encrypted.localPayload, res.data.updatedAt);
         setMessages((prev) => prev.map((m) => (m.id === messageId ? res.data! : m)));
+        loadConversations();
+      } else {
+        throw new Error(res.message || 'Failed to edit message');
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to edit message');
+      const msg = err?.message || 'Failed to edit message';
+      showNotice(msg, 'error');
+      throw err;
     }
   };
 
@@ -277,12 +382,23 @@ export const App: React.FC = () => {
     payload: E2eeEnvelopePayload,
     sourceMessage: Message
   ) => {
+    const firstAtt = sourceMessage.attachments?.[0];
+    const plainAtt =
+      !payload.media && firstAtt && !firstAtt.isEncrypted
+        ? {
+            url: firstAtt.url,
+            fileName: firstAtt.fileName || 'Attachment',
+            fileSize: firstAtt.fileSize || 0,
+            mimeType: firstAtt.mimeType || 'application/octet-stream',
+          }
+        : null;
     await handleSendMessage({
       targetConversationId,
       content: payload.text,
       type: sourceMessage.type,
       forwardedFromId: sourceMessage.id,
       media: payload.media || null,
+      plainAttachment: plainAtt,
     });
   };
 
@@ -293,15 +409,16 @@ export const App: React.FC = () => {
         setMessages((prev) =>
           prev.map((m) =>
             m.id === messageId
-              ? { ...m, isDeletedForEveryone: true, content: 'This message was deleted' }
+              ? { ...m, isDeletedForEveryone: true, isEncrypted: false, content: 'This message was deleted', attachments: [] }
               : m
           )
         );
       } else {
         setMessages((prev) => prev.filter((m) => m.id !== messageId));
       }
+      loadConversations();
     } catch (err: any) {
-      alert(err.message || 'Failed to delete message');
+      showNotice(err.message || 'Failed to delete message', 'error');
     }
   };
 
@@ -317,7 +434,7 @@ export const App: React.FC = () => {
         setActiveConversationId(null);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to toggle archive');
+      showNotice(err.message || 'Failed to toggle archive', 'error');
     }
   };
 
@@ -329,7 +446,7 @@ export const App: React.FC = () => {
         setActiveConversationId(res.data.id);
       }
     } catch (err: any) {
-      alert(err.message || 'Failed to start chat with friend');
+      showNotice(err.message || 'Failed to start chat with friend', 'error');
     }
   };
 
@@ -408,6 +525,26 @@ export const App: React.FC = () => {
       />
 
       <AudioCallModal />
+
+      {toastNotice && (
+        <div
+          role="alert"
+          className={`fixed top-4 right-4 z-[60] max-w-sm rounded-xl px-4 py-3 shadow-2xl border flex items-center justify-between gap-3 text-sm ${
+            toastNotice.type === 'error'
+              ? 'bg-rose-950/95 border-rose-500/60 text-rose-100'
+              : 'bg-wa-bg-header border-wa-green/60 text-wa-text-primary'
+          }`}
+        >
+          <span>{toastNotice.message}</span>
+          <button
+            type="button"
+            onClick={() => setToastNotice(null)}
+            className="text-xs opacity-75 hover:opacity-100 font-semibold"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 };

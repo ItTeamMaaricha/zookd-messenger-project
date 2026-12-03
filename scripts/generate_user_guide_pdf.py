@@ -180,7 +180,7 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
         [Paragraph("<b>Real-Time Messaging</b>", body_style), Paragraph("Socket.IO, Reactions, Pin, Star, Forward", body_style), Paragraph("Live checkmarks, search, and unread counts", body_style)],
         [Paragraph("<b>Encrypted Media & Voice</b>", body_style), Paragraph("AES-256-GCM up to 50 MB + 1x/1.5x/2x", body_style), Paragraph("Encrypted images, docs, and voice notes", body_style)],
         [Paragraph("<b>Voice Calling</b>", body_style), Paragraph("WebRTC P2P + LiveKit SFU Group Calls", body_style), Paragraph("Live P2P-to-group escalation & encrypted SFU audio", body_style)],
-        [Paragraph("<b>Message Safeguards</b>", body_style), Paragraph("15-min Edit, 24-hr Delete Everyone", body_style), Paragraph("Complete control over your sent messages", body_style)],
+        [Paragraph("<b>Message Safeguards</b>", body_style), Paragraph("15-min Text-Only Edit, 24-hr Delete", body_style), Paragraph("Text-only editing & Delete for Everyone", body_style)],
         [Paragraph("<b>Account Deletion</b>", body_style), Paragraph("Master Hard Deletion (Zero-PII)", body_style), Paragraph("Permanent data erasure & instant eviction", body_style)],
     ]
     t = Table(data, colWidths=[1.8*inch, 2.3*inch, 2.7*inch])
@@ -246,9 +246,9 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
     story.append(Spacer(1, 4))
 
     story.append(Paragraph("<b>Rich Message Controls, Media & Voice Notes:</b>", h2_style))
-    story.append(Paragraph("• <b>Edit & Delete</b>: Edit sent messages within <b>15 minutes</b>, Delete for Me anytime, or Delete for Everyone within <b>24 hours</b>.", bullet_style))
+    story.append(Paragraph("• <b>Edit & Delete</b>: Edit sent <b>text-only</b> messages within <b>15 minutes</b> (expired edits auto-hide), or click the <b>Delete</b> icon to choose <b>Delete for me</b> or <b>Delete for everyone</b> (within <b>24 hours</b>).", bullet_style))
     story.append(Paragraph("• <b>Reactions, Pin, Star & Search</b>: React with emojis, pin key messages, star favorites, forward messages, and search chat history.", bullet_style))
-    story.append(Paragraph("• <b>Encrypted Media & Voice Notes</b>: Share images, videos, and documents up to <b>50 MB</b> (AES-256-GCM encrypted client-side with progress & cancel), or record voice messages with <b>1x / 1.5x / 2x</b> playback speed.", bullet_style))
+    story.append(Paragraph("• <b>Encrypted Media & Voice Notes</b>: Share images, videos, and documents up to <b>50 MB</b> with inline image previews, structured document download cards, and live progress/cancel (AES-256-GCM encrypted client-side when peer E2EE device keys exist, with seamless standard upload fallback), or record voice messages with <b>1x / 1.5x / 2x</b> playback speed.", bullet_style))
     story.append(Spacer(1, 10))
 
     # Section 5: Voice Calling (P2P + LiveKit SFU)
@@ -267,8 +267,8 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
     story.append(Paragraph("<b>6.1 Group Conversations:</b>", h2_style))
     story.append(Paragraph("Create groups with up to <b>200 friends</b>. Membership changes automatically rotate Group Sender Keys for forward secrecy.", body_style))
 
-    story.append(Paragraph("<b>6.2 Participant-Specific Archiving & Linked Devices:</b>", h2_style))
-    story.append(Paragraph("Archive chats independently without affecting other participants, and review or revoke linked E2EE devices in Settings.", body_style))
+    story.append(Paragraph("<b>6.2 Appearance Preferences, Archiving & Linked Devices:</b>", h2_style))
+    story.append(Paragraph("Choose <b>System (Auto)</b>, <b>Dark</b>, or <b>Light</b> theme mode alongside 6 selectable primary accent colors synced to your account, archive chats independently without affecting other participants, and review or revoke linked E2EE devices in Settings.", body_style))
 
     story.append(Paragraph("<b>6.3 Master Irreversible Account Deletion:</b>", h2_style))
     story.append(Paragraph(

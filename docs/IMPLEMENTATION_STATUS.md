@@ -22,6 +22,8 @@
 | **Phase 16** | Production Cloud Hosting (Render + Neon + Vercel), Auto-Seeding, Console Logging & Env Toggles | ✅ Complete |
 | **Phase 17** | Architecture Modernization: E2EE (X3DH + Double Ratchet + Sender Keys), Encrypted Media/Voice Notes, WebRTC 1-on-1 & LiveKit SFU Escalation, S3/R2 Storage, BullMQ, Pino + Prometheus Metrics | ✅ Complete (Web + Backend + Shared + Mobile E2EE Crypto; Native Mobile Calling requires EAS Dev Builds) |
 | **Phase 18** | Appearance Preferences: System (Auto OS-sync) / Dark / Light Theme Modes + 6 Selectable Primary Accent Colors (`emerald`, `ocean`, `indigo`, `violet`, `rose`, `amber`) synced to PostgreSQL (`PATCH /api/v1/users/me/appearance`) across Web & Mobile | ✅ Complete |
+| **Phase 19** | Rich Media/Document Rendering & Text-Only Edit Enforcement: Inline image previews & structured document cards across Web (`PlainAttachmentCard` + `EncryptedMediaCard` + `ChatList` previews + Vite `/uploads` proxy) & Mobile (`chat/[id].tsx`), adaptive E2EE/plain media upload fallback when peer lacks device keys, and strict text-only post-send edit enforcement across backend (`MessagesService.editMessage`), Web UI, and Vitest | ✅ Complete |
+| **Phase 20** | Production Chat Hardening & Unified Delete UX: Per-recipient E2EE `MESSAGE_EDITED` broadcasts (`MessagesController.broadcastPerUserMessage` + `SocketServer`), `updatedAt`-versioned E2EE decryption caches (Web & Mobile), window-gated Edit (15m) & Delete-for-everyone (24h) controls, unified WhatsApp-style **Delete message?** dialog replacing standalone `Hide`, 3-state Sent/Delivered/Read ticks, live presence (`user:online`/`user:offline`), active-chat unread clearing, inline error toasts, and Mobile real-time edit/delete sync | ✅ Complete |
 
 ---
 
@@ -53,4 +55,5 @@
 4. **Mandatory Password Login**: Confirmed returning users authenticate directly via phone + password without SMS delay (`tests/auth-password.test.ts`).
 5. **Self-Service Password Reset**: Confirmed users reset forgotten passwords securely with SMS OTP verification.
 6. **Google Firebase Integration**: Verified Firebase Phone Auth integration on web/mobile alongside backend token verification and dev OTP fallback.
-7. **Full-Stack Integration Audit**: End-to-end REST + Socket.IO audit script (`backend/tests/full-backend-audit.ts`) verified live flows across health, auth, friendships, messaging, groups, archiving, and permanent account deletion.
+7. **Media Rendering & Text-Only Editing**: Verified rich inline image previews and structured document download cards across Web and Mobile (with adaptive fallback when recipient E2EE device keys are absent), and verified strict enforcement rejecting edits on non-text or attachment messages (`tests/messaging-rules.test.ts` — 9 test files / 37 tests passing).
+8. **Full-Stack Integration Audit**: End-to-end REST + Socket.IO audit scripts (`backend/tests/full-backend-audit.ts`, `backend/tests/modernized-e2e-audit.ts`) verified live flows across health, auth, friendships, messaging, real-time E2EE edit & recipient decryption, appearance sync, E2EE media, groups, archiving, calling escalation, and permanent account deletion.

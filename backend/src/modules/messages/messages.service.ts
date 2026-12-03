@@ -252,6 +252,9 @@ export class MessagesService {
     if (!message) throw new Error('Message not found');
     if (message.senderId !== userId) throw new Error('You can only edit your own messages');
     if (message.isDeletedForEveryone) throw new Error('Cannot edit a deleted message');
+    if (message.type !== MessageType.TEXT || (message.attachments && message.attachments.length > 0)) {
+      throw new Error('Only text messages can be edited');
+    }
 
     const elapsedMinutes = (Date.now() - message.createdAt.getTime()) / (1000 * 60);
     if (elapsedMinutes > MESSAGE_EDIT_WINDOW_MINUTES) {
@@ -279,13 +282,15 @@ export class MessagesService {
             senderKeySignature: envItem.senderKeySignature || null,
           })),
         });
+      } else if (message.isEncrypted && !useEncrypted) {
+        await tx.encryptedMessageEnvelope.deleteMany({ where: { messageId } });
       }
 
       return tx.message.update({
         where: { id: messageId },
         data: {
           content: useEncrypted ? '[Encrypted Message]' : newContent,
-          isEncrypted: useEncrypted ? true : message.isEncrypted,
+          isEncrypted: useEncrypted,
           isEdited: true,
         },
         include: messageInclude,

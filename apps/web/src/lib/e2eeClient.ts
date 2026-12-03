@@ -117,14 +117,25 @@ export class WebE2eeManager {
     saveJson(`${STORAGE_REMOTE_SENDER_KEY_PREFIX}${userId}`, map);
   }
 
-  public getCachedDecrypted(userId: string, messageId: string): E2eeEnvelopePayload | null {
+  public getCachedDecrypted(userId: string, messageId: string, version?: string): E2eeEnvelopePayload | null {
     const cache = loadJson<Record<string, E2eeEnvelopePayload>>(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, {});
+    if (version && cache[`${messageId}@${version}`]) {
+      return cache[`${messageId}@${version}`];
+    }
     return cache[messageId] || null;
   }
 
-  public setCachedDecrypted(userId: string, messageIdOrClientId: string, payload: E2eeEnvelopePayload): void {
+  public setCachedDecrypted(
+    userId: string,
+    messageIdOrClientId: string,
+    payload: E2eeEnvelopePayload,
+    version?: string
+  ): void {
     const cache = loadJson<Record<string, E2eeEnvelopePayload>>(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, {});
     cache[messageIdOrClientId] = payload;
+    if (version) {
+      cache[`${messageIdOrClientId}@${version}`] = payload;
+    }
     saveJson(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, cache);
   }
 
@@ -226,15 +237,26 @@ export class WebE2eeManager {
   }
 
   decryptMessage(userId: string, msg: Message): E2eeEnvelopePayload {
+    const versionKey = msg.updatedAt ? `${msg.id}@${msg.updatedAt}` : null;
+    const cache = loadJson<Record<string, E2eeEnvelopePayload>>(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, {});
+    const versionedHit = versionKey ? cache[versionKey] : null;
+    if (versionedHit) {
+      return versionedHit;
+    }
+
+    const legacyHit = !msg.isEdited
+      ? cache[msg.id] || (msg.clientGeneratedId ? cache[msg.clientGeneratedId] : null)
+      : null;
+
     if (!msg.isEncrypted) {
+      if (legacyHit) {
+        return legacyHit;
+      }
       return { v: 1, text: msg.content, replyToId: msg.replyToId || null };
     }
 
-    const cached =
-      this.getCachedDecrypted(userId, msg.id) ||
-      this.getCachedDecrypted(userId, msg.clientGeneratedId);
-    if (cached) {
-      return cached;
+    if (legacyHit) {
+      return legacyHit;
     }
 
     const localBundle = this.getLocalBundle(userId);
@@ -282,7 +304,7 @@ export class WebE2eeManager {
           remoteSks[`${msg.conversationId}:${senderDeviceKey}`] = parsed.senderKeyDistribution;
           this.saveRemoteSenderKeys(userId, remoteSks);
         }
-        this.setCachedDecrypted(userId, msg.id, parsed);
+        this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt);
         return parsed;
       }
 
@@ -302,7 +324,7 @@ export class WebE2eeManager {
           remoteSks[`${msg.conversationId}:${senderDeviceKey}`] = dec.state;
           this.saveRemoteSenderKeys(userId, remoteSks);
           const parsed = JSON.parse(dec.plaintext) as E2eeEnvelopePayload;
-          this.setCachedDecrypted(userId, msg.id, parsed);
+          this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt);
           return parsed;
         }
       }
@@ -311,6 +333,54 @@ export class WebE2eeManager {
     }
 
     return { v: 1, text: '🔒 Unable to decrypt message on this device' };
+  }
+
+  async hasRemotePeerDevices(
+    api: MessengerApiClient,
+    userId: string,
+    conversationId: string
+  ): Promise<boolean> {
+    try {
+      const localBundle = await this.ensureDeviceRegistered(api, userId);
+      const res = await api.getGroupPreKeyBundles(conversationId);
+      const bundles: RemotePreKeyBundle[] = res.data || [];
+      return bundles.some((b: RemotePreKeyBundle) => b.deviceId !== localBundle.deviceId);
+    } catch {
+      return false;
+    }
+  }
+
+  async uploadPlainMedia(
+    api: MessengerApiClient,
+    file: Blob,
+    fileName: string,
+    mimeType: string,
+    onProgress?: (pct: number) => void,
+    signal?: AbortSignal
+  ): Promise<{ url: string; fileName: string; fileSize: number; mimeType: string }> {
+    const formData = new FormData();
+    formData.append('file', file, fileName);
+    formData.append('isEncrypted', 'false');
+    formData.append('originalName', fileName);
+    formData.append('mimeType', mimeType);
+
+    const res = await api.http.post('/media/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      signal,
+      onUploadProgress: (evt) => {
+        if (onProgress && evt.total) {
+          onProgress(Math.round((evt.loaded * 100) / evt.total));
+        }
+      },
+    });
+
+    const uploaded = res.data?.data;
+    return {
+      url: uploaded?.url,
+      fileName: uploaded?.fileName || fileName,
+      fileSize: uploaded?.fileSize ?? file.size,
+      mimeType: uploaded?.mimeType || mimeType,
+    };
   }
 
   async encryptAndUploadMedia(

@@ -28,7 +28,7 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 
 ## Messages & Media (`/messages`, `/media`)
 - `POST /messages` — Send plaintext or E2EE `envelopes` message
-- `PATCH /messages/:id` — Edit within 15 minutes
+- `PATCH /messages/:id` — Edit **text-only** (`TEXT` without attachments) messages within 15 minutes
 - `DELETE /messages/:id?deleteForEveryone=true|false`
 - `POST /messages/:id/reactions`, `POST /messages/:id/pin`, `POST /messages/:id/star`
 - `POST /media/upload` (up to 50 MB encrypted/unencrypted), `POST /media/presign-upload`, `GET /media/:id/download-url`

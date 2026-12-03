@@ -113,7 +113,11 @@ export class MobileE2eeManager {
   async decryptMessage(userId: string, msg: Message): Promise<string> {
     if (!msg.isEncrypted) return msg.content;
     const cache = await getSecureJson<Record<string, string>>(`${CACHE_KEY_PREFIX}${userId}`, {});
-    if (cache[msg.id] || cache[msg.clientGeneratedId]) {
+    const versionKey = msg.updatedAt ? `${msg.id}@${msg.updatedAt}` : msg.id;
+    if (cache[versionKey]) {
+      return cache[versionKey];
+    }
+    if (!msg.isEdited && (cache[msg.id] || cache[msg.clientGeneratedId])) {
       return cache[msg.id] || cache[msg.clientGeneratedId];
     }
 
@@ -151,6 +155,7 @@ export class MobileE2eeManager {
       sessions[senderKey] = dec.session;
       await setSecureJson(`${SESSIONS_KEY_PREFIX}${userId}`, sessions);
       const parsed = JSON.parse(dec.plaintext) as E2eeEnvelopePayload;
+      cache[versionKey] = parsed.text;
       cache[msg.id] = parsed.text;
       await setSecureJson(`${CACHE_KEY_PREFIX}${userId}`, cache);
       return parsed.text;

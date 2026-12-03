@@ -42,8 +42,13 @@ Clients generate a client UUID (`clientGeneratedId`) before transmission. If a m
    - `MESSAGE_PINNED` updates `Conversation.pinnedMessageId` for all participants.
    - `MESSAGE_STARRED` manages personal `MessageStar` bookmarks and notifies the user's devices.
    - Messages can be forwarded across friend/group chats (`forwardedFromId`) and filtered via in-chat search (`q` query / local decrypted filter).
-2. **Encrypted Media & Voice Notes**: Files (`<= 50 MB`, `IMAGE`/`VIDEO`/`FILE`/`VOICE`) are encrypted with a random client AES-256-GCM key & IV, uploaded to local disk or S3/MinIO/R2 (`MediaObject`), and their decryption keys travel solely inside E2EE envelopes.
-3. **Edit Window (15 min)**: Editing re-encrypts envelopes for encrypted chats and updates `(edited)` state live.
-4. **Delete for Me**: Inserts a reference into `message_deleted_for_users`. The message remains visible to other participants but is omitted from queries for the requesting user.
-5. **Delete for Everyone**: Allowed within 24 hours of creation. Content is replaced with `"This message was deleted"`, `isDeletedForEveryone` is set to `true`, and associated `EncryptedMessageEnvelope` rows are deleted.
+2. **Media, Documents & Voice Notes**: Files (`<= 50 MB`, `IMAGE`/`VIDEO`/`FILE`/`VOICE`) are encrypted with a random client AES-256-GCM key & IV when recipient E2EE device keys are registered (with unencrypted fallback upload when the peer has no active E2EE device yet), stored on local disk or S3/MinIO/R2 (`MediaObject`), and rendered inline as image/video/audio players or structured document cards on Web and Mobile.
+3. **Edit Window (15 min, Text-Only) & Real-Time E2EE Broadcast**:
+   - Editing is restricted strictly to `TEXT` messages without attachments; media, document, voice, and system messages are rejected with `Only text messages can be edited`.
+   - Web hover actions automatically hide the **Edit** icon once 15 minutes elapse, preserve drafts on transient network failures, and surface errors inline without browser `alert()` popups.
+   - `MessagesController.broadcastPerUserMessage()` delivers per-recipient `EncryptedMessageEnvelope`s for `MESSAGE_EDITED` (matching `MESSAGE_NEW`), and Web/Mobile decrypted caches key payloads by `${msg.id}@${msg.updatedAt}` so recipients decrypt edits immediately in real time.
+4. **Unified Delete Action (Delete for Me / Delete for Everyone)**:
+   - Web consolidates deletion into a single **Delete** (`Trash2`) icon opening a **"Delete message?"** dialog (no separate `Hide` button):
+     - **Delete for me**: Inserts a record into `message_deleted_for_users` so the message is removed only from the requesting user's view.
+     - **Delete for everyone** (available within 24 hours for your own messages): Replaces content with `"This message was deleted"`, sets `isDeletedForEveryone: true`, clears attachments and `EncryptedMessageEnvelope` rows, and broadcasts `message:deleted` to both Web and Mobile.
 

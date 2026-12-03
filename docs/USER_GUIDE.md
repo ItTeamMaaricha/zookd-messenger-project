@@ -59,15 +59,16 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 - **Double Blue Ticks (✓✓)**: Message opened and read by recipient (respects Read Receipts privacy setting).
 
 ### 3.3 Editing, Deleting, Reactions, Pinning, Starring & Search
-- **Edit Message**: Edit your sent message within **15 minutes** (re-encrypts envelopes in real time); displays an `(edited)` label.
-- **Delete for Me**: Removes the message only from your own view.
-- **Delete for Everyone**: Permanently erases the message content and envelopes for all participants within a **24-hour window**.
+- **Edit Message (Text-Only)**: Edit your sent **text** message within **15 minutes** (the Edit icon automatically hides once expired, re-encrypts envelopes in real time, and displays an `(edited)` label). Images, documents, audio, video, and voice notes cannot be edited after sending.
+- **Delete Message**: Click the **Delete** (trash) icon on any message to open a confirmation dialog:
+  - **Delete for me**: Removes the message from your own chat history only (available on any message).
+  - **Delete for everyone**: Permanently erases the message content and envelopes for all participants (available on your own messages within a **24-hour window**).
 - **Emoji Reactions**: React to messages with quick emoji picks or full emoji picker (`MessageReaction`).
 - **Pin & Star Messages**: Pin important messages to the conversation header (`pinnedMessageId`) or bookmark personal favorites (`MessageStar`).
 - **Forward & In-Chat Search**: Forward messages to other friend/group chats, and filter conversation messages instantaneously using in-chat search.
 
 ### 3.4 Encrypted Media, Documents & Voice Messages
-- **Media & Document Sharing**: Send images, videos, and files (up to **50 MB**) with live upload/download progress bars and upload cancellation. Payloads are encrypted client-side with **AES-256-GCM** using a random per-file key and IV wrapped inside the encrypted message envelope before uploading.
+- **Media & Document Sharing**: Send images (`.png`, `.jpg`, `.webp`, etc.), videos, audio, and documents (`.pdf`, `.xlsx`, `.docx`, etc., up to **50 MB**) with live upload/download progress bars and upload cancellation. Images render inline with direct open/download controls, and documents render as structured cards showing file type badge, file size, and download button on both Web and Mobile. When both participants have active E2EE device keys, payloads are encrypted client-side with **AES-256-GCM** before uploading (automatically falling back to standard secure media upload when a peer has not yet linked an E2EE device).
 - **Voice Messages**: Record voice notes directly inside the chat composer using your microphone, lock hands-free recording or preview before sending, and play received voice notes inline with **`1x` / `1.5x` / `2x`** speed controls.
 
 ---

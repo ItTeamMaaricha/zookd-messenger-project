@@ -165,20 +165,39 @@ export class SocketServer {
           const message = await messagesService.sendMessage(userId, data);
           console.log(`💬 [SOCKET] Message sent in conv ${data.conversationId} by ${userLabel}`);
 
-          // Broadcast to conversation room
-          this.io.to(`conversation:${data.conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
-
-          // Also deliver to individual user rooms of participants for unread counts
           const participants = await prisma.conversationParticipant.findMany({
             where: { conversationId: data.conversationId },
             select: { userId: true },
           });
 
-          participants.forEach((p) => {
-            if (p.userId !== userId) {
-              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
+          if (message.isEncrypted) {
+            const rawMsg = await prisma.message.findUnique({
+              where: { id: message.id },
+              include: {
+                sender: { include: { profile: true } },
+                replyTo: { include: { sender: { include: { profile: true } } } },
+                attachments: true,
+                receipts: true,
+                reactions: true,
+                starredBy: true,
+                envelopes: true,
+              },
+            });
+            if (rawMsg) {
+              participants.forEach((p) => {
+                this.io
+                  .to(`user:${p.userId}`)
+                  .emit(SOCKET_EVENTS.MESSAGE_NEW, messagesService.formatMessage(rawMsg, p.userId));
+              });
             }
-          });
+          } else {
+            this.io.to(`conversation:${data.conversationId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
+            participants.forEach((p) => {
+              if (p.userId !== userId) {
+                this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.MESSAGE_NEW, message);
+              }
+            });
+          }
 
           if (typeof callback === 'function') {
             callback({ success: true, data: message });

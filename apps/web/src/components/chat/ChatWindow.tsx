@@ -3,9 +3,12 @@ import {
   Conversation,
   Message,
   MessageType,
+  MessageStatus,
   ConversationType,
   DecryptedMediaPointer,
   E2eeEnvelopePayload,
+  MESSAGE_EDIT_WINDOW_MINUTES,
+  MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
 } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -16,6 +19,7 @@ import {
   Archive,
   Paperclip,
   Send,
+  Check,
   CheckCheck,
   CornerUpLeft,
   Trash2,
@@ -49,6 +53,7 @@ interface ChatWindowProps {
     replyToId?: string | null;
     forwardedFromId?: string | null;
     media?: DecryptedMediaPointer | null;
+    plainAttachment?: { url: string; fileName: string; fileSize: number; mimeType: string } | null;
   }) => Promise<void>;
   onEditMessage: (messageId: string, content: string) => Promise<void>;
   onDeleteMessage: (messageId: string, deleteForEveryone: boolean) => Promise<void>;
@@ -173,19 +178,184 @@ const EncryptedVoicePlayer: React.FC<{
   );
 };
 
+const resolveMediaUrl = (apiBaseUrl: string, rawUrl: string): string => {
+  if (!rawUrl) return '';
+  if (/^(https?:|blob:|data:)/i.test(rawUrl)) return rawUrl;
+  const normalizedPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+  if (!apiBaseUrl || apiBaseUrl.startsWith('/')) {
+    return normalizedPath;
+  }
+  try {
+    const origin = new URL(apiBaseUrl).origin;
+    return `${origin}${normalizedPath}`;
+  } catch {
+    return normalizedPath;
+  }
+};
+
+const inferMimeType = (fileName?: string | null, mimeType?: string | null): string => {
+  if (mimeType && mimeType !== 'application/octet-stream') return mimeType;
+  const ext = (fileName || '').split('.').pop()?.toLowerCase() || '';
+  const map: Record<string, string> = {
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    gif: 'image/gif',
+    webp: 'image/webp',
+    svg: 'image/svg+xml',
+    bmp: 'image/bmp',
+    mp4: 'video/mp4',
+    webm: 'video/webm',
+    mov: 'video/quicktime',
+    mp3: 'audio/mpeg',
+    wav: 'audio/wav',
+    ogg: 'audio/ogg',
+    m4a: 'audio/mp4',
+    pdf: 'application/pdf',
+    xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    xls: 'application/vnd.ms-excel',
+    csv: 'text/csv',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    doc: 'application/msword',
+    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    txt: 'text/plain',
+    zip: 'application/zip',
+  };
+  return map[ext] || mimeType || 'application/octet-stream';
+};
+
+const formatFileSize = (bytes?: number | null): string => {
+  if (!bytes || bytes <= 0) return 'File';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const PlainAttachmentCard: React.FC<{
+  attachment: {
+    id: string;
+    url: string;
+    fileName?: string | null;
+    fileSize?: number | null;
+    mimeType?: string | null;
+    isEncrypted?: boolean;
+  };
+  messageType?: MessageType;
+  apiBaseUrl: string;
+  isMe: boolean;
+}> = ({ attachment, messageType, apiBaseUrl, isMe }) => {
+  const fileName = attachment.fileName || 'Attachment';
+  const effectiveMime = inferMimeType(fileName, attachment.mimeType);
+  const resolvedUrl = resolveMediaUrl(apiBaseUrl, attachment.url);
+  const extBadge = fileName.includes('.') ? fileName.split('.').pop()?.toUpperCase().slice(0, 6) : 'FILE';
+  const primaryTextClass = isMe ? 'text-wa-bubble-out-text' : 'text-wa-text-primary';
+  const mutedTextClass = isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary';
+
+  // If the file blob itself is AES-GCM encrypted (.enc) without an available key envelope
+  if (attachment.isEncrypted || attachment.url.endsWith('.enc')) {
+    return (
+      <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2 my-1 min-w-[220px]">
+        <Lock className="w-5 h-5 text-amber-400 shrink-0" />
+        <div className="flex-1 min-w-0">
+          <p className={`text-xs font-medium truncate ${primaryTextClass}`}>{fileName}</p>
+          <p className={`text-[10px] ${mutedTextClass}`}>
+            {formatFileSize(attachment.fileSize)} • Encrypted key unavailable
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const isImage = messageType === MessageType.IMAGE || effectiveMime.startsWith('image/');
+  const isVideo = messageType === MessageType.VIDEO || effectiveMime.startsWith('video/');
+  const isAudio =
+    messageType === MessageType.AUDIO ||
+    messageType === MessageType.VOICE ||
+    effectiveMime.startsWith('audio/');
+
+  if (isImage) {
+    return (
+      <div className="relative group rounded-lg overflow-hidden my-1 max-w-xs">
+        <a href={resolvedUrl} target="_blank" rel="noopener noreferrer" title={`Open ${fileName}`}>
+          <img
+            src={resolvedUrl}
+            alt={fileName}
+            className="max-h-64 w-full rounded-lg object-cover bg-black/20"
+          />
+        </a>
+        <a
+          href={resolvedUrl}
+          download={fileName}
+          className="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/60 text-white opacity-90 hover:opacity-100 transition-opacity"
+          title={`Download ${fileName}`}
+        >
+          <Download className="w-3.5 h-3.5" />
+        </a>
+      </div>
+    );
+  }
+
+  if (isVideo) {
+    return (
+      <div className="rounded-lg overflow-hidden my-1 max-w-xs">
+        <video src={resolvedUrl} controls className="max-h-64 rounded-lg w-full bg-black/30" />
+      </div>
+    );
+  }
+
+  if (isAudio) {
+    return (
+      <div className="my-1 min-w-[240px]">
+        <audio src={resolvedUrl} controls className="w-full h-9" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2.5 my-1 min-w-[230px]">
+      <div className="w-9 h-9 rounded-lg bg-wa-green/20 flex flex-col items-center justify-center shrink-0">
+        <FileText className="w-4 h-4 text-wa-green" />
+        <span className="text-[8px] font-bold text-wa-green leading-none mt-0.5">{extBadge}</span>
+      </div>
+      <div className="flex-1 min-w-0">
+        <p className={`text-xs font-medium truncate ${primaryTextClass}`} title={fileName}>
+          {fileName}
+        </p>
+        <p className={`text-[10px] ${mutedTextClass}`}>
+          {formatFileSize(attachment.fileSize)} • {extBadge}
+        </p>
+      </div>
+      <a
+        href={resolvedUrl}
+        download={fileName}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
+        title={`Download ${fileName}`}
+      >
+        <Download className="w-4 h-4" />
+      </a>
+    </div>
+  );
+};
+
 const EncryptedMediaCard: React.FC<{
   pointer: DecryptedMediaPointer;
   apiBaseUrl: string;
-}> = ({ pointer, apiBaseUrl }) => {
+  isMe: boolean;
+}> = ({ pointer, apiBaseUrl, isMe }) => {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [progress, setProgress] = useState<number>(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const isImage = pointer.mimeType.startsWith('image/');
-  const isVideo = pointer.mimeType.startsWith('video/');
-  const isAudio = pointer.mimeType.startsWith('audio/');
+  const effectiveMime = inferMimeType(pointer.fileName, pointer.mimeType);
+  const isImage = effectiveMime.startsWith('image/');
+  const isVideo = effectiveMime.startsWith('video/');
+  const isAudio = effectiveMime.startsWith('audio/');
+  const primaryTextClass = isMe ? 'text-wa-bubble-out-text' : 'text-wa-text-primary';
+  const mutedTextClass = isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary';
 
   const startDecryptDownload = async () => {
     setLoading(true);
@@ -225,8 +395,18 @@ const EncryptedMediaCard: React.FC<{
 
   if (isImage && objectUrl) {
     return (
-      <div className="rounded-lg overflow-hidden my-1 max-w-xs">
-        <img src={objectUrl} alt={pointer.fileName} className="max-h-64 rounded-lg object-cover" />
+      <div className="relative group rounded-lg overflow-hidden my-1 max-w-xs">
+        <a href={objectUrl} target="_blank" rel="noopener noreferrer" title={`Open ${pointer.fileName}`}>
+          <img src={objectUrl} alt={pointer.fileName} className="max-h-64 rounded-lg object-cover" />
+        </a>
+        <a
+          href={objectUrl}
+          download={pointer.fileName}
+          className="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/60 text-white opacity-90 hover:opacity-100 transition-opacity"
+          title={`Save ${pointer.fileName}`}
+        >
+          <Download className="w-3.5 h-3.5" />
+        </a>
       </div>
     );
   }
@@ -240,12 +420,14 @@ const EncryptedMediaCard: React.FC<{
   }
 
   return (
-    <div className="flex items-center gap-3 bg-black/10 border border-wa-border/50 rounded-xl px-3 py-2 my-1 min-w-[220px]">
+    <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2.5 my-1 min-w-[230px]">
       <FileText className="w-6 h-6 text-wa-green shrink-0" />
       <div className="flex-1 min-w-0">
-        <p className="text-xs font-medium text-wa-text-primary truncate">{pointer.fileName}</p>
-        <p className="text-[10px] text-wa-text-secondary">
-          {(pointer.fileSize / 1024).toFixed(1)} KB • AES-256-GCM
+        <p className={`text-xs font-medium truncate ${primaryTextClass}`} title={pointer.fileName}>
+          {pointer.fileName}
+        </p>
+        <p className={`text-[10px] ${mutedTextClass}`}>
+          {formatFileSize(pointer.fileSize)} • AES-256-GCM
           {loading ? ` • ${progress}%` : error ? ` • ${error}` : ''}
         </p>
       </div>
@@ -262,7 +444,7 @@ const EncryptedMediaCard: React.FC<{
         <a
           href={objectUrl}
           download={pointer.fileName}
-          className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30"
+          className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
           title="Save decrypted file"
         >
           <Download className="w-4 h-4" />
@@ -271,7 +453,7 @@ const EncryptedMediaCard: React.FC<{
         <button
           type="button"
           onClick={startDecryptDownload}
-          className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30"
+          className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
           title="Decrypt & download"
         >
           <Download className="w-4 h-4" />
@@ -329,8 +511,40 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  const [submitting, setSubmitting] = useState(false);
+  const [chatError, setChatError] = useState<string | null>(null);
+  const [deletingTarget, setDeletingTarget] = useState<{
+    msg: Message;
+    canDeleteForEveryone: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const ticker = setInterval(() => setNowMs(Date.now()), 30000);
+    return () => clearInterval(ticker);
+  }, []);
+
+  useEffect(() => {
+    if (!chatError) return;
+    const t = setTimeout(() => setChatError(null), 4500);
+    return () => clearTimeout(t);
+  }, [chatError]);
+
+  useEffect(() => {
+    setEditingMessage(null);
+    setReplyingTo(null);
+    setInputText('');
+    setShowEmojiPicker(false);
+    setReactingMessageId(null);
+    setShowSearch(false);
+    setSearchQuery('');
+    setChatError(null);
+    setDeletingTarget(null);
+  }, [conversation?.id]);
 
   const apiBaseUrl = (api.http.defaults.baseURL as string) || '';
   const isGroup = conversation?.type === ConversationType.GROUP;
@@ -429,59 +643,101 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inputText.trim() || !conversation) return;
+    if (!inputText.trim() || !conversation || submitting) return;
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     socket?.stopTyping(conversation.id);
 
     const text = inputText.trim();
-    setInputText('');
     setShowEmojiPicker(false);
+    setChatError(null);
+    setSubmitting(true);
 
-    if (editingMessage) {
-      await onEditMessage(editingMessage.id, text);
-      setEditingMessage(null);
-    } else {
-      await onSendMessage({
-        content: text,
-        type: MessageType.TEXT,
-        replyToId: replyingTo?.msg.id || null,
-      });
-      setReplyingTo(null);
+    try {
+      if (editingMessage) {
+        const currentOriginal = decryptedMap.get(editingMessage.id)?.text || editingMessage.content;
+        if (text === currentOriginal) {
+          setEditingMessage(null);
+          setInputText('');
+          return;
+        }
+        await onEditMessage(editingMessage.id, text);
+        setEditingMessage(null);
+        setInputText('');
+      } else {
+        setInputText('');
+        await onSendMessage({
+          content: text,
+          type: MessageType.TEXT,
+          replyToId: replyingTo?.msg.id || null,
+        });
+        setReplyingTo(null);
+      }
+    } catch (err: any) {
+      const msg = err?.message || (editingMessage ? 'Failed to edit message' : 'Failed to send message');
+      setChatError(msg);
+      if (editingMessage && /15 minutes|Only text messages|deleted message/i.test(msg)) {
+        setEditingMessage(null);
+        setInputText('');
+      } else if (!editingMessage) {
+        setInputText(text);
+      }
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (files.length === 0) return;
+    if (files.length === 0 || !conversation || !user) return;
+
+    const canEncrypt = await webE2ee.hasRemotePeerDevices(api, user.id, conversation.id);
 
     for (const file of files) {
       const controller = new AbortController();
       uploadAbortRef.current = controller;
       setUploadProgress(0);
       try {
-        const pointer = await webE2ee.encryptAndUploadMedia(
-          api,
-          file,
-          file.name,
-          file.type || 'application/octet-stream',
-          (pct) => setUploadProgress(pct),
-          controller.signal
-        );
-
+        const mime = inferMimeType(file.name, file.type);
         let msgType = MessageType.FILE;
-        if (file.type.startsWith('image/')) msgType = MessageType.IMAGE;
-        else if (file.type.startsWith('video/')) msgType = MessageType.VIDEO;
-        else if (file.type.startsWith('audio/')) msgType = MessageType.AUDIO;
+        if (mime.startsWith('image/')) msgType = MessageType.IMAGE;
+        else if (mime.startsWith('video/')) msgType = MessageType.VIDEO;
+        else if (mime.startsWith('audio/')) msgType = MessageType.AUDIO;
 
-        await onSendMessage({
-          content: file.name,
-          type: msgType,
-          media: pointer,
-        });
+        if (canEncrypt) {
+          const pointer = await webE2ee.encryptAndUploadMedia(
+            api,
+            file,
+            file.name,
+            mime,
+            (pct) => setUploadProgress(pct),
+            controller.signal
+          );
+
+          await onSendMessage({
+            content: file.name,
+            type: msgType,
+            media: pointer,
+          });
+        } else {
+          const uploaded = await webE2ee.uploadPlainMedia(
+            api,
+            file,
+            file.name,
+            mime,
+            (pct) => setUploadProgress(pct),
+            controller.signal
+          );
+
+          await onSendMessage({
+            content: file.name,
+            type: msgType,
+            plainAttachment: uploaded,
+          });
+        }
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
-          alert(err.message || `Failed to encrypt/upload ${file.name}`);
+          setChatError(err.message || `Failed to upload ${file.name}`);
         }
       } finally {
         setUploadProgress(null);
@@ -512,7 +768,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         setRecordSeconds((s) => s + 1);
       }, 1000);
     } catch {
-      alert('Microphone permission is required to record voice messages.');
+      setChatError('Microphone permission is required to record voice messages.');
     }
   };
 
@@ -549,25 +805,45 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   };
 
   const sendVoiceBlob = async (blob: Blob, durationSecs: number) => {
+    if (!conversation || !user) return;
     setUploadProgress(0);
     try {
-      const pointer = await webE2ee.encryptAndUploadMedia(
-        api,
-        blob,
-        `voice_${Date.now()}.webm`,
-        blob.type || 'audio/webm',
-        (pct) => setUploadProgress(pct)
-      );
-      pointer.durationSeconds = durationSecs;
-      pointer.waveform = Array.from({ length: 16 }, () => Math.floor(25 + Math.random() * 70));
-      await onSendMessage({
-        content: `Voice message (${durationSecs}s)`,
-        type: MessageType.VOICE,
-        media: pointer,
-      });
+      const canEncrypt = await webE2ee.hasRemotePeerDevices(api, user.id, conversation.id);
+      const voiceFileName = `voice_${Date.now()}.webm`;
+      const voiceMime = blob.type || 'audio/webm';
+
+      if (canEncrypt) {
+        const pointer = await webE2ee.encryptAndUploadMedia(
+          api,
+          blob,
+          voiceFileName,
+          voiceMime,
+          (pct) => setUploadProgress(pct)
+        );
+        pointer.durationSeconds = durationSecs;
+        pointer.waveform = Array.from({ length: 16 }, () => Math.floor(25 + Math.random() * 70));
+        await onSendMessage({
+          content: `Voice message (${durationSecs}s)`,
+          type: MessageType.VOICE,
+          media: pointer,
+        });
+      } else {
+        const uploaded = await webE2ee.uploadPlainMedia(
+          api,
+          blob,
+          voiceFileName,
+          voiceMime,
+          (pct) => setUploadProgress(pct)
+        );
+        await onSendMessage({
+          content: `Voice message (${durationSecs}s)`,
+          type: MessageType.VOICE,
+          plainAttachment: uploaded,
+        });
+      }
       setPreviewVoice(null);
     } catch (err: any) {
-      alert(err.message || 'Failed to send encrypted voice note');
+      setChatError(err.message || 'Failed to send voice note');
     } finally {
       setUploadProgress(null);
     }
@@ -759,6 +1035,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             const dec = decryptedMap.get(m.id);
             const displayText = isDeleted ? 'This message was deleted' : dec?.text ?? m.content;
             const mediaPointer = !isDeleted ? dec?.media : null;
+            const msgAgeMs = nowMs - new Date(m.createdAt).getTime();
+            const canEdit =
+              isMe &&
+              !isDeleted &&
+              m.type === MessageType.TEXT &&
+              !mediaPointer &&
+              !(m.attachments && m.attachments.length > 0) &&
+              msgAgeMs <= MESSAGE_EDIT_WINDOW_MINUTES * 60 * 1000;
+            const canDeleteForEveryone =
+              isMe && msgAgeMs <= MESSAGE_DELETE_EVERYONE_WINDOW_HOURS * 60 * 60 * 1000;
+            const otherReceipts = (m.receipts || []).filter((r) => r.userId !== user?.id);
+            const isReadByPeer = otherReceipts.some((r) => r.status === MessageStatus.READ);
+            const isDeliveredToPeer =
+              isReadByPeer || otherReceipts.some((r) => r.status === MessageStatus.DELIVERED);
 
             const groupedReactions: Record<string, number> = {};
             (m.reactions || []).forEach((r) => {
@@ -803,23 +1093,39 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
                   {/* Encrypted Attachment / Voice Note */}
                   {mediaPointer && (
-                    <EncryptedMediaCard pointer={mediaPointer} apiBaseUrl={apiBaseUrl} />
+                    <EncryptedMediaCard pointer={mediaPointer} apiBaseUrl={apiBaseUrl} isMe={isMe} />
                   )}
 
-                  {/* Legacy unencrypted attachment fallback */}
+                  {/* Unencrypted attachment card fallback */}
                   {!mediaPointer && m.attachments && m.attachments.length > 0 && !isDeleted && (
-                    <div className="mb-2">
+                    <div className="mb-1">
                       {m.attachments.map((att) => (
-                        <div key={att.id} className="rounded-md overflow-hidden my-1 max-w-sm">
-                          <img src={att.url} alt="" className="max-h-60 rounded-md object-cover" />
-                        </div>
+                        <PlainAttachmentCard
+                          key={att.id}
+                          attachment={att}
+                          messageType={m.type}
+                          apiBaseUrl={apiBaseUrl}
+                          isMe={isMe}
+                        />
                       ))}
                     </div>
                   )}
 
-                  {(!mediaPointer || (displayText && displayText !== mediaPointer.fileName)) && (
-                    <span className={`${isDeleted ? `italic ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}` : ''}`}>{displayText}</span>
-                  )}
+                  {(() => {
+                    if (isDeleted) {
+                      return (
+                        <span className={`italic ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}`}>
+                          {displayText}
+                        </span>
+                      );
+                    }
+                    const attachmentNames = (m.attachments || []).map((a) => a.fileName).filter(Boolean);
+                    const matchesMediaName =
+                      (mediaPointer && displayText === mediaPointer.fileName) ||
+                      (!mediaPointer && m.attachments && m.attachments.length > 0 && attachmentNames.includes(displayText));
+                    if (!displayText || matchesMediaName) return null;
+                    return <span>{displayText}</span>;
+                  })()}
 
                   <span className={`float-right inline-flex items-center gap-1 text-[11px] ml-3 mt-1.5 select-none shrink-0 ${isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary'}`}>
                     {m.isPinned && !isDeleted && <Pin className="w-3 h-3 text-wa-green" />}
@@ -832,81 +1138,98 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                         hour12: true,
                       })}
                     </span>
-                    {isMe && !isDeleted && <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />}
+                    {isMe && !isDeleted && (
+                      <span
+                        title={isReadByPeer ? 'Read' : isDeliveredToPeer ? 'Delivered' : 'Sent'}
+                        className="inline-flex items-center"
+                      >
+                        {isReadByPeer ? (
+                          <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
+                        ) : isDeliveredToPeer ? (
+                          <CheckCheck className="w-3.5 h-3.5 opacity-75" />
+                        ) : (
+                          <Check className="w-3.5 h-3.5 opacity-75" />
+                        )}
+                      </span>
+                    )}
                   </span>
 
                   {/* Hover Action Bar */}
-                  {!isDeleted && (
-                    <div
-                      className={`absolute -top-7 ${
-                        isMe ? 'right-0' : 'left-0'
-                      } hidden group-hover:flex items-center gap-0.5 bg-wa-bg-header border border-wa-border rounded-lg p-1 text-wa-text-secondary shadow-xl z-20`}
-                    >
-                      <button
-                        onClick={() => setReactingMessageId(reactingMessageId === m.id ? null : m.id)}
-                        title="React"
-                        className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
-                      >
-                        <Smile className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => setReplyingTo({ msg: m, text: displayText })}
-                        title="Reply"
-                        className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
-                      >
-                        <CornerUpLeft className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => setForwardingPayload({ payload: dec || { v: 1, text: displayText }, source: m })}
-                        title="Forward"
-                        className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
-                      >
-                        <Forward className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onPinMessage(m.id, !m.isPinned)}
-                        title={m.isPinned ? 'Unpin' : 'Pin'}
-                        className="p-1 hover:text-wa-green hover:bg-wa-bg-active rounded"
-                      >
-                        <Pin className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => onStarMessage(m.id, !m.isStarred)}
-                        title={m.isStarred ? 'Unstar' : 'Star'}
-                        className="p-1 hover:text-amber-400 hover:bg-wa-bg-active rounded"
-                      >
-                        <Star className="w-3.5 h-3.5" />
-                      </button>
-                      {isMe && (
-                        <>
+                  <div
+                    className={`absolute -top-7 ${
+                      isMe ? 'right-0' : 'left-0'
+                    } hidden group-hover:flex items-center gap-0.5 bg-wa-bg-header border border-wa-border rounded-lg p-1 text-wa-text-secondary shadow-xl z-20`}
+                  >
+                    {!isDeleted && (
+                      <>
+                        <button
+                          onClick={() => setReactingMessageId(reactingMessageId === m.id ? null : m.id)}
+                          title="React"
+                          className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
+                        >
+                          <Smile className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            setEditingMessage(null);
+                            setReplyingTo({ msg: m, text: displayText });
+                            setTimeout(() => inputRef.current?.focus(), 0);
+                          }}
+                          title="Reply"
+                          className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
+                        >
+                          <CornerUpLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => setForwardingPayload({ payload: dec || { v: 1, text: displayText }, source: m })}
+                          title="Forward"
+                          className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
+                        >
+                          <Forward className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onPinMessage(m.id, !m.isPinned)}
+                          title={m.isPinned ? 'Unpin' : 'Pin'}
+                          className="p-1 hover:text-wa-green hover:bg-wa-bg-active rounded"
+                        >
+                          <Pin className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => onStarMessage(m.id, !m.isStarred)}
+                          title={m.isStarred ? 'Unstar' : 'Star'}
+                          className="p-1 hover:text-amber-400 hover:bg-wa-bg-active rounded"
+                        >
+                          <Star className="w-3.5 h-3.5" />
+                        </button>
+                        {canEdit && (
                           <button
                             onClick={() => {
+                              setReplyingTo(null);
                               setEditingMessage(m);
                               setInputText(displayText);
+                              setTimeout(() => inputRef.current?.focus(), 0);
                             }}
                             title="Edit"
                             className="p-1 hover:text-wa-text-primary hover:bg-wa-bg-active rounded"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            onClick={() => onDeleteMessage(m.id, true)}
-                            title="Delete for everyone"
-                            className="p-1 hover:text-rose-400 hover:bg-wa-bg-active rounded"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      )}
-                      <button
-                        onClick={() => onDeleteMessage(m.id, false)}
-                        title="Delete for me"
-                        className="p-1 hover:text-rose-300 hover:bg-wa-bg-active rounded text-[10px]"
-                      >
-                        Hide
-                      </button>
-                    </div>
-                  )}
+                        )}
+                      </>
+                    )}
+                    <button
+                      onClick={() =>
+                        setDeletingTarget({
+                          msg: m,
+                          canDeleteForEveryone: Boolean(isMe && !isDeleted && canDeleteForEveryone),
+                        })
+                      }
+                      title="Delete message"
+                      className="p-1 hover:text-rose-400 hover:bg-wa-bg-active rounded"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
 
                   {/* Quick Reaction Selector */}
                   {reactingMessageId === m.id && (
@@ -992,15 +1315,35 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         </div>
       )}
 
+      {chatError && (
+        <div className="bg-rose-950/90 border-t border-rose-500/50 px-4 py-2 flex items-center justify-between text-xs text-rose-100">
+          <span>{chatError}</span>
+          <button
+            type="button"
+            onClick={() => setChatError(null)}
+            className="text-rose-200 hover:text-white p-0.5 ml-2"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
       {editingMessage && (
         <div className="bg-wa-bg-header px-4 py-2 border-t border-wa-border flex items-center justify-between text-xs text-wa-text-primary">
-          <div className="border-l-4 border-wa-green pl-2.5">
-            <span className="font-medium text-wa-green block">Editing Encrypted Message</span>
+          <div className="border-l-4 border-wa-green pl-2.5 min-w-0">
+            <span className="font-medium text-wa-green block">
+              {editingMessage.isEncrypted ? 'Editing Encrypted Message' : 'Editing Message'}
+            </span>
             <p className="truncate text-wa-text-secondary max-w-md">
               {decryptedMap.get(editingMessage.id)?.text || editingMessage.content}
             </p>
           </div>
-          <button onClick={() => { setEditingMessage(null); setInputText(''); }} className="text-wa-text-secondary hover:text-white p-1">
+          <button
+            type="button"
+            onClick={() => { setEditingMessage(null); setInputText(''); }}
+            className="text-wa-text-secondary hover:text-wa-text-primary p-1"
+            title="Cancel edit"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -1122,11 +1465,22 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
             <div className="flex-1 bg-wa-bg-active rounded-lg px-4 py-2 flex items-center">
               <input
+                ref={inputRef}
                 type="text"
                 value={inputText}
                 onChange={handleInputChange}
-                placeholder="Type an encrypted message"
-                className="w-full bg-transparent text-wa-text-secondary placeholder-wa-text-secondary text-[15px] focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    if (editingMessage) {
+                      setEditingMessage(null);
+                      setInputText('');
+                    } else if (replyingTo) {
+                      setReplyingTo(null);
+                    }
+                  }
+                }}
+                placeholder={editingMessage ? 'Edit your message...' : 'Type an encrypted message'}
+                className="w-full bg-transparent text-wa-text-primary placeholder-wa-text-secondary text-[15px] focus:outline-none"
               />
             </div>
 
@@ -1181,6 +1535,67 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   </button>
                 );
               })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Message Confirmation Modal */}
+      {deletingTarget && (
+        <div
+          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          onClick={() => setDeletingTarget(null)}
+        >
+          <div
+            className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-xs p-5 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base font-medium text-wa-text-primary">Delete message?</h3>
+            <p className="text-xs text-wa-text-secondary">
+              {deletingTarget.canDeleteForEveryone
+                ? 'Choose whether to remove this message for everyone in the chat or only from your view.'
+                : 'This message will be permanently removed from your chat history.'}
+            </p>
+            <div className="flex flex-col gap-2 pt-1">
+              {deletingTarget.canDeleteForEveryone && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const targetId = deletingTarget.msg.id;
+                    setDeletingTarget(null);
+                    if (editingMessage?.id === targetId) {
+                      setEditingMessage(null);
+                      setInputText('');
+                    }
+                    await onDeleteMessage(targetId, true);
+                  }}
+                  className="w-full py-2 px-4 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-sm font-medium text-right transition-colors"
+                >
+                  Delete for everyone
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={async () => {
+                  const targetId = deletingTarget.msg.id;
+                  setDeletingTarget(null);
+                  if (editingMessage?.id === targetId) {
+                    setEditingMessage(null);
+                    setInputText('');
+                  }
+                  await onDeleteMessage(targetId, false);
+                }}
+                className="w-full py-2 px-4 rounded-xl bg-wa-bg-active hover:bg-wa-green/20 text-wa-green text-sm font-medium text-right transition-colors"
+              >
+                Delete for me
+              </button>
+              <button
+                type="button"
+                onClick={() => setDeletingTarget(null)}
+                className="w-full py-2 px-4 rounded-xl hover:bg-wa-bg-active text-wa-text-secondary text-sm text-right transition-colors"
+              >
+                Cancel
+              </button>
             </div>
           </div>
         </div>

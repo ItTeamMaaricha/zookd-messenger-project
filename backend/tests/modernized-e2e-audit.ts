@@ -176,11 +176,45 @@ async function run() {
     const pinEvt = await pinEventPromise;
     assert(pinEvt.isPinned === true, 'Bob received real-time pin event');
 
+    // Edit E2EE message and verify Bob receives his own envelope & decrypts updated text
+    const encEdit = ratchetEncrypt(enc1.session, JSON.stringify({ v: 1, text: 'Secret RT Edited!' }), `${convId}:${aBundle.deviceId}:${bBundle.deviceId}`);
+    const editEventPromise = waitForEvent<any>(sockB, SOCKET_EVENTS.MESSAGE_EDITED);
+    const editRes = await req(`/messages/${deliveredMsg.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        content: '[Encrypted Message]',
+        isEncrypted: true,
+        envelopes: [
+          {
+            recipientUserId: bobAuth.user.id,
+            recipientDeviceId: bBundle.deviceId,
+            ciphertext: encEdit.ciphertextB64,
+            nonce: encEdit.nonceB64,
+            dhPublicKey: encEdit.header.dhPublicKeyB64,
+            pn: encEdit.header.pn,
+            n: encEdit.header.n,
+            x3dhHeader: encEdit.header.x3dh,
+          },
+        ],
+      }),
+    }, aliceAuth.accessToken);
+    assert(editRes.status === 200 && editRes.data.data.isEdited === true, 'Encrypted message edited via HTTP');
+    const editedEvt = await editEventPromise;
+    assert(editedEvt.isEdited === true && editedEvt.envelopes.some((e: any) => e.recipientUserId === bobAuth.user.id), 'Bob received his edited envelope over Socket.IO');
+    const decEdit = ratchetDecrypt(
+      dec1.session,
+      { dhPublicKeyB64: editedEvt.envelopes[0].dhPublicKey, pn: editedEvt.envelopes[0].pn, n: editedEvt.envelopes[0].n },
+      editedEvt.envelopes[0].ciphertext,
+      editedEvt.envelopes[0].nonce,
+      `${convId}:${aBundle.deviceId}:${bBundle.deviceId}`
+    );
+    assert(JSON.parse(decEdit.plaintext).text === 'Secret RT Edited!', 'Bob decrypted real-time edited E2EE message');
+
     const delEventPromise = waitForEvent<any>(sockB, SOCKET_EVENTS.MESSAGE_DELETED);
     await req(`/messages/${deliveredMsg.id}?deleteForEveryone=true`, { method: 'DELETE' }, aliceAuth.accessToken);
     const delEvt = await delEventPromise;
     assert(delEvt.deleteForEveryone === true, 'Bob received real-time delete-for-everyone');
-    console.log('✅ PASS: Real-time Reaction, Pin, and Delete-for-Everyone broadcasts verified');
+    console.log('✅ PASS: Real-time Reaction, Pin, E2EE Edit, and Delete-for-Everyone broadcasts verified');
 
     // 5. Group E2EE Sender Keys
     const grpRes = await req('/groups', {

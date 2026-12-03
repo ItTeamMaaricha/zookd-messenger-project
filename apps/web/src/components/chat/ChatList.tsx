@@ -1,8 +1,26 @@
 import React, { useState } from 'react';
-import { Conversation, ConversationType } from '@messenger/shared';
+import { Conversation, ConversationType, Message, MessageType } from '@messenger/shared';
 import { Search, Users, CheckCheck, MessageSquarePlus, Filter } from 'lucide-react';
 import { BrandLogo } from '../brand/BrandLogo';
 import { webE2ee } from '../../lib/e2eeClient';
+
+const formatLastMessagePreview = (currentUserId: string | undefined, lastMsg: Message): string => {
+  if (lastMsg.isDeletedForEveryone) return 'This message was deleted';
+  const decrypted = currentUserId ? webE2ee.decryptMessage(currentUserId, lastMsg) : null;
+  const text = decrypted ? decrypted.text : lastMsg.content;
+  const hasEncryptedLock =
+    text === '🔒 Encrypted message' ||
+    text === '🔒 Sent from another device' ||
+    text.startsWith('🔒 Unable to decrypt');
+  if (hasEncryptedLock) return text;
+
+  const fileName = decrypted?.media?.fileName || lastMsg.attachments?.[0]?.fileName;
+  if (lastMsg.type === MessageType.IMAGE) return fileName ? `📷 ${fileName}` : '📷 Photo';
+  if (lastMsg.type === MessageType.VIDEO) return fileName ? `🎥 ${fileName}` : '🎥 Video';
+  if (lastMsg.type === MessageType.VOICE || lastMsg.type === MessageType.AUDIO) return '🎤 Voice message';
+  if (lastMsg.type === MessageType.FILE) return fileName ? `📎 ${fileName}` : `📎 ${text || 'Document'}`;
+  return text;
+};
 
 interface ChatListProps {
   conversations: Conversation[];
@@ -191,7 +209,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                           <CheckCheck className="w-4 h-4 text-[#53bdeb] mr-1 shrink-0" />
                         )}
                         <span className="truncate">
-                          {currentUserId ? webE2ee.decryptMessage(currentUserId, lastMsg).text : lastMsg.content}
+                          {formatLastMessagePreview(currentUserId, lastMsg)}
                         </span>
                       </div>
                     ) : (

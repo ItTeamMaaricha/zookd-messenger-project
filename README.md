@@ -21,8 +21,8 @@ Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **Reac
   - Registration and Self-Service Password Reset verify phone ownership via **Google Firebase Phone Auth** (10,000 free global SMS/month) or custom HTTP / Twilio / dev mock OTP (`devOtp` autofill banner when `ALLOW_DEV_MOCK_OTP=true`).
 - 🤝 **Friend-First Messaging Model**: Users **must** become accepted friends before initiating 1-on-1 private conversations or calls.
 - 🔒 **Strict 100-Friend Maximum Limit**: Every user account is strictly capped at 100 accepted friends, enforced atomically at the PostgreSQL transaction level for both sender and recipient.
-- 💬 **Real-Time Messaging & Rich Interactions**: Socket.IO transport (optional `@socket.io/redis-adapter`) with live message delivery, typing indicators (`typing:start`/`typing:stop`), online presence, client-generated UUID idempotency, delivery/read receipts, unread badges, emoji reactions (`MessageReaction`), pinned & starred messages (`MessageStar`), forwarding, in-chat search, 15-minute edit window, "Delete for Me", and "Delete for Everyone" (24h window).
-- 📎 **Encrypted Media, Documents & Voice Notes**: Client-side AES-256-GCM encrypted uploads (`<= 50 MB`, live progress/cancel) for images, videos, and documents, plus MediaRecorder voice notes with `1x` / `1.5x` / `2x` playback speed—backed by local disk or S3 / MinIO / Cloudflare R2 presigned URLs (`MediaObject`).
+- 💬 **Real-Time Messaging & Rich Interactions**: Socket.IO transport (optional `@socket.io/redis-adapter`) with live message delivery, typing indicators (`typing:start`/`typing:stop`), live online presence (`user:online`/`user:offline`), client-generated UUID idempotency, 3-state delivery/read receipts (`Sent` / `Delivered` / `Read`) with active-chat unread clearing, emoji reactions (`MessageReaction`), pinned & starred messages (`MessageStar`), forwarding, in-chat search, **text-only 15-minute edit window** (with per-recipient E2EE edit broadcasts, versioned decryption caches, and window-aware hover controls), unified WhatsApp-style **Delete** dialog ("Delete for me" / "Delete for everyone" within 24h), and non-blocking in-app error toasts across Web and Mobile.
+- 📎 **Encrypted Media, Documents & Voice Notes**: Client-side AES-256-GCM encrypted uploads (`<= 50 MB`, live progress/cancel) for images, videos, and documents when peer E2EE device keys exist (with automatic unencrypted fallback when a peer has not yet linked an E2EE device), inline image previews & structured document download cards across Web & Mobile, plus MediaRecorder voice notes with `1x` / `1.5x` / `2x` playback speed—backed by local disk or S3 / MinIO / Cloudflare R2 presigned URLs (`MediaObject`).
 - 👥 **Group Conversations**: Group creation with friends-only member restriction (up to 200 members), role management (Admins/Members), and automatic admin promotion.
 - 📁 **Participant-Specific Chat Archiving**: Users can archive chats independently without affecting other participants.
 - 📞 **1-on-1 P2P & Group SFU Audio Calling**:
@@ -73,7 +73,7 @@ messenger/
 │   │   │   └── api-client/      # Standalone copy of @messenger/api-client for Vercel builds
 │   │   ├── .env.hosted          # Hosted Render API target preset
 │   │   ├── .env.local-dev       # Local backend target preset
-│   │   └── vite.config.ts       # Local dev server & /api, /socket.io, /metrics proxy
+│   │   └── vite.config.ts       # Local dev server & /api, /socket.io, /uploads, /metrics proxy
 │   └── mobile/                  # React Native / Expo mobile client (synced to zookd-messenger-mobile)
 │       ├── app/                 # (auth)/login.tsx, otp.tsx, (tabs)/index,friends,archived,settings, chat/[id], call/[id], group/new
 │       ├── components/          # BrandLogo.tsx
@@ -106,7 +106,7 @@ messenger/
 │   │   └── seed.ts              # CLI seed script with 5 test users & friendships
 │   ├── scripts/
 │   │   └── ensure-prisma-client.mjs # Windows-safe Prisma client build guard
-│   └── tests/                   # 8 Vitest files + full-backend-audit.ts + modernized-e2e-audit.ts
+│   └── tests/                   # 9 Vitest files (37 tests) + full-backend-audit.ts + modernized-e2e-audit.ts
 ├── packages/
 │   ├── shared/                  # Shared Zod schemas, constants, types, and `@noble/*` E2EE crypto engine (src/crypto/e2ee.ts)
 │   └── api-client/              # Universal REST API & Socket.IO client SDK (unwraps server error messages)
@@ -257,7 +257,8 @@ Verified suites cover:
 - X3DH + Double Ratchet, Group Sender Keys & AES-256-GCM media crypto (`e2ee-crypto.test.ts`)
 - Linked E2EE device key management, OTPK replenishment, group calls & escalation (`devices-and-calls.test.ts`)
 - Mandatory strict 100-friend limit atomic enforcement (`friend-limit.test.ts`)
-- Rejection of messaging between strangers (`messaging-rules.test.ts`)
+- Rejection of stranger messaging & enforcement of text-only message editing (`messaging-rules.test.ts`)
+- Appearance preferences sync for theme mode & accent color (`appearance-preferences.test.ts`)
 - Password hashing, validation schemas & Firebase verification (`auth-password.test.ts`)
 - SMS service providers & E.164 normalization (`sms-service.test.ts`)
 - Real-time Socket.IO broadcasts, typing status & idempotency (`realtime-socket.test.ts`)

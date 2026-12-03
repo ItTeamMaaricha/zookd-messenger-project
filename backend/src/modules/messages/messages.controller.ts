@@ -5,6 +5,43 @@ import { SOCKET_EVENTS } from '@messenger/shared';
 import { prisma } from '../../database/prisma.js';
 
 export class MessagesController {
+  private async broadcastPerUserMessage(
+    messageId: string,
+    conversationId: string,
+    event: string,
+    fallbackPayload: any
+  ): Promise<void> {
+    const socketServer = SocketServer.getInstance();
+    if (!socketServer) return;
+
+    // Send each participant only their own envelopes for multi-device privacy
+    const rawMsg = await prisma.message.findUnique({
+      where: { id: messageId },
+      include: {
+        sender: { include: { profile: true } },
+        replyTo: { include: { sender: { include: { profile: true } } } },
+        attachments: true,
+        receipts: true,
+        reactions: true,
+        starredBy: true,
+        envelopes: true,
+      },
+    });
+
+    if (rawMsg && rawMsg.isEncrypted) {
+      const participants = await prisma.conversationParticipant.findMany({
+        where: { conversationId },
+        select: { userId: true },
+      });
+      for (const p of participants) {
+        const perUserPayload = messagesService.formatMessage(rawMsg, p.userId);
+        socketServer.emitToUser(p.userId, event, perUserPayload);
+      }
+    } else {
+      socketServer.broadcastMessageToConversation(conversationId, event, fallbackPayload);
+    }
+  }
+
   async getMessages(req: Request, res: Response, _next: NextFunction): Promise<void> {
     try {
       const conversationId = req.params.conversationId as string;
@@ -21,40 +58,7 @@ export class MessagesController {
   async sendMessage(req: Request, res: Response, _next: NextFunction): Promise<void> {
     try {
       const data = await messagesService.sendMessage(req.user!.id, req.body);
-
-      const socketServer = SocketServer.getInstance();
-      if (socketServer) {
-        // Send each participant only their own envelopes for multi-device privacy
-        const rawMsg = await prisma.message.findUnique({
-          where: { id: data.id },
-          include: {
-            sender: { include: { profile: true } },
-            replyTo: { include: { sender: { include: { profile: true } } } },
-            attachments: true,
-            receipts: true,
-            reactions: true,
-            starredBy: true,
-            envelopes: true,
-          },
-        });
-
-        if (rawMsg && rawMsg.isEncrypted) {
-          const participants = await prisma.conversationParticipant.findMany({
-            where: { conversationId: data.conversationId },
-            select: { userId: true },
-          });
-          for (const p of participants) {
-            const perUserPayload = messagesService.formatMessage(rawMsg, p.userId);
-            socketServer.emitToUser(p.userId, SOCKET_EVENTS.MESSAGE_NEW, perUserPayload);
-          }
-        } else {
-          socketServer.broadcastMessageToConversation(
-            data.conversationId,
-            SOCKET_EVENTS.MESSAGE_NEW,
-            data
-          );
-        }
-      }
+      await this.broadcastPerUserMessage(data.id, data.conversationId, SOCKET_EVENTS.MESSAGE_NEW, data);
 
       res.status(201).json({ success: true, data });
     } catch (err: any) {
@@ -67,15 +71,7 @@ export class MessagesController {
       const id = req.params.id as string;
       const { content, isEncrypted, envelopes } = req.body;
       const data = await messagesService.editMessage(req.user!.id, id, content, isEncrypted, envelopes);
-
-      const socketServer = SocketServer.getInstance();
-      if (socketServer) {
-        socketServer.broadcastMessageToConversation(
-          data.conversationId,
-          SOCKET_EVENTS.MESSAGE_EDITED,
-          data
-        );
-      }
+      await this.broadcastPerUserMessage(data.id, data.conversationId, SOCKET_EVENTS.MESSAGE_EDITED, data);
 
       res.status(200).json({ success: true, data });
     } catch (err: any) {
