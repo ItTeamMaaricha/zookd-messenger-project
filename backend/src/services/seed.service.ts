@@ -221,6 +221,29 @@ export async function seedDemoAccounts(force = false) {
       });
     }
 
+    // 7. Ensure default multi-role Admin Panel accounts exist
+    const defaultAdminPasswordHash = await argon2.hash('Admin123!');
+    const defaultAdmins = [
+      { email: 'admin@zookd.app', name: 'Shashank (Super Admin)', role: 'SUPER_ADMIN' },
+      { email: 'mod@zookd.app', name: 'Zookd Moderator', role: 'MODERATOR' },
+      { email: 'support@zookd.app', name: 'Zookd Support', role: 'SUPPORT' },
+      { email: 'auditor@zookd.app', name: 'Zookd Auditor', role: 'AUDITOR' },
+    ];
+    for (const adm of defaultAdmins) {
+      const existingAdm = await prisma.adminUser.findUnique({ where: { email: adm.email } });
+      if (!existingAdm) {
+        await prisma.adminUser.create({
+          data: {
+            email: adm.email,
+            name: adm.name,
+            role: adm.role,
+            passwordHash: defaultAdminPasswordHash,
+            isActive: true,
+          },
+        });
+      }
+    }
+
     console.log('✅ [SEED] Demo accounts verified in database.');
     return {
       success: true,

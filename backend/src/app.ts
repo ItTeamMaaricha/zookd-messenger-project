@@ -20,6 +20,7 @@ import { callRoutes } from './modules/calls/calls.routes.js';
 import { accountDeletionRoutes } from './modules/account-deletion/account-deletion.routes.js';
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { deviceRoutes } from './modules/devices/devices.routes.js';
+import { adminRoutes } from './modules/admin/admin.routes.js';
 import { metricsRegistry } from './services/metrics.service.js';
 
 export const createApp = (): express.Application => {
@@ -136,6 +137,7 @@ export const createApp = (): express.Application => {
   app.use(`${env.API_PREFIX}/account-deletion`, accountDeletionRoutes);
   app.use(`${env.API_PREFIX}/media`, mediaRoutes);
   app.use(`${env.API_PREFIX}/devices`, deviceRoutes);
+  app.use(`${env.API_PREFIX}/admin`, adminRoutes);
 
   // 404 Handler
   app.use((_req, res) => {

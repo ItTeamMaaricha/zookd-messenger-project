@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { httpRequestDurationSeconds } from '../services/metrics.service.js';
+import { logBufferService } from '../services/log-buffer.service.js';
 
 // ANSI escape codes for terminal color formatting
 const colors = {
@@ -76,6 +77,37 @@ export const requestLogger = (req: Request, res: Response, next: NextFunction): 
     const logLine = `${colors.gray}[${timeStr}]${colors.reset} ${mColor}${colors.bold}${req.method.padEnd(6)}${colors.reset} ${req.originalUrl || req.url} ${sColor}${res.statusCode}${colors.reset} ${colors.dim}(${duration}ms)${colors.reset}${extra}`;
 
     console.log(logLine);
+
+    const url = req.originalUrl || req.url;
+    // Avoid recursive noise when admin UI polls /admin/logs
+    if (!url.includes('/admin/logs')) {
+      const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
+      const category = url.includes('/calls')
+        ? 'CALL'
+        : url.includes('/devices')
+        ? 'E2EE'
+        : url.includes('/media')
+        ? 'MEDIA'
+        : url.includes('/auth')
+        ? 'AUTH'
+        : url.includes('/admin')
+        ? 'ADMIN'
+        : 'HTTP';
+
+      logBufferService.push({
+        level,
+        category,
+        method: req.method,
+        url,
+        statusCode: res.statusCode,
+        durationMs: duration,
+        userContext: (req as any).user?.phoneNumber || (req as any).admin?.email || req.body?.phoneNumber,
+        message:
+          res.statusCode >= 400 && responseBody?.message
+            ? `${req.method} ${url} -> ${res.statusCode} (${responseBody.message})`
+            : `${req.method} ${url} -> ${res.statusCode} (${duration}ms)`,
+      });
+    }
   });
 
   next();

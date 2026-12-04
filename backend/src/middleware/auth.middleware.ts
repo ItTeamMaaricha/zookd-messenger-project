@@ -47,13 +47,21 @@ export const requireAuth = async (
     // Verify user still exists in DB (essential for immediate revocation upon Master Account Deletion)
     const user = await prisma.user.findUnique({
       where: { id: decoded.sub },
-      select: { id: true, phoneNumber: true },
+      select: { id: true, phoneNumber: true, isSuspended: true, suspendedReason: true },
     });
 
     if (!user) {
       res.status(401).json({
         success: false,
         message: 'User account has been permanently deleted or does not exist',
+      });
+      return;
+    }
+
+    if (user.isSuspended) {
+      res.status(403).json({
+        success: false,
+        message: user.suspendedReason ? `Account suspended: ${user.suspendedReason}` : 'Account has been suspended by an administrator',
       });
       return;
     }

@@ -1,5 +1,6 @@
 import { Request, Response, NextFunction } from 'express';
 import { env } from '../config/env.js';
+import { logBufferService } from '../services/log-buffer.service.js';
 
 export const errorHandler = (
   err: any,
@@ -14,6 +15,13 @@ export const errorHandler = (
     console.error('Unhandled Server Error:', {
       message: err.message,
       stack: env.NODE_ENV === 'development' ? err.stack : undefined,
+    });
+    logBufferService.push({
+      level: 'error',
+      category: 'SYSTEM',
+      message: `Unhandled Error: ${message}`,
+      statusCode,
+      metadata: { stack: err.stack?.split('\n').slice(0, 6).join('\n') },
     });
   }
 

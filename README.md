@@ -30,6 +30,7 @@ Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **Reac
   - **Group Calls & Live Escalation**: LiveKit SFU group audio rooms (`ExternalE2EEKeyProvider` media frame encryption) with live `P2P -> SFU_GROUP` escalation via **Add Participant** inside active calls (`CallSession`, `CallParticipant`, `CallInvitation`, `CallEvent`). *(By design, Stories/Status and Video Calling are excluded).*
 - 📊 **Production Observability & Queues**: Redacted `pino` structured logs, Prometheus `/metrics` (`prom-client`), and `bullmq` background queues with automatic in-memory fallback.
 - 🎨 **Centralized Branding (`BrandLogo`)**: Single master brand config (`packages/shared/src/constants/brand.ts`) powering both Web and Mobile logos, names, taglines, and colors.
+- 🛡️ **Next.js Admin & Operations Console (`apps/admin`, port `3001`)**: Standalone Next.js 15 App Router admin panel with **Multi-User & Multi-Role RBAC** (`SUPER_ADMIN`, `ADMIN`, `MODERATOR`, `SUPPORT`, `AUDITOR`), user suspension/session revocation/zero-PII permanent deletion, group & conversation moderation, WebRTC/LiveKit call monitoring & force-end, media storage management, E2EE device & OTPK inspection/revocation, **real-time Socket.IO Live Debugging Logs console** (HTTP/Socket/Call/E2EE/Auth/Media/Admin/Error stream + JSON export), immutable `AdminAuditLog` & zero-PII `AccountDeletionAudit` ledger, and system configuration inspector.
 - 🗑️ **MASTER PERMANENT ACCOUNT DELETION (Highest Priority)**:
   - Accessible via Settings: **"Permanently Delete My Account"**.
   - Re-authenticates with OTP (`ACCOUNT_DELETION`) and requires exact confirmation phrase: `DELETE MY ACCOUNT PERMANENTLY`.
@@ -46,6 +47,7 @@ Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **Reac
 | --------------------- | ------------------------------------------------------------- |
 | **Mobile App**        | React Native, Expo SDK 52, Expo Router, `expo-secure-store`, `MobileE2eeManager`, TypeScript |
 | **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, Firebase Auth SDK, `livekit-client`, `WebE2eeManager` |
+| **Admin Panel**       | Next.js 15 (App Router), React 18, TailwindCSS, Lucide Icons, Socket.IO Live Log Stream, Multi-Role RBAC |
 | **Cryptography**      | `@noble/curves` (X25519/Ed25519), `@noble/hashes` (HKDF-SHA256), `@noble/ciphers` (AES-256-GCM / XChaCha20) |
 | **Backend**           | Node.js 20, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod, `pino`, `prom-client`, `bullmq` |
 | **Database & Storage**| PostgreSQL 16 (Neon.tech / local PG `5433` / Docker), S3 / MinIO / R2 (`@aws-sdk/client-s3`) |
@@ -64,6 +66,13 @@ messenger/
 ├── Dockerfile                   # Root multi-stage Docker build (used by Render deployment)
 ├── render.yaml                  # Render.com service blueprint
 ├── apps/
+│   ├── admin/                   # Next.js 15 (App Router) Admin & Operations Console (port 3001)
+│   │   ├── src/
+│   │   │   ├── app/             # Overview, Users, Chats/Groups, Calls, Media, Devices, Live Debug Logs, Audit, Admins/RBAC, Settings
+│   │   │   ├── components/      # AdminShell (role-gated sidebar & layout)
+│   │   │   ├── context/         # AdminAuthContext
+│   │   │   └── lib/             # api.ts (JWT adminFetch & Socket.IO log stream config)
+│   │   └── .env.local           # Local backend API/Socket target (http://localhost:4000)
 │   ├── web/                     # React 18 / Vite 3-column WhatsApp-style web client (synced to zookd-messenger-web)
 │   │   ├── src/
 │   │   │   ├── components/      # AuthScreen, BrandLogo, ChatList, ChatWindow, SidebarRail, FriendsModal, AudioCallModal, SettingsModal, ErrorBoundary
@@ -89,6 +98,7 @@ messenger/
 │   │   │   ├── auth/            # Login, Register, Reset Password, Send/Verify OTP, Firebase Verify, Demo Seed endpoint
 │   │   │   ├── users/           # User profile, privacy settings, push token registration & user search
 │   │   │   ├── devices/         # E2EE UserDevice identity keys, signed pre-keys, OTPK replenishment & revocation
+│   │   │   ├── admin/           # Multi-role RBAC Admin API, user moderation, call/media/device control & log queries
 │   │   │   ├── friends/         # 100-friend limit atomic transaction engine
 │   │   │   ├── conversations/   # 1-on-1 private chat with friend validation & unread counts
 │   │   │   ├── messages/        # Encrypted envelopes, reactions, pin, star, edits, deletes, receipts
@@ -97,7 +107,7 @@ messenger/
 │   │   │   ├── calls/           # 1-on-1 P2P signaling, LiveKit SFU group calls, P2P->SFU escalation, ICE config
 │   │   │   ├── account-deletion/# MASTER PERMANENT ACCOUNT DELETION ORCHESTRATOR + socket eviction
 │   │   │   └── media/           # Local & presigned S3/MinIO/R2 upload/download (<= 50 MB)
-│   │   ├── services/            # seed.service.ts, sms.service.ts, storage.service.ts, redis.service.ts, metrics.service.ts, queue.service.ts
+│   │   ├── services/            # seed.service.ts, log-buffer.service.ts, sms.service.ts, storage.service.ts, redis.service.ts, metrics.service.ts, queue.service.ts
 │   │   ├── sockets/             # Socket.IO server (Redis adapter optional, device rooms, E2EE & WebRTC/LiveKit signaling)
 │   │   ├── app.ts               # Express app, dynamic CORS (.vercel.app + localhost), Swagger (/api-docs), Prometheus (/metrics)
 │   │   └── server.ts            # HTTP + Socket.IO entrypoint (auto-seeds demo accounts, graceful shutdown)
@@ -149,7 +159,7 @@ pnpm dev:win
 2. Copy `.env.example` $\rightarrow$ `.env` $\rightarrow$ `backend/.env` if missing.
 3. Start local PostgreSQL on port `5433` via `scripts/ensure-db.sh` / `scripts/ensure-db.ps1` (or fall back to Docker Postgres on `5432` / skip if a remote Neon `DATABASE_URL` is configured).
 4. Build `@messenger/shared` and `@messenger/api-client`, generate Prisma client, push schema, and seed demo accounts.
-5. Start **Backend (`http://localhost:4000`)**, **Web (`http://localhost:5173`)**, and **Expo Metro (`http://localhost:8081`)** concurrently.
+5. Start **Backend (`http://localhost:4000`)**, **Web (`http://localhost:5173`)**, **Admin Panel (`http://localhost:3001`)**, and **Expo Metro (`http://localhost:8081`)** concurrently via Turborepo.
 
 ### 3. Running Services Individually
 
@@ -160,6 +170,11 @@ pnpm dev:backend
 
 # Start Web Application (Port 5173)
 pnpm dev:web
+
+# Start Next.js Admin Panel (Port 3001)
+pnpm dev:admin
+# Or build & run Admin Panel in production mode:
+pnpm build:admin && pnpm --filter @messenger/admin start
 
 # Start Mobile Application (Expo Metro on Port 8081)
 pnpm dev:mobile
@@ -174,6 +189,11 @@ pnpm dev:backend:win
 
 # Start Web Application (Port 5173)
 pnpm dev:web
+
+# Start Next.js Admin Panel (Port 3001)
+pnpm dev:admin
+# Or build & run Admin Panel in production mode:
+pnpm build:admin; if ($LASTEXITCODE -eq 0) { pnpm --filter @messenger/admin start }
 
 # Start Mobile Application (Expo Metro on Port 8081)
 pnpm dev:mobile
@@ -217,12 +237,22 @@ All databases (local via `pnpm db:seed` and hosted on startup via `seedDemoAccou
 
 > In development (`ALLOW_DEV_MOCK_OTP=true`), OTP requests return `devOtp` on screen with a **Tap to autofill** banner, and `123456` also works as a dev bypass code.
 
+### 🛡️ Admin Panel Multi-Role Accounts (`http://localhost:3001`)
+
+| Admin Email | Role | Password | Access Scope |
+| :--- | :--- | :--- | :--- |
+| `admin@zookd.app` | `SUPER_ADMIN` | `Admin123!` | Full access: users, deletion, groups, calls, media, E2EE, logs, RBAC admin team, config |
+| `mod@zookd.app` | `MODERATOR` | `Admin123!` | Suspend/unsuspend users, revoke sessions, moderate groups, force-end calls, logs & audits |
+| `support@zookd.app` | `SUPPORT` | `Admin123!` | Read users/chats/calls/media/devices, revoke sessions/devices, view live debug logs |
+| `auditor@zookd.app` | `AUDITOR` | `Admin123!` | Read-only Overview, Live Debug Logs, Admin Audit Trail, Zero-PII Deletion Audits & Config |
+
 ---
 
 ## 📱 Running on Native Platforms
 
-### Web Browser
-Open [http://localhost:5173](http://localhost:5173).
+### Web Browser & Admin Console
+- **Messenger Web Client**: [http://localhost:5173](http://localhost:5173)
+- **Next.js Admin Panel**: [http://localhost:3001](http://localhost:3001) (requires backend running on port `4000`)
 
 ### Android Emulator / Device (Expo)
 On Android emulators, `apps/mobile/app/_layout.tsx` automatically rewrites `localhost` to `10.0.2.2` so local API and Socket.IO traffic reaches your host machine backend cleanly.
@@ -270,6 +300,7 @@ Verified suites cover:
 ## 📖 In-Depth Documentation
 
 - **[AI Instructions & Project Rules](./AGENTS.md)** — Complete specification & context for future AI assistants
+- **[Admin Panel & Multi-Role RBAC Guide](./docs/admin-panel.md)** — Next.js Admin Console, RBAC permissions & Live Debug Logs
 - **[User Guide (Markdown)](./docs/USER_GUIDE.md)** & **[User Guide (PDF)](./docs/USER_GUIDE.pdf)**
 - **[Architecture Overview](./docs/architecture.md)** & **[System Architecture Diagram](./docs/architecture/SYSTEM_ARCHITECTURE.md)**
 - **[Technology Stack & Rationale](./docs/TECH_STACK.md)** & **[Technology Decisions](./docs/architecture/technology-decisions.md)**

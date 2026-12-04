@@ -5,7 +5,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import { Redis } from 'ioredis';
 import { env } from '../config/env.js';
 import { prisma } from '../database/prisma.js';
-import { SOCKET_EVENTS, CallStatus } from '@messenger/shared';
+import { SOCKET_EVENTS, CallStatus, hasAdminPermission } from '@messenger/shared';
 import { messagesService } from '../modules/messages/messages.service.js';
 import { callsService } from '../modules/calls/calls.service.js';
 import {
@@ -13,10 +13,15 @@ import {
   socketConnectionFailuresTotal,
   logger,
 } from '../services/metrics.service.js';
+import { logBufferService } from '../services/log-buffer.service.js';
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
   phoneNumber?: string;
+  isAdmin?: boolean;
+  adminId?: string;
+  adminEmail?: string;
+  adminRole?: string;
 }
 
 export class SocketServer {
@@ -64,6 +69,10 @@ export class SocketServer {
 
     this.setupAuthMiddleware();
     this.setupEventHandlers();
+
+    logBufferService.subscribe((entry) => {
+      this.io.to('admin:logs').emit(SOCKET_EVENTS.ADMIN_LOG, entry);
+    });
   }
 
   public static getInstance(): SocketServer | null {
@@ -83,20 +92,42 @@ export class SocketServer {
 
         const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET) as {
           sub: string;
-          phoneNumber: string;
+          phoneNumber?: string;
+          type?: string;
+          role?: string;
+          email?: string;
         };
+
+        if (decoded.type === 'admin') {
+          const admin = await prisma.adminUser.findUnique({
+            where: { id: decoded.sub },
+            select: { id: true, email: true, role: true, isActive: true },
+          });
+          if (!admin || !admin.isActive) {
+            return next(new Error('Admin account inactive or not found'));
+          }
+          socket.isAdmin = true;
+          socket.adminId = admin.id;
+          socket.adminEmail = admin.email;
+          socket.adminRole = admin.role;
+          return next();
+        }
 
         const user = await prisma.user.findUnique({
           where: { id: decoded.sub },
           select: {
             id: true,
             phoneNumber: true,
+            isSuspended: true,
             profile: { select: { displayName: true } },
           },
         });
 
         if (!user) {
           return next(new Error('User does not exist or has been permanently deleted'));
+        }
+        if (user.isSuspended) {
+          return next(new Error('Account suspended by administrator'));
         }
 
         socket.userId = user.id;
@@ -112,10 +143,29 @@ export class SocketServer {
 
   private setupEventHandlers() {
     this.io.on('connection', async (socket: AuthenticatedSocket) => {
+      if (socket.isAdmin) {
+        if (socket.adminRole && hasAdminPermission(socket.adminRole, 'logs:read')) {
+          socket.join('admin:logs');
+        }
+        logBufferService.push({
+          level: 'info',
+          category: 'ADMIN',
+          userContext: socket.adminEmail,
+          message: `Admin log stream connected (${socket.adminEmail} / ${socket.adminRole})`,
+        });
+        return;
+      }
+
       const userId = socket.userId!;
       const userLabel = (socket as any).displayName || socket.phoneNumber || userId;
       socketActiveConnections.inc();
       console.log(`🔌 [SOCKET] Connected: ${userLabel} (${socket.phoneNumber}) [id: ${socket.id}]`);
+      logBufferService.push({
+        level: 'info',
+        category: 'SOCKET',
+        userContext: socket.phoneNumber,
+        message: `Socket connected: ${userLabel} (${socket.phoneNumber})`,
+      });
 
       // Join user's personal notification room
       socket.join(`user:${userId}`);

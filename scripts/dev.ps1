@@ -115,6 +115,7 @@ Write-Host "Launching Application Services:" -ForegroundColor Cyan
 Write-Host "   Backend API & WebSockets: http://localhost:4000"
 Write-Host "   Swagger Documentation:    http://localhost:4000/api-docs"
 Write-Host "   Web Application:          http://localhost:5173"
+Write-Host "   Admin Panel (Next.js):    http://localhost:3001"
 Write-Host "   Mobile (Expo Metro):      http://localhost:8081"
 Write-Host ""
 Write-Host "==========================================================" -ForegroundColor Cyan

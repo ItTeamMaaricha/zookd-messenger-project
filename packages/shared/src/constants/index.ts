@@ -25,6 +25,9 @@ export * from './brand.js';
 // Country & International Dial Codes
 export * from './countries.js';
 
+// Admin RBAC Roles & Permissions
+export * from './admin.js';
+
 // Account Deletion confirmation phrase
 export const ACCOUNT_DELETION_CONFIRM_PHRASE = "DELETE MY ACCOUNT PERMANENTLY";
 
@@ -57,6 +60,7 @@ export const SOCKET_EVENTS = {
   // Typing
   TYPING_START: 'typing:start',
   TYPING_STOP: 'typing:stop',
+  ADMIN_LOG: 'admin:log',
 
   // Friends & Relationship
   FRIEND_REQUEST_SENT: 'friend:request:sent',

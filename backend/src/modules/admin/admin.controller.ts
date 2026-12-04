@@ -1,0 +1,277 @@
+import { Request, Response } from 'express';
+import { adminService } from './admin.service.js';
+import { logBufferService } from '../../services/log-buffer.service.js';
+
+export class AdminController {
+  async login(req: Request, res: Response): Promise<void> {
+    try {
+      const { email, password } = req.body;
+      if (!email || !password) {
+        res.status(400).json({ success: false, message: 'Email and password are required' });
+        return;
+      }
+      const data = await adminService.login(email, password);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(401).json({ success: false, message: err.message });
+    }
+  }
+
+  async me(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.getMe(req.admin!.id);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(404).json({ success: false, message: err.message });
+    }
+  }
+
+  async overview(_req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.getOverview();
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async listUsers(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listUsers({
+        search: req.query.search as string,
+        status: req.query.status as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 25,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async getUser(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.getUserDetails(String(req.params.id));
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(404).json({ success: false, message: err.message });
+    }
+  }
+
+  async suspendUser(req: Request, res: Response): Promise<void> {
+    try {
+      const { isSuspended, reason } = req.body;
+      const data = await adminService.setUserSuspended(req.admin!, String(req.params.id), Boolean(isSuspended), reason, req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async revokeUserSessions(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.revokeUserSessions(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async deleteUser(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.deleteUserPermanently(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async listConversations(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listConversations({
+        search: req.query.search as string,
+        type: req.query.type as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 25,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async deleteConversation(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.deleteConversation(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async removeGroupMember(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.removeGroupMember(req.admin!, String(req.params.id), String(req.params.userId), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async listCalls(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listCalls({
+        mode: req.query.mode as string,
+        status: req.query.status as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 25,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async forceEndCall(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.forceEndCall(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async listMedia(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listMedia({
+        search: req.query.search as string,
+        driver: req.query.driver as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 25,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async deleteMedia(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.deleteMedia(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async listDevices(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listDevices({
+        search: req.query.search as string,
+        platform: req.query.platform as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 25,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async revokeDevice(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.revokeDevice(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async listLogs(req: Request, res: Response): Promise<void> {
+    const data = logBufferService.query({
+      level: req.query.level as string,
+      category: req.query.category as string,
+      search: req.query.search as string,
+      limit: Number(req.query.limit) || 250,
+    });
+    res.status(200).json({ success: true, data });
+  }
+
+  async clearLogs(_req: Request, res: Response): Promise<void> {
+    const removed = logBufferService.clear();
+    res.status(200).json({ success: true, data: { removed } });
+  }
+
+  async listDeletionAudits(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listDeletionAudits(Number(req.query.page) || 1, Number(req.query.limit) || 25);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async listAuditLogs(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listAuditLogs({
+        action: req.query.action as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 40,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async listAdmins(_req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listAdmins();
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async createAdmin(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.createAdmin(req.admin!, req.body, req.ip);
+      res.status(201).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async updateAdmin(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.updateAdmin(req.admin!, String(req.params.id), req.body, req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async deleteAdmin(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.deleteAdmin(req.admin!, String(req.params.id), req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async getSystemConfig(_req: Request, res: Response): Promise<void> {
+    res.status(200).json({ success: true, data: adminService.getSystemConfig() });
+  }
+
+  async seedDemo(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.triggerDemoSeed(req.admin!, req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+}
+
+export const adminController = new AdminController();

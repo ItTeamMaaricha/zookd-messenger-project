@@ -12,11 +12,13 @@ generator client {
 // -----------------------------------------------------------------------------
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  phoneNumber  String   @unique @db.VarChar(32)
-  passwordHash String?  @db.Text
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id              String   @id @default(uuid()) @db.Uuid
+  phoneNumber     String   @unique @db.VarChar(32)
+  passwordHash    String?  @db.Text
+  isSuspended     Boolean  @default(false)
+  suspendedReason String?  @db.VarChar(255)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   profile             UserProfile?
   sessions            UserSession[]
@@ -518,5 +520,46 @@ model AccountDeletionAudit {
   createdAt    DateTime  @default(now())
 
   @@index([jobId])
+}
+
+// -----------------------------------------------------------------------------
+// ADMIN PANEL RBAC & AUDIT LOGGING
+// -----------------------------------------------------------------------------
+
+model AdminUser {
+  id           String    @id @default(uuid()) @db.Uuid
+  email        String    @unique @db.VarChar(120)
+  name         String    @db.VarChar(80)
+  passwordHash String    @db.Text
+  role         String    @default("SUPPORT") @db.VarChar(32) // SUPER_ADMIN, ADMIN, MODERATOR, SUPPORT, AUDITOR
+  isActive     Boolean   @default(true)
+  lastLoginAt  DateTime?
+  createdById  String?   @db.Uuid
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  auditLogs AdminAuditLog[]
+
+  @@index([role])
+  @@index([isActive])
+}
+
+model AdminAuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  adminId    String?  @db.Uuid
+  adminEmail String   @db.VarChar(120)
+  adminRole  String   @db.VarChar(32)
+  action     String   @db.VarChar(80)
+  targetType String   @db.VarChar(64)
+  targetId   String?  @db.VarChar(128)
+  details    Json?
+  ipAddress  String?  @db.VarChar(64)
+  createdAt  DateTime @default(now())
+
+  admin AdminUser? @relation(fields: [adminId], references: [id], onDelete: SetNull)
+
+  @@index([adminId])
+  @@index([action])
+  @@index([createdAt])
 }
 
