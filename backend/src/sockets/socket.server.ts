@@ -235,11 +235,9 @@ export class SocketServer {
 
       // --- TYPING INDICATORS ---
 
-      socket.on(SOCKET_EVENTS.TYPING_START, async ({ conversationId }) => {
-        socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_START, {
-          conversationId,
-          userId,
-        });
+      socket.on(SOCKET_EVENTS.TYPING_START, async ({ conversationId, activity }: { conversationId: string; activity?: string }) => {
+        const payload = activity ? { conversationId, userId, activity } : { conversationId, userId };
+        socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_START, payload);
 
         try {
           const participants = await prisma.conversationParticipant.findMany({
@@ -248,10 +246,7 @@ export class SocketServer {
           });
           participants.forEach((p) => {
             if (p.userId !== userId) {
-              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.TYPING_START, {
-                conversationId,
-                userId,
-              });
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.TYPING_START, payload);
             }
           });
         } catch {}

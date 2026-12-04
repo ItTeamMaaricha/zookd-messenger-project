@@ -71,6 +71,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const livekitRoomRef = useRef<Room | null>(null);
   const sfuAudioElementsRef = useRef<Map<string, HTMLMediaElement>>(new Map());
   const activeCallRef = useRef<CallRecord | null>(null);
+  const incomingCallRef = useRef<IncomingInvitePayload | null>(null);
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statsIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const callStartedAtRef = useRef<number | null>(null);
@@ -78,6 +79,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     activeCallRef.current = activeCall;
   }, [activeCall]);
+
+  useEffect(() => {
+    incomingCallRef.current = incomingCall;
+  }, [incomingCall]);
 
   // Create hidden remote audio sink element once
   useEffect(() => {
@@ -356,7 +361,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // 1-on-1 incoming call
     socketManager.on(SOCKET_EVENTS.CALL_INCOMING, (call: CallRecord) => {
       if (activeCallRef.current) {
-        socketManager.reportBusy(call.id, call.callerId);
+        if (activeCallRef.current.id !== call.id) {
+          socketManager.reportBusy(call.id, call.callerId);
+        }
+        return;
+      }
+      if (incomingCallRef.current?.callId === call.id) {
         return;
       }
       setIncomingCall({

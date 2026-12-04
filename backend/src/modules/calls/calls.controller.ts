@@ -12,6 +12,11 @@ export class CallsController {
     try {
       const { recipientId, conversationId } = req.body;
       const data = await callsService.initiateCall(req.user!.id, recipientId, conversationId);
+      SocketServer.getInstance()?.emitToUser(recipientId, SOCKET_EVENTS.CALL_INCOMING, {
+        ...data,
+        callId: data.id,
+        callerName: data.caller?.profile?.displayName || 'Zookd Friend',
+      });
       res.status(201).json({ success: true, data });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });

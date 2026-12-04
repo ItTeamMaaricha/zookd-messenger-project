@@ -64,55 +64,100 @@ interface ChatWindowProps {
   onForwardMessage: (targetConversationId: string, payload: E2eeEnvelopePayload, sourceMessage: Message) => Promise<void>;
 }
 
+const DEFAULT_VOICE_BARS = [
+  28, 52, 78, 44, 68, 92, 38, 64, 50, 84, 36, 72, 58, 90, 42, 66, 80, 48, 70, 54, 86, 40, 62, 34,
+];
+
+const formatVoiceDuration = (secs: number): string => {
+  const safe = Math.max(0, Math.round(secs));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
+};
+
 const EncryptedVoicePlayer: React.FC<{
-  pointer: DecryptedMediaPointer;
+  pointer?: DecryptedMediaPointer;
+  plainUrl?: string;
+  fileName?: string;
+  isAudioFile?: boolean;
   apiBaseUrl: string;
-}> = ({ pointer, apiBaseUrl }) => {
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  isMe?: boolean;
+}> = ({ pointer, plainUrl, fileName, isAudioFile = false, apiBaseUrl, isMe = false }) => {
+  const [audioUrl, setAudioUrl] = useState<string | null>(plainUrl || null);
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<1 | 1.5 | 2>(1);
   const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(pointer.durationSeconds || 0);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(pointer?.durationSeconds || 0);
+  const [dragging, setDragging] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const waveRef = useRef<HTMLDivElement | null>(null);
+
+  const initAudioElement = (srcUrl: string): HTMLAudioElement => {
+    const a = new Audio(srcUrl);
+    a.playbackRate = speed;
+    a.onloadedmetadata = () => {
+      if (isFinite(a.duration) && a.duration > 0) {
+        setDuration(a.duration);
+      }
+    };
+    a.ontimeupdate = () => {
+      if (a.duration && isFinite(a.duration)) {
+        setCurrentTime(a.currentTime);
+        setProgress((a.currentTime / a.duration) * 100);
+      }
+    };
+    a.onended = () => {
+      setPlaying(false);
+      setProgress(0);
+      setCurrentTime(0);
+    };
+    audioRef.current = a;
+    return a;
+  };
+
+  const ensureAudioReady = async (): Promise<HTMLAudioElement | null> => {
+    if (audioRef.current) return audioRef.current;
+    if (audioUrl) return initAudioElement(audioUrl);
+    if (!pointer) return null;
+    setLoading(true);
+    try {
+      const url = await webE2ee.fetchAndDecryptMediaUrl(apiBaseUrl, pointer);
+      setAudioUrl(url);
+      return initAudioElement(url);
+    } catch (err) {
+      console.warn('Voice note decrypt/play failed:', err);
+      return null;
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const loadAndToggle = async () => {
-    if (!audioUrl) {
-      setLoading(true);
-      try {
-        const url = await webE2ee.fetchAndDecryptMediaUrl(apiBaseUrl, pointer);
-        setAudioUrl(url);
-        const a = new Audio(url);
-        a.playbackRate = speed;
-        audioRef.current = a;
-        a.onloadedmetadata = () => {
-          if (isFinite(a.duration)) setDuration(Math.round(a.duration));
-        };
-        a.ontimeupdate = () => {
-          if (a.duration) setProgress((a.currentTime / a.duration) * 100);
-        };
-        a.onended = () => {
-          setPlaying(false);
-          setProgress(0);
-        };
-        await a.play();
-        setPlaying(true);
-      } catch (err) {
-        console.warn('Voice note decrypt/play failed:', err);
-      } finally {
-        setLoading(false);
-      }
-      return;
+    const a = await ensureAudioReady();
+    if (!a) return;
+    if (playing) {
+      a.pause();
+      setPlaying(false);
+    } else {
+      await a.play();
+      setPlaying(true);
     }
+  };
 
-    if (audioRef.current) {
-      if (playing) {
-        audioRef.current.pause();
-        setPlaying(false);
-      } else {
-        await audioRef.current.play();
-        setPlaying(true);
-      }
+  const seekByClientX = async (clientX: number) => {
+    const el = waveRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width));
+    const a = await ensureAudioReady();
+    if (!a) return;
+    const targetDuration = a.duration && isFinite(a.duration) ? a.duration : duration;
+    if (targetDuration > 0) {
+      const nextTime = ratio * targetDuration;
+      a.currentTime = nextTime;
+      setCurrentTime(nextTime);
+      setProgress(ratio * 100);
     }
   };
 
@@ -130,14 +175,46 @@ const EncryptedVoicePlayer: React.FC<{
     setSpeed((prev) => (prev === 1 ? 1.5 : prev === 1.5 ? 2 : 1));
   };
 
-  const bars = pointer.waveform?.length ? pointer.waveform : [30, 55, 80, 45, 70, 90, 40, 65, 50, 75, 40, 60];
+  const rawBars = pointer?.waveform?.length ? pointer.waveform : DEFAULT_VOICE_BARS;
+  const bars = useMemo(() => {
+    const target = 24;
+    return Array.from({ length: target }, (_, i) => {
+      const srcIdx = Math.floor((i / target) * rawBars.length);
+      return rawBars[srcIdx] ?? 45;
+    });
+  }, [rawBars]);
+
+  const primaryTextClass = isMe ? 'text-wa-bubble-out-text' : 'text-wa-text-primary';
+  const mutedTextClass = isMe ? 'text-wa-bubble-out-muted' : 'text-wa-text-secondary';
+  const activeBarClass = isMe ? 'bg-white' : 'bg-wa-green-light';
+  const inactiveBarClass = isMe ? 'bg-white/35' : 'bg-wa-text-secondary/35';
+  const displayFileName = fileName || pointer?.fileName;
 
   return (
-    <div className="flex items-center gap-2.5 bg-black/20 rounded-xl px-3 py-2 min-w-[230px]">
+    <div className="bg-black/15 rounded-xl px-3 py-2 min-w-[245px] max-w-[310px] my-0.5">
+      {isAudioFile && displayFileName && (
+        <div className="flex items-center justify-between gap-2 mb-1.5 pb-1 border-b border-white/10">
+          <span className={`text-[11px] font-medium truncate ${primaryTextClass}`} title={displayFileName}>
+            🎵 {displayFileName}
+          </span>
+          {(audioUrl || plainUrl) && (
+            <a
+              href={audioUrl || plainUrl}
+              download={displayFileName}
+              className={`p-1 rounded hover:bg-black/20 ${mutedTextClass}`}
+              title={`Download ${displayFileName}`}
+            >
+              <Download className="w-3.5 h-3.5" />
+            </a>
+          )}
+        </div>
+      )}
+      <div className="flex items-center gap-2.5">
       <button
         type="button"
         onClick={loadAndToggle}
-        className="w-8 h-8 rounded-full bg-wa-green text-white flex items-center justify-center shrink-0"
+        className="w-9 h-9 rounded-full bg-wa-green hover:bg-wa-green-dark text-white flex items-center justify-center shrink-0 shadow-sm transition-colors"
+        title={playing ? 'Pause voice note' : 'Play voice note'}
       >
         {loading ? (
           <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
@@ -149,30 +226,58 @@ const EncryptedVoicePlayer: React.FC<{
       </button>
 
       <div className="flex-1 min-w-0">
-        <div className="flex items-end gap-0.5 h-5 mb-1">
-          {bars.slice(0, 20).map((h, idx) => {
-            const filled = (idx / Math.max(1, bars.slice(0, 20).length)) * 100 <= progress;
+        <div
+          ref={waveRef}
+          role="slider"
+          aria-label="Audio playback progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(progress)}
+          onPointerDown={(e) => {
+            setDragging(true);
+            seekByClientX(e.clientX);
+          }}
+          onPointerMove={(e) => {
+            if (dragging) seekByClientX(e.clientX);
+          }}
+          onPointerUp={() => setDragging(false)}
+          onPointerLeave={() => setDragging(false)}
+          className="relative flex items-center gap-[2.5px] h-7 mb-1 cursor-pointer select-none touch-none"
+        >
+          {bars.map((h, idx) => {
+            const threshold = ((idx + 0.5) / bars.length) * 100;
+            const filled = threshold <= progress;
             return (
               <div
                 key={idx}
-                className={`flex-1 rounded-full transition-colors ${filled ? 'bg-wa-green-light' : 'bg-wa-text-secondary/40'}`}
-                style={{ height: `${Math.max(20, Math.min(100, h))}%` }}
+                className={`flex-1 rounded-full transition-all duration-100 ${
+                  filled ? activeBarClass : inactiveBarClass
+                }`}
+                style={{ height: `${Math.max(22, Math.min(100, h))}%` }}
               />
             );
           })}
+          <span
+            className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-2.5 h-2.5 rounded-full bg-wa-green-light ring-2 ring-white/80 shadow pointer-events-none transition-all duration-75"
+            style={{ left: `${Math.max(2, Math.min(98, progress))}%` }}
+          />
         </div>
-        <div className="flex items-center justify-between text-[10px] text-wa-text-secondary">
-          <span>
-            {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, '0')}
+        <div className={`flex items-center justify-between text-[10px] ${mutedTextClass}`}>
+          <span className="font-mono">
+            {playing || currentTime > 0
+              ? formatVoiceDuration(currentTime)
+              : formatVoiceDuration(duration)}
           </span>
           <button
             type="button"
             onClick={cycleSpeed}
-            className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] font-semibold"
+            className="px-1.5 py-0.5 rounded-md bg-black/20 hover:bg-black/30 text-[10px] font-semibold"
+            title="Playback speed"
           >
             {speed}x
           </button>
         </div>
+      </div>
       </div>
     </div>
   );
@@ -207,10 +312,19 @@ const inferMimeType = (fileName?: string | null, mimeType?: string | null): stri
     mp4: 'video/mp4',
     webm: 'video/webm',
     mov: 'video/quicktime',
+    mkv: 'video/x-matroska',
+    avi: 'video/x-msvideo',
+    m4v: 'video/mp4',
+    '3gp': 'video/3gpp',
     mp3: 'audio/mpeg',
     wav: 'audio/wav',
     ogg: 'audio/ogg',
     m4a: 'audio/mp4',
+    aac: 'audio/aac',
+    flac: 'audio/flac',
+    opus: 'audio/opus',
+    wma: 'audio/x-ms-wma',
+    amr: 'audio/amr',
     pdf: 'application/pdf',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     xls: 'application/vnd.ms-excel',
@@ -297,17 +411,34 @@ const PlainAttachmentCard: React.FC<{
 
   if (isVideo) {
     return (
-      <div className="rounded-lg overflow-hidden my-1 max-w-xs">
-        <video src={resolvedUrl} controls className="max-h-64 rounded-lg w-full bg-black/30" />
+      <div className="relative group rounded-lg overflow-hidden my-1 max-w-xs bg-black/30">
+        <video src={resolvedUrl} controls playsInline className="max-h-64 rounded-lg w-full" />
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-black/40">
+          <span className={`text-[11px] truncate ${primaryTextClass}`} title={fileName}>
+            🎬 {fileName}
+          </span>
+          <a
+            href={resolvedUrl}
+            download={fileName}
+            className="p-1 rounded bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
+            title={`Download ${fileName}`}
+          >
+            <Download className="w-3.5 h-3.5" />
+          </a>
+        </div>
       </div>
     );
   }
 
   if (isAudio) {
     return (
-      <div className="my-1 min-w-[240px]">
-        <audio src={resolvedUrl} controls className="w-full h-9" />
-      </div>
+      <EncryptedVoicePlayer
+        plainUrl={resolvedUrl}
+        fileName={fileName}
+        isAudioFile={messageType !== MessageType.VOICE}
+        apiBaseUrl={apiBaseUrl}
+        isMe={isMe}
+      />
     );
   }
 
@@ -381,7 +512,7 @@ const EncryptedMediaCard: React.FC<{
   };
 
   useEffect(() => {
-    if (isImage && !objectUrl && !loading) {
+    if ((isImage || isVideo) && !objectUrl && !loading) {
       startDecryptDownload();
     }
     return () => {
@@ -390,7 +521,15 @@ const EncryptedMediaCard: React.FC<{
   }, [pointer.url]);
 
   if (isAudio) {
-    return <EncryptedVoicePlayer pointer={pointer} apiBaseUrl={apiBaseUrl} />;
+    return (
+      <EncryptedVoicePlayer
+        pointer={pointer}
+        fileName={pointer.fileName}
+        isAudioFile={!pointer.durationSeconds}
+        apiBaseUrl={apiBaseUrl}
+        isMe={isMe}
+      />
+    );
   }
 
   if (isImage && objectUrl) {
@@ -482,6 +621,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [replyingTo, setReplyingTo] = useState<{ msg: Message; text: string } | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
   const [isTyping, setIsTyping] = useState(false);
+  const [typingActivity, setTypingActivity] = useState<string>('typing...');
   const [typingUser, setTypingUser] = useState<string | null>(null);
 
   // New interactive features state
@@ -498,6 +638,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
   // Encrypted upload state
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
   const uploadAbortRef = useRef<AbortController | null>(null);
 
   // Voice recording state
@@ -553,7 +694,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     ? conversation?.name
     : otherParticipant?.user?.profile?.displayName || 'Friend';
   const subtitle = isTyping
-    ? 'typing...'
+    ? typingActivity
     : isGroup
     ? `${conversation?.participants.length} members`
     : otherParticipant?.user?.profile?.isOnline
@@ -590,15 +731,17 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   useEffect(() => {
     if (!socket || !conversation) return;
 
-    const unTypingStart = socket.on('typing:start', ({ conversationId, userId: remoteUserId }: any) => {
+    const unTypingStart = socket.on('typing:start', ({ conversationId, userId: remoteUserId, activity }: any) => {
       if (conversationId === conversation.id && remoteUserId !== user?.id) {
         setIsTyping(true);
+        setTypingActivity(activity || 'typing...');
         setTypingUser(otherParticipant?.user?.profile?.displayName || 'Someone');
         if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
         remoteTypingTimeoutRef.current = setTimeout(() => {
           setIsTyping(false);
+          setTypingActivity('typing...');
           setTypingUser(null);
-        }, 3500);
+        }, 4000);
       }
     });
 
@@ -606,6 +749,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       if (conversationId === conversation.id && (remoteUserId === undefined || remoteUserId !== user?.id)) {
         if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
         setIsTyping(false);
+        setTypingActivity('typing...');
         setTypingUser(null);
       }
     });
@@ -618,10 +762,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }, [socket, conversation?.id, user?.id, otherParticipant?.user?.profile?.displayName]);
 
   useEffect(() => {
+    setIsTyping(false);
+    setTypingActivity('typing...');
+  }, [messages.length]);
+
+  useEffect(() => {
     if (messages.length > 0 || isTyping) {
       messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages.length, isTyping, conversation?.id]);
+  }, [messages.length, messages[messages.length - 1]?.id, isTyping, typingActivity, conversation?.id]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value;
@@ -686,9 +835,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   };
 
-  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = '';
+  const uploadAndSendFiles = async (files: File[]) => {
     if (files.length === 0 || !conversation || !user) return;
 
     const canEncrypt = await webE2ee.hasRemotePeerDevices(api, user.id, conversation.id);
@@ -697,13 +844,26 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       const controller = new AbortController();
       uploadAbortRef.current = controller;
       setUploadProgress(0);
-      try {
-        const mime = inferMimeType(file.name, file.type);
-        let msgType = MessageType.FILE;
-        if (mime.startsWith('image/')) msgType = MessageType.IMAGE;
-        else if (mime.startsWith('video/')) msgType = MessageType.VIDEO;
-        else if (mime.startsWith('audio/')) msgType = MessageType.AUDIO;
+      const mime = inferMimeType(file.name, file.type);
+      let msgType = MessageType.FILE;
+      let activity = 'sending file...';
+      if (mime.startsWith('image/')) {
+        msgType = MessageType.IMAGE;
+        activity = 'sending photo...';
+      } else if (mime.startsWith('video/')) {
+        msgType = MessageType.VIDEO;
+        activity = 'sending video...';
+      } else if (mime.startsWith('audio/')) {
+        msgType = MessageType.AUDIO;
+        activity = 'sending audio...';
+      }
 
+      socket?.startTyping(conversation.id, activity);
+      const activityHeartbeat = setInterval(() => {
+        socket?.startTyping(conversation.id, activity);
+      }, 1800);
+
+      try {
         if (canEncrypt) {
           const pointer = await webE2ee.encryptAndUploadMedia(
             api,
@@ -740,10 +900,18 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           setChatError(err.message || `Failed to upload ${file.name}`);
         }
       } finally {
+        clearInterval(activityHeartbeat);
+        socket?.stopTyping(conversation.id);
         setUploadProgress(null);
         uploadAbortRef.current = null;
       }
     }
+  };
+
+  const handleFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    await uploadAndSendFiles(files);
   };
 
   const startVoiceRecording = async () => {
@@ -821,7 +989,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           (pct) => setUploadProgress(pct)
         );
         pointer.durationSeconds = durationSecs;
-        pointer.waveform = Array.from({ length: 16 }, () => Math.floor(25 + Math.random() * 70));
+        pointer.waveform = Array.from({ length: 24 }, () => Math.floor(25 + Math.random() * 70));
         await onSendMessage({
           content: `Voice message (${durationSecs}s)`,
           type: MessageType.VOICE,
@@ -881,7 +1049,30 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   }
 
   return (
-    <div className="flex-1 bg-wa-bg-chat flex flex-col h-full relative overflow-hidden border-l border-wa-border">
+    <div
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!isDraggingFile) setIsDraggingFile(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setIsDraggingFile(false);
+      }}
+      onDrop={async (e) => {
+        e.preventDefault();
+        setIsDraggingFile(false);
+        const dropped = Array.from(e.dataTransfer?.files || []);
+        if (dropped.length > 0) await uploadAndSendFiles(dropped);
+      }}
+      className="flex-1 bg-wa-bg-chat flex flex-col h-full relative overflow-hidden border-l border-wa-border"
+    >
+      {isDraggingFile && (
+        <div className="absolute inset-0 z-40 bg-wa-bg-panel/85 backdrop-blur-sm border-2 border-dashed border-wa-green flex flex-col items-center justify-center pointer-events-none">
+          <Paperclip className="w-10 h-10 text-wa-green mb-2" />
+          <p className="text-sm font-semibold text-wa-text-primary">
+            Drop audio, video, images, or documents to share
+          </p>
+        </div>
+      )}
       {/* 1. Chat Header */}
       <div className="h-[60px] px-4 bg-wa-bg-header border-b border-wa-border flex items-center justify-between z-10 select-none shrink-0">
         <div
@@ -1270,8 +1461,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         )}
 
         {isTyping && (
-          <div className="flex items-center gap-2 text-xs text-wa-green-light bg-wa-bg-header border border-wa-border px-3.5 py-2 rounded-lg rounded-tl-none w-fit shadow-sm my-2">
-            <span>{typingUser || 'Friend'} is typing...</span>
+          <div className="flex items-center gap-2 text-xs text-wa-green-light bg-wa-bg-header border border-wa-border px-3.5 py-2 rounded-lg rounded-tl-none w-fit shadow-sm my-2 animate-pulse">
+            <span>{typingUser || 'Friend'} is {typingActivity}</span>
           </div>
         )}
 
@@ -1394,7 +1585,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           ref={fileInputRef}
           onChange={handleFilesSelected}
           className="hidden"
-          accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+          accept="image/*,video/*,audio/*,.mp3,.wav,.m4a,.ogg,.aac,.flac,.opus,.mp4,.mov,.mkv,.avi,.webm,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
         />
 
         {isRecording ? (

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   View,
   Text,
@@ -8,18 +8,20 @@ import {
   TextInput,
   Modal,
   ScrollView,
+  Switch,
 } from 'react-native';
 import { useAuth, apiClient } from '../_layout';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   MAX_FRIENDS_LIMIT,
   ThemePalette,
+  UserDevice,
 } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
-import { Check, Moon, Sun, Monitor, Palette } from 'lucide-react-native';
+import { Check, Moon, Sun, Monitor, Palette, Shield, Smartphone, UserCheck, Trash2 } from 'lucide-react-native';
 
 export default function SettingsScreen() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshUser } = useAuth();
   const {
     themeMode,
     resolvedThemeMode,
@@ -38,6 +40,81 @@ export default function SettingsScreen() {
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [appearanceSaved, setAppearanceSaved] = useState(false);
+
+  // Profile, Privacy & Linked E2EE Devices state
+  const [displayName, setDisplayName] = useState(user?.profile?.displayName || '');
+  const [bio, setBio] = useState(user?.profile?.bio || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+
+  const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
+    user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY'
+  );
+  const [isOnlineVisible, setIsOnlineVisible] = useState<boolean>(
+    user?.profile?.isOnlineVisible ?? true
+  );
+  const [readReceiptsEnabled, setReadReceiptsEnabled] = useState<boolean>(
+    user?.profile?.readReceiptsEnabled ?? true
+  );
+  const [devices, setDevices] = useState<UserDevice[]>([]);
+
+  useEffect(() => {
+    setDisplayName(user?.profile?.displayName || '');
+    setBio(user?.profile?.bio || '');
+    setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
+    setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
+    setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
+  }, [user]);
+
+  const loadDevices = async () => {
+    try {
+      const res = await apiClient.getMyDevices();
+      if (res.success && res.data) {
+        setDevices(res.data);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    loadDevices();
+  }, []);
+
+  const handleSaveProfile = async () => {
+    setSavingProfile(true);
+    setProfileSaved(false);
+    try {
+      await apiClient.updateProfile({ displayName: displayName.trim(), bio: bio.trim() });
+      await refreshUser();
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 1800);
+    } catch (err: any) {
+      Alert.alert('Profile Error', err?.message || 'Failed to update profile');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handleUpdatePrivacy = async (patch: {
+    lastSeenPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
+    isOnlineVisible?: boolean;
+    readReceiptsEnabled?: boolean;
+  }) => {
+    try {
+      await apiClient.updateProfile(patch);
+      await refreshUser();
+    } catch (err: any) {
+      Alert.alert('Privacy Error', err?.message || 'Failed to update privacy settings');
+    }
+  };
+
+  const handleRevokeDevice = async (deviceId: string) => {
+    try {
+      await apiClient.revokeDevice(deviceId);
+      setDevices((prev) => prev.map((d) => (d.deviceId === deviceId ? { ...d, isRevoked: true } : d)));
+    } catch (err: any) {
+      Alert.alert('Device Error', err?.message || 'Failed to revoke device');
+    }
+  };
 
   const handleAppearance = async (action: () => Promise<void>) => {
     setAppearanceSaved(false);
@@ -185,6 +262,142 @@ export default function SettingsScreen() {
             );
           })}
         </View>
+      </View>
+
+      {/* Profile Editor */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenter}>
+            <UserCheck color={palette.primaryColor.primary} size={16} />
+            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>PROFILE</Text>
+          </View>
+          {profileSaved && (
+            <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>Saved ✓</Text>
+          )}
+        </View>
+        <Text style={styles.subLabel}>Display Name</Text>
+        <TextInput
+          style={styles.modalInput}
+          value={displayName}
+          onChangeText={setDisplayName}
+          placeholder="Display Name"
+          placeholderTextColor={palette.textSecondary}
+        />
+        <Text style={styles.subLabel}>Bio</Text>
+        <TextInput
+          style={styles.modalInput}
+          value={bio}
+          onChangeText={setBio}
+          placeholder="Hey there! I am using Zookd Messenger."
+          placeholderTextColor={palette.textSecondary}
+        />
+        <TouchableOpacity
+          style={[styles.saveBtn, { backgroundColor: palette.primaryColor.primary }]}
+          onPress={handleSaveProfile}
+          disabled={savingProfile}
+        >
+          <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Profile'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      {/* Privacy Controls */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenter}>
+            <Shield color={palette.primaryColor.primary} size={16} />
+            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>PRIVACY</Text>
+          </View>
+        </View>
+        <Text style={styles.subLabel}>Last Seen Visibility</Text>
+        <View style={styles.modeRow}>
+          {(
+            [
+              { id: 'EVERYONE', label: 'Everyone' },
+              { id: 'FRIENDS_ONLY', label: 'Friends' },
+              { id: 'NOBODY', label: 'Nobody' },
+            ] as const
+          ).map((opt) => {
+            const active = lastSeenPrivacy === opt.id;
+            return (
+              <TouchableOpacity
+                key={opt.id}
+                style={[
+                  styles.modeBtn,
+                  active && {
+                    borderColor: palette.primaryColor.primary,
+                    backgroundColor: `${palette.primaryColor.primary}1F`,
+                  },
+                ]}
+                onPress={() => {
+                  setLastSeenPrivacy(opt.id);
+                  handleUpdatePrivacy({ lastSeenPrivacy: opt.id });
+                }}
+              >
+                <Text style={styles.modeBtnText}>{opt.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Show Online Status</Text>
+          <Switch
+            value={isOnlineVisible}
+            trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+            onValueChange={(val) => {
+              setIsOnlineVisible(val);
+              handleUpdatePrivacy({ isOnlineVisible: val });
+            }}
+          />
+        </View>
+        <View style={styles.switchRow}>
+          <Text style={styles.switchLabel}>Read Receipts (Blue Ticks)</Text>
+          <Switch
+            value={readReceiptsEnabled}
+            trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+            onValueChange={(val) => {
+              setReadReceiptsEnabled(val);
+              handleUpdatePrivacy({ readReceiptsEnabled: val });
+            }}
+          />
+        </View>
+      </View>
+
+      {/* Linked E2EE Devices */}
+      <View style={styles.sectionCard}>
+        <View style={styles.sectionHeader}>
+          <View style={styles.rowCenter}>
+            <Smartphone color={palette.primaryColor.primary} size={16} />
+            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>
+              LINKED E2EE DEVICES ({devices.filter((d) => !d.isRevoked).length})
+            </Text>
+          </View>
+        </View>
+        {devices.filter((d) => !d.isRevoked).length === 0 ? (
+          <Text style={styles.subLabel}>No active devices registered.</Text>
+        ) : (
+          devices
+            .filter((d) => !d.isRevoked)
+            .map((d) => (
+              <View key={d.deviceId} style={styles.deviceRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '600' }}>
+                    {d.deviceName || d.platform || 'Device'}
+                  </Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                    {d.platform} • {d.deviceId.slice(0, 14)}...
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  style={styles.revokeBtn}
+                  onPress={() => handleRevokeDevice(d.deviceId)}
+                >
+                  <Trash2 color="#f87171" size={14} />
+                  <Text style={{ color: '#f87171', fontSize: 12, fontWeight: '600' }}>Revoke</Text>
+                </TouchableOpacity>
+              </View>
+            ))
+        )}
       </View>
 
       {/* Friends Limit */}
@@ -440,4 +653,35 @@ const createStyles = (palette: ThemePalette) =>
       alignItems: 'center',
     },
     confirmDeleteText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
+    saveBtn: {
+      paddingVertical: 11,
+      borderRadius: 10,
+      alignItems: 'center',
+      marginTop: 2,
+    },
+    saveBtnText: { color: '#ffffff', fontWeight: '600', fontSize: 13 },
+    switchRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginTop: 12,
+    },
+    switchLabel: { color: palette.textPrimary, fontSize: 14 },
+    deviceRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 8,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    revokeBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 8,
+      backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    },
   });

@@ -1,33 +1,49 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, TextInput, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  FlatList,
+  TouchableOpacity,
+  StyleSheet,
+  TextInput,
+  Alert,
+  RefreshControl,
+  ScrollView,
+} from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { apiClient } from '../_layout';
-import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT, ThemePalette } from '@messenger/shared';
-import { Phone } from 'lucide-react-native';
+import { apiClient, socketManager } from '../_layout';
+import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
+import { Phone, UserMinus } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
 
 export default function FriendsScreen() {
   const [friends, setFriends] = useState<Friendship[]>([]);
   const [incoming, setIncoming] = useState<FriendRequest[]>([]);
+  const [outgoing, setOutgoing] = useState<FriendRequest[]>([]);
   const [friendCount, setFriendCount] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
 
   const loadData = async () => {
     try {
-      const [friendsRes, requestsRes] = await Promise.all([
+      const [friendsRes, inRes, outRes] = await Promise.all([
         apiClient.getFriends(),
         apiClient.getIncomingFriendRequests(),
+        apiClient.getOutgoingFriendRequests(),
       ]);
       if (friendsRes.success && friendsRes.data) {
         setFriends(friendsRes.data.friends);
         setFriendCount(friendsRes.data.count);
       }
-      if (requestsRes.success && requestsRes.data) {
-        setIncoming(requestsRes.data);
+      if (inRes.success && inRes.data) {
+        setIncoming(inRes.data);
+      }
+      if (outRes.success && outRes.data) {
+        setOutgoing(outRes.data);
       }
     } catch {}
   };
@@ -41,6 +57,12 @@ export default function FriendsScreen() {
       loadData();
     }, [])
   );
+
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await loadData();
+    setRefreshing(false);
+  };
 
   const handleSearch = async () => {
     if (!searchQuery.trim()) return;
@@ -58,7 +80,7 @@ export default function FriendsScreen() {
     try {
       await apiClient.sendFriendRequest(recipientId);
       Alert.alert('Success', 'Friend request dispatched!');
-      handleSearch();
+      await Promise.all([handleSearch(), loadData()]);
     } catch (err: any) {
       Alert.alert('Error', err.message);
     }
@@ -67,6 +89,34 @@ export default function FriendsScreen() {
   const handleAcceptRequest = async (requestId: string) => {
     try {
       await apiClient.acceptFriendRequest(requestId);
+      loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
+  const handleRejectRequest = async (requestId: string) => {
+    try {
+      await apiClient.rejectFriendRequest(requestId);
+      loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
+  const handleCancelRequest = async (requestId: string) => {
+    try {
+      await apiClient.cancelFriendRequest(requestId);
+      loadData();
+    } catch (err: any) {
+      Alert.alert('Error', err.message);
+    }
+  };
+
+  const handleRemoveFriend = async (friendId: string, name?: string | null) => {
+    try {
+      await apiClient.removeFriend(friendId);
+      Alert.alert('Removed', `${name || 'Friend'} removed from contacts.`);
       loadData();
     } catch (err: any) {
       Alert.alert('Error', err.message);
@@ -89,15 +139,21 @@ export default function FriendsScreen() {
       const res = await apiClient.createPrivateConversation(friendId);
       if (res.success && res.data) {
         const convId = res.data.id;
-        try {
-          await apiClient.initiateCall(friendId, convId);
-        } catch {}
+        const callRes = await apiClient.initiateCall(friendId, convId);
+        const callId = callRes.data?.id || convId;
+        const sock = await socketManager.connect();
+        sock.emit(SOCKET_EVENTS.CALL_INITIATE, {
+          callId,
+          recipientId: friendId,
+          conversationId: convId,
+        });
         router.push({
           pathname: '/call/[id]',
           params: {
-            id: convId,
+            id: callId,
             recipientId: friendId,
             name: friendName || 'Friend',
+            direction: 'outgoing',
           },
         });
       }
@@ -107,12 +163,23 @@ export default function FriendsScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <ScrollView
+      style={styles.container}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor={palette.primaryColor.primary}
+        />
+      }
+    >
       {/* 100 Friends Limit Card */}
       <View style={styles.capacityCard}>
         <View style={styles.capacityHeader}>
           <Text style={styles.capacityTitle}>CONTACTS CAPACITY</Text>
-          <Text style={styles.capacityCount}>{friendCount} / {MAX_FRIENDS_LIMIT}</Text>
+          <Text style={styles.capacityCount}>
+            {friendCount} / {MAX_FRIENDS_LIMIT}
+          </Text>
         </View>
         <View style={styles.progressBarBg}>
           <View
@@ -129,7 +196,7 @@ export default function FriendsScreen() {
       <View style={styles.searchBar}>
         <TextInput
           style={styles.searchInput}
-          placeholder="Search by username or name..."
+          placeholder="Search by username or phone..."
           placeholderTextColor={palette.textSecondary}
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -153,10 +220,7 @@ export default function FriendsScreen() {
               {u.relationshipStatus === 'FRIENDS' ? (
                 <Text style={styles.badgeText}>Friends</Text>
               ) : (
-                <TouchableOpacity
-                  style={styles.actionBtnSmall}
-                  onPress={() => handleAddFriend(u.id)}
-                >
+                <TouchableOpacity style={styles.actionBtnSmall} onPress={() => handleAddFriend(u.id)}>
                   <Text style={styles.actionBtnText}>Add</Text>
                 </TouchableOpacity>
               )}
@@ -171,12 +235,38 @@ export default function FriendsScreen() {
           <Text style={styles.sectionTitle}>INCOMING REQUESTS ({incoming.length})</Text>
           {incoming.map((r) => (
             <View key={r.id} style={styles.resultItem}>
-              <Text style={styles.friendName}>{r.sender?.profile?.displayName}</Text>
-              <TouchableOpacity
-                style={styles.actionBtnSmall}
-                onPress={() => handleAcceptRequest(r.id)}
-              >
-                <Text style={styles.actionBtnText}>Accept</Text>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.friendName}>{r.sender?.profile?.displayName}</Text>
+                <Text style={styles.friendUsername}>@{r.sender?.profile?.username}</Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity style={styles.actionBtnSmall} onPress={() => handleAcceptRequest(r.id)}>
+                  <Text style={styles.actionBtnText}>Accept</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.rejectBtnSmall}
+                  onPress={() => handleRejectRequest(r.id)}
+                >
+                  <Text style={styles.rejectBtnText}>Reject</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ))}
+        </View>
+      )}
+
+      {/* Outgoing Requests */}
+      {outgoing.length > 0 && (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>SENT REQUESTS ({outgoing.length})</Text>
+          {outgoing.map((r) => (
+            <View key={r.id} style={styles.resultItem}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.friendName}>{r.recipient?.profile?.displayName}</Text>
+                <Text style={styles.friendUsername}>@{r.recipient?.profile?.username}</Text>
+              </View>
+              <TouchableOpacity style={styles.rejectBtnSmall} onPress={() => handleCancelRequest(r.id)}>
+                <Text style={styles.rejectBtnText}>Cancel</Text>
               </TouchableOpacity>
             </View>
           ))}
@@ -184,10 +274,11 @@ export default function FriendsScreen() {
       )}
 
       {/* Friends List */}
-      <View style={[styles.section, { flex: 1 }]}>
+      <View style={styles.section}>
         <Text style={styles.sectionTitle}>MY CONTACTS ({friends.length})</Text>
         <FlatList
           data={friends}
+          scrollEnabled={false}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) => (
             <View style={styles.friendItem}>
@@ -197,41 +288,41 @@ export default function FriendsScreen() {
                     {item.friend.profile?.displayName?.[0]?.toUpperCase() || 'U'}
                   </Text>
                 </View>
-                <View>
+                <View style={{ flex: 1 }}>
                   <Text style={styles.friendName}>{item.friend.profile?.displayName}</Text>
                   <Text style={styles.friendUsername}>@{item.friend.profile?.username}</Text>
                 </View>
               </View>
-              <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+              <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
                 <TouchableOpacity
                   style={styles.callBtn}
                   onPress={() => handleStartCall(item.friendId, item.friend.profile?.displayName)}
                   accessibilityLabel="Call friend"
                 >
-                  <Phone color={palette.primaryColor.primary} size={18} />
+                  <Phone color={palette.primaryColor.primary} size={17} />
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.chatBtn} onPress={() => handleStartChat(item.friendId)}>
+                  <Text style={styles.chatBtnText}>Chat</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={styles.chatBtn}
-                  onPress={() => handleStartChat(item.friendId)}
+                  style={styles.callBtn}
+                  onPress={() => handleRemoveFriend(item.friendId, item.friend.profile?.displayName)}
+                  accessibilityLabel="Remove friend"
                 >
-                  <Text style={styles.chatBtnText}>Chat</Text>
+                  <UserMinus color="#f87171" size={16} />
                 </TouchableOpacity>
               </View>
             </View>
           )}
         />
       </View>
-    </View>
+    </ScrollView>
   );
 }
 
 const createStyles = (palette: ThemePalette) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: palette.bgPanel,
-      padding: 16,
-    },
+    container: { flex: 1, backgroundColor: palette.bgPanel, padding: 16 },
     capacityCard: {
       backgroundColor: palette.bgHeader,
       padding: 14,
@@ -240,44 +331,19 @@ const createStyles = (palette: ThemePalette) =>
       borderColor: palette.border,
       marginBottom: 14,
     },
-    capacityHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      marginBottom: 6,
-    },
-    capacityTitle: {
-      color: palette.textSecondary,
-      fontSize: 11,
-      fontWeight: 'bold',
-    },
-    capacityCount: {
-      color: palette.primaryColor.primary,
-      fontSize: 12,
-      fontWeight: 'bold',
-    },
-    progressBarBg: {
-      height: 4,
-      backgroundColor: palette.bgPanel,
-      borderRadius: 2,
-      overflow: 'hidden',
-    },
-    progressBarFill: {
-      height: '100%',
-      backgroundColor: palette.primaryColor.primary,
-    },
-    searchBar: {
-      flexDirection: 'row',
-      gap: 8,
-      marginBottom: 14,
-    },
+    capacityHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 },
+    capacityTitle: { color: palette.textSecondary, fontSize: 11, fontWeight: 'bold' },
+    capacityCount: { color: palette.primaryColor.primary, fontSize: 12, fontWeight: 'bold' },
+    progressBarBg: { height: 4, backgroundColor: palette.bgPanel, borderRadius: 2, overflow: 'hidden' },
+    progressBarFill: { height: '100%', backgroundColor: palette.primaryColor.primary },
+    searchBar: { flexDirection: 'row', gap: 8, marginBottom: 16 },
     searchInput: {
       flex: 1,
       backgroundColor: palette.bgHeader,
-      borderRadius: 20,
-      paddingHorizontal: 16,
-      paddingVertical: 8,
+      borderRadius: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
       color: palette.textPrimary,
-      fontSize: 14,
       borderWidth: 0.5,
       borderColor: palette.border,
     },
@@ -285,30 +351,19 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: palette.primaryColor.primary,
       paddingHorizontal: 16,
       justifyContent: 'center',
-      borderRadius: 20,
+      borderRadius: 10,
     },
-    searchButtonText: {
-      color: '#ffffff',
-      fontWeight: '600',
-      fontSize: 13,
-    },
-    section: {
-      marginBottom: 14,
-    },
-    sectionTitle: {
-      color: palette.textSecondary,
-      fontSize: 11,
-      fontWeight: 'bold',
-      letterSpacing: 0.5,
-      marginBottom: 6,
-    },
+    searchButtonText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
+    section: { marginBottom: 18 },
+    sectionTitle: { color: palette.textSecondary, fontSize: 11, fontWeight: 'bold', marginBottom: 8 },
     resultItem: {
       flexDirection: 'row',
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingVertical: 10,
-      borderBottomWidth: 0.5,
-      borderBottomColor: palette.border,
+      backgroundColor: palette.bgHeader,
+      padding: 12,
+      borderRadius: 10,
+      marginBottom: 6,
     },
     friendItem: {
       flexDirection: 'row',
@@ -318,11 +373,7 @@ const createStyles = (palette: ThemePalette) =>
       borderBottomWidth: 0.5,
       borderBottomColor: palette.border,
     },
-    friendInfo: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 12,
-    },
+    friendInfo: { flexDirection: 'row', alignItems: 'center', flex: 1 },
     avatar: {
       width: 40,
       height: 40,
@@ -330,49 +381,43 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: '#6b7c85',
       justifyContent: 'center',
       alignItems: 'center',
+      marginRight: 12,
     },
-    avatarText: {
-      color: '#ffffff',
-      fontSize: 16,
-      fontWeight: 'bold',
-    },
-    friendName: {
-      color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: '500',
-    },
-    friendUsername: {
-      color: palette.textSecondary,
-      fontSize: 12,
-    },
+    avatarText: { color: '#ffffff', fontWeight: 'bold' },
+    friendName: { color: palette.textPrimary, fontSize: 15, fontWeight: '500' },
+    friendUsername: { color: palette.textSecondary, fontSize: 12 },
+    badgeText: { color: palette.primaryColor.primary, fontSize: 12, fontWeight: '600' },
     actionBtnSmall: {
       backgroundColor: palette.primaryColor.primary,
       paddingHorizontal: 14,
       paddingVertical: 6,
-      borderRadius: 16,
+      borderRadius: 8,
     },
-    actionBtnText: {
-      color: '#ffffff',
-      fontSize: 12,
-      fontWeight: '600',
+    actionBtnText: { color: '#ffffff', fontSize: 12, fontWeight: 'bold' },
+    rejectBtnSmall: {
+      backgroundColor: palette.bgInput,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 8,
     },
-    badgeText: {
-      color: palette.primaryColor.primary,
-      fontSize: 12,
-      fontWeight: '600',
-    },
+    rejectBtnText: { color: '#f87171', fontSize: 12, fontWeight: '600' },
     callBtn: {
-      padding: 8,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: palette.bgHeader,
+      justifyContent: 'center',
+      alignItems: 'center',
+      borderWidth: 0.5,
+      borderColor: palette.border,
     },
     chatBtn: {
-      backgroundColor: `${palette.primaryColor.primary}26`,
+      backgroundColor: palette.bgHeader,
       paddingHorizontal: 14,
-      paddingVertical: 6,
-      borderRadius: 16,
+      paddingVertical: 8,
+      borderRadius: 8,
+      borderWidth: 0.5,
+      borderColor: palette.border,
     },
-    chatBtnText: {
-      color: palette.primaryColor.primary,
-      fontSize: 12,
-      fontWeight: '600',
-    },
+    chatBtnText: { color: palette.primaryColor.primary, fontWeight: '600', fontSize: 13 },
   });

@@ -202,7 +202,9 @@ export const ChatList: React.FC<ChatListProps> = ({
 
                   <div className="flex items-center justify-between text-[13.5px] text-wa-text-secondary truncate">
                     {isTyping ? (
-                      <span className="text-wa-green-light font-normal animate-pulse">typing...</span>
+                      <span className="text-wa-green-light font-normal animate-pulse">
+                        {typingConversations[c.id] || 'typing...'}
+                      </span>
                     ) : lastMsg ? (
                       <div className="flex items-center truncate">
                         {lastMsg.senderId === currentUserId && (

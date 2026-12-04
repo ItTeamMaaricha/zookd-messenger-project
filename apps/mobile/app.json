@@ -3,6 +3,11 @@
     "name": "Zookd Messenger",
     "slug": "zookd-messenger",
     "version": "1.0.0",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
     "orientation": "portrait",
     "scheme": "zookd",
     "userInterfaceStyle": "automatic",
@@ -27,7 +32,7 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "static"
+      "output": "single"
     },
     "plugins": [
       "expo-router"

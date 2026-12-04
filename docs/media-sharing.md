@@ -1,10 +1,10 @@
 # Encrypted Media & Document Sharing
 
 ## Supported File Types
-- Images (`image/*`), Videos (`video/*`), Audio (`audio/*`), Documents (`.pdf`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.ppt`, `.pptx`, `.txt`, `.csv`, `.zip`), up to **50 MB** per upload (`media.routes.ts`).
+- Images (`image/*`), Videos (`video/*` including `.mp4`, `.mov`, `.webm`, `.mkv`, `.avi`, `.m4v`, `.3gp`), Audio (`audio/*` including `.mp3`, `.wav`, `.m4a`, `.ogg`, `.aac`, `.flac`, `.opus`), Documents (`.pdf`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.ppt`, `.pptx`, `.txt`, `.csv`, `.zip`), up to **50 MB** per upload (`media.routes.ts`).
 
 ## Client-Side Encryption & Adaptive Fallback Workflow
-1. Client selects one or more files (`ChatWindow.tsx`) and resolves the MIME type (with extension inference via `inferMimeType()` for `.xlsx`, `.docx`, `.pdf`, `.png`, etc.).
+1. Client selects one or more files via the Paperclip picker (or **Drag-and-Drop** on Web; or **Audio / Video / Photo / Document** sheet on Mobile) and resolves the MIME type (with extension inference via `inferMimeType()`).
 2. `webE2ee.hasRemotePeerDevices()` checks whether at least one remote participant device has active E2EE prekey bundles:
    - **Encrypted path (`canEncrypt === true`)**: `webE2ee.encryptAndUploadMedia()` encrypts bytes client-side with **AES-256-GCM** (random 32-byte `mediaKey` + 12-byte `iv`), computes `ciphertextSha256B64`, uploads the `.enc` blob via `POST /api/v1/media/upload` (or S3/MinIO/R2 presigned URL), and embeds the decryption pointer in the E2EE envelope.
    - **Plain fallback path (`canEncrypt === false`)**: When a recipient has not registered an active E2EE device yet (e.g., all remote devices are revoked/unregistered), `webE2ee.uploadPlainMedia()` uploads the unencrypted file (`mediaEncrypted: false`) so both sender and recipient can still preview and download it directly.

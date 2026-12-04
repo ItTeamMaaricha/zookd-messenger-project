@@ -7,6 +7,8 @@ import { useMobileTheme } from '../../lib/theme';
 
 export default function NewGroupScreen() {
   const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [search, setSearch] = useState('');
   const [friends, setFriends] = useState<Friendship[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const router = useRouter();
@@ -42,6 +44,7 @@ export default function NewGroupScreen() {
     try {
       const res = await apiClient.createGroup({
         name: name.trim(),
+        description: description.trim() || undefined,
         memberIds: selectedIds,
       });
       if (res.success && res.data) {
@@ -51,6 +54,12 @@ export default function NewGroupScreen() {
       Alert.alert('Error', err.message);
     }
   };
+
+  const filteredFriends = friends.filter((f) => {
+    if (!search.trim()) return true;
+    const label = `${f.friend.profile?.displayName || ''} ${f.friend.profile?.username || ''}`.toLowerCase();
+    return label.includes(search.toLowerCase());
+  });
 
   return (
     <View style={styles.container}>
@@ -62,10 +71,26 @@ export default function NewGroupScreen() {
         placeholderTextColor={palette.textSecondary}
       />
 
+      <TextInput
+        style={[styles.input, { marginBottom: 12 }]}
+        value={description}
+        onChangeText={setDescription}
+        placeholder="Group description (optional)"
+        placeholderTextColor={palette.textSecondary}
+      />
+
+      <TextInput
+        style={[styles.input, { marginBottom: 12 }]}
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Filter friends..."
+        placeholderTextColor={palette.textSecondary}
+      />
+
       <Text style={styles.label}>SELECT MEMBERS ({selectedIds.length})</Text>
 
       <FlatList
-        data={friends}
+        data={filteredFriends}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => {
           const isSelected = selectedIds.includes(item.friendId);
@@ -75,6 +100,9 @@ export default function NewGroupScreen() {
               onPress={() => toggleSelect(item.friendId)}
             >
               <Text style={styles.itemName}>{item.friend.profile?.displayName}</Text>
+              <Text style={{ color: palette.textSecondary, fontSize: 12 }}>
+                @{item.friend.profile?.username}
+              </Text>
             </TouchableOpacity>
           );
         }}
@@ -95,7 +123,7 @@ const createStyles = (palette: ThemePalette) =>
       borderRadius: 12,
       padding: 14,
       color: palette.textPrimary,
-      marginBottom: 16,
+      marginBottom: 10,
       borderWidth: 0.5,
       borderColor: palette.border,
     },
@@ -104,21 +132,24 @@ const createStyles = (palette: ThemePalette) =>
       padding: 14,
       backgroundColor: palette.bgHeader,
       borderRadius: 10,
-      marginBottom: 6,
+      marginBottom: 8,
       borderWidth: 0.5,
       borderColor: palette.border,
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
     },
     itemSelected: {
-      backgroundColor: `${palette.primaryColor.primary}33`,
       borderColor: palette.primaryColor.primary,
+      backgroundColor: `${palette.primaryColor.primary}22`,
     },
-    itemName: { color: palette.textPrimary, fontSize: 14, fontWeight: '500' },
+    itemName: { color: palette.textPrimary, fontWeight: '500' },
     createBtn: {
       backgroundColor: palette.primaryColor.primary,
-      paddingVertical: 14,
-      borderRadius: 24,
+      padding: 16,
+      borderRadius: 12,
       alignItems: 'center',
-      marginTop: 12,
+      marginTop: 10,
     },
-    createBtnText: { color: '#ffffff', fontWeight: 'bold' },
+    createBtnText: { color: '#ffffff', fontWeight: 'bold', fontSize: 15 },
   });

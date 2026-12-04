@@ -8,9 +8,10 @@
    - **Cancel / Discard**: Stops stream tracks and discards buffered chunks.
    - **Preview**: Stops recording and renders an inline `<audio controls>` preview before sending.
    - **Send**: Encrypts the recorded audio blob locally with `encryptAttachmentBytes()` (`AES-256-GCM`), uploads the encrypted blob to `/api/v1/media/upload`, and sends a `MessageType.VOICE` E2EE envelope containing `{ durationSeconds, waveform, mediaKeyB64, ivB64, ciphertextSha256B64 }`.
-3. **Playback (`EncryptedVoicePlayer`)**:
-   - Downloads and decrypts the `.enc` audio blob on demand (cached in memory).
-   - Renders waveform bars, Play/Pause button, duration, and **`1x` / `1.5x` / `2x`** playback speed cycling.
+3. **Interactive Waveform Playback (`EncryptedVoicePlayer`)**:
+   - Supports both E2EE `.enc` voice notes (decrypted on demand and cached in memory) and unencrypted audio fallbacks.
+   - Renders **24 centered capsule waveform bars** with a live playhead indicator, **click/drag scrubbing** (`seekByClientX`), live elapsed/total `MM:SS` duration, Play/Pause button, and **`1x` / `1.5x` / `2x`** playback speed cycling.
 
-## Mobile Note (`apps/mobile`)
-- `expo-av` is installed in `apps/mobile/package.json` for native audio recording/playback and `RECORD_AUDIO` is declared in `app.json`; mobile voice recording UI is ready to be wired to `mobileE2ee` + `expo-av` in a native/dev-client build.
+## Mobile Implementation (`apps/mobile/app/chat/[id].tsx`)
+- **Recording**: Uses `expo-av` (`Audio.Recording.createAsync`) on iOS/Android and `MediaRecorder` on Expo Web (`localhost:8081`), generating a 24-bar `waveform` and `durationSeconds` alongside adaptive E2EE/plain upload.
+- **Interactive Waveform Playback (`MobileVoicePlayer`)**: Renders **24 centered capsule waveform bars** with a visible draggable scrubber knob and `PanResponder` tap/drag seeking (`seekByRatio` via `sound.setPositionAsync` on native and `audio.currentTime` on web), live elapsed/total `MM:SS` counter, Play/Pause button, and **`1x` / `1.5x` / `2x`** playback speed toggle.

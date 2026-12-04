@@ -1,9 +1,9 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-client';
-import { User } from '@messenger/shared';
+import { SOCKET_EVENTS, User } from '@messenger/shared';
 import { mobileE2ee } from '../lib/e2eeMobile';
 import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 
@@ -67,6 +67,11 @@ function AppStack() {
 export default function RootLayout() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [incomingCall, setIncomingCall] = useState<{
+    callId: string;
+    callerId: string;
+    callerName: string;
+  } | null>(null);
   const router = useRouter();
   const segments = useSegments();
 
@@ -94,6 +99,54 @@ export default function RootLayout() {
     };
     init();
   }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    socketManager.connect().catch(() => {});
+
+    const unIncoming = socketManager.on(SOCKET_EVENTS.CALL_INCOMING, (call: any) => {
+      const callId = call.id || call.callId;
+      setIncomingCall((prev) => {
+        if (prev?.callId === callId) return prev;
+        return {
+          callId,
+          callerId: call.callerId,
+          callerName: call.caller?.profile?.displayName || call.callerName || 'Friend',
+        };
+      });
+      socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
+        callId,
+        targetUserId: call.callerId,
+      });
+    });
+
+    const unGroupInvite = socketManager.on(SOCKET_EVENTS.CALL_PARTICIPANT_INVITED, (payload: any) => {
+      setIncomingCall((prev) => {
+        if (prev?.callId === payload.callId) return prev;
+        return {
+          callId: payload.callId,
+          callerId: payload.inviterId,
+          callerName: 'Group Audio Call',
+        };
+      });
+    });
+
+    const unCancel = socketManager.on(SOCKET_EVENTS.CALL_CANCEL, () => setIncomingCall(null));
+    const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, () => setIncomingCall(null));
+    const unDeleted = socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, () => {
+      setUser(null);
+      router.replace('/(auth)/login');
+    });
+
+    return () => {
+      unIncoming();
+      unGroupInvite();
+      unCancel();
+      unEnd();
+      unDeleted();
+      socketManager.disconnect();
+    };
+  }, [user?.id]);
 
   // Navigation protection based on auth status
   useEffect(() => {
@@ -151,6 +204,8 @@ export default function RootLayout() {
     try {
       await apiClient.logout();
     } catch {}
+    socketManager.disconnect();
+    setIncomingCall(null);
     setUser(null);
   };
 
@@ -158,6 +213,48 @@ export default function RootLayout() {
     <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
       <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
         <AppStack />
+        {incomingCall && (
+          <View style={incomingStyles.banner}>
+            <View style={{ flex: 1 }}>
+              <Text style={incomingStyles.title}>Incoming Audio Call</Text>
+              <Text style={incomingStyles.caller}>{incomingCall.callerName}</Text>
+            </View>
+            <TouchableOpacity
+              style={[incomingStyles.btn, { backgroundColor: '#ef4444' }]}
+              onPress={() => {
+                socketManager.rejectCall(incomingCall.callId, incomingCall.callerId);
+                setIncomingCall(null);
+              }}
+            >
+              <Text style={incomingStyles.btnText}>Decline</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[incomingStyles.btn, { backgroundColor: '#00a884' }]}
+              onPress={async () => {
+                const call = incomingCall;
+                setIncomingCall(null);
+                try {
+                  const sock = await socketManager.connect();
+                  sock.emit(SOCKET_EVENTS.CALL_ACCEPT, {
+                    callId: call.callId,
+                    targetUserId: call.callerId,
+                  });
+                } catch {}
+                router.push({
+                  pathname: '/call/[id]',
+                  params: {
+                    id: call.callId,
+                    recipientId: call.callerId,
+                    name: call.callerName,
+                    direction: 'incoming',
+                  },
+                });
+              }}
+            >
+              <Text style={incomingStyles.btnText}>Answer</Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </MobileThemeProvider>
     </AuthContext.Provider>
   );
@@ -168,4 +265,27 @@ export const useAuth = () => {
   if (!context) throw new Error('useAuth must be used within RootLayout');
   return context;
 };
+
+const incomingStyles = StyleSheet.create({
+  banner: {
+    position: 'absolute',
+    top: 44,
+    left: 14,
+    right: 14,
+    backgroundColor: '#1f2c33',
+    borderRadius: 14,
+    padding: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#00a884',
+    zIndex: 999,
+    elevation: 10,
+  },
+  title: { color: '#00a884', fontSize: 11, fontWeight: '700' },
+  caller: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
+  btn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
+  btnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+});
 

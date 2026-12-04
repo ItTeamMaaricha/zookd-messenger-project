@@ -10,3 +10,5 @@
    Start LiveKit (`docker compose -f infrastructure/docker/docker-compose.yml up -d livekit`) and configure `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in `backend/.env`.
 5. **Mobile WebRTC / Background Calling**:
    `react-native-webrtc`, CallKit, and Android Telecom require an EAS Development Build (`eas build` / `expo run:android` / `expo run:ios`), not Expo Go.
+6. **Expo Mobile Web (`http://localhost:8081`) returning JSON manifest or SSR `Cannot pipe to a closed or destroyed stream`**:
+   `apps/mobile/app.json` must include `"web"` in `"platforms"` (`["ios", "android", "web"]`) so Metro serves HTML instead of the Expo Go JSON manifest, and `"web.output": "single"` so Expo Router uses client-side rendering instead of Node SSR (`expo-router/node/render.js`). `apps/mobile/lib/e2eeMobile.ts` also falls back to `localStorage` when `Platform.OS === 'web'`.

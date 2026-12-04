@@ -87,14 +87,18 @@ export const App: React.FC = () => {
     }
   }, [activeConversationId]);
 
-  // Join active conversation room for targeted real-time delivery
+  // Join active conversation room and re-sync on socket reconnect
   useEffect(() => {
-    if (socket && activeConversationId) {
+    if (!socket || !activeConversationId) return;
+    socket.joinConversation(activeConversationId);
+    const unReconnect = socket.on('connect', () => {
       socket.joinConversation(activeConversationId);
-      return () => {
-        socket.leaveConversation(activeConversationId);
-      };
-    }
+      loadMessages(activeConversationId);
+    });
+    return () => {
+      unReconnect();
+      socket.leaveConversation(activeConversationId);
+    };
   }, [socket, activeConversationId]);
 
   // Real-time message & presence listeners (new, edit, delete, receipts, online/offline)
@@ -105,6 +109,12 @@ export const App: React.FC = () => {
       const isFromPeer = newMsg.senderId !== user?.id;
       if (isFromPeer) {
         socket.markDelivered(newMsg.id, newMsg.conversationId);
+        setTypingConversations((prev) => {
+          if (!prev[newMsg.conversationId]) return prev;
+          const copy = { ...prev };
+          delete copy[newMsg.conversationId];
+          return copy;
+        });
       }
 
       if (newMsg.conversationId === activeConversationId) {
@@ -220,9 +230,9 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (!socket) return;
 
-    const unTypingStart = socket.on('typing:start', ({ conversationId, userId: remoteUserId }: any) => {
+    const unTypingStart = socket.on('typing:start', ({ conversationId, userId: remoteUserId, activity }: any) => {
       if (remoteUserId !== user?.id) {
-        setTypingConversations((prev) => ({ ...prev, [conversationId]: 'typing' }));
+        setTypingConversations((prev) => ({ ...prev, [conversationId]: activity || 'typing...' }));
       }
     });
 

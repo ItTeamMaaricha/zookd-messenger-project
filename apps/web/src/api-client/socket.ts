@@ -10,6 +10,7 @@ export type SocketEventHandler<T = any> = (data: T) => void;
 
 export class MessengerSocketManager {
   private socket: Socket | null = null;
+  private connectingPromise: Promise<Socket> | null = null;
   private url: string;
   private getAccessToken: () => Promise<string | null> | string | null;
   private eventListeners = new Map<string, Set<SocketEventHandler>>();
@@ -23,28 +24,45 @@ export class MessengerSocketManager {
     if (this.socket?.connected) {
       return this.socket;
     }
+    if (this.socket && !this.socket.connected) {
+      const token = await this.getAccessToken();
+      this.socket.auth = { token };
+      this.socket.connect();
+      return this.socket;
+    }
+    if (this.connectingPromise) {
+      return this.connectingPromise;
+    }
 
-    const token = await this.getAccessToken();
+    this.connectingPromise = (async () => {
+      try {
+        const token = await this.getAccessToken();
 
-    this.socket = io(this.url, {
-      auth: { token },
-      transports: ['websocket', 'polling'],
-      autoConnect: true,
-      reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 1000,
-    });
-
-    this.socket.on('connect', () => {
-      // Re-register listeners
-      this.eventListeners.forEach((handlers, event) => {
-        handlers.forEach((handler) => {
-          this.socket?.on(event, handler);
+        this.socket = io(this.url, {
+          auth: { token },
+          transports: ['websocket', 'polling'],
+          autoConnect: true,
+          reconnection: true,
+          reconnectionAttempts: 10,
+          reconnectionDelay: 1000,
         });
-      });
-    });
 
-    return this.socket;
+        this.socket.on('connect', () => {
+          this.eventListeners.forEach((handlers, event) => {
+            handlers.forEach((handler) => {
+              this.socket?.off(event, handler);
+              this.socket?.on(event, handler);
+            });
+          });
+        });
+
+        return this.socket;
+      } finally {
+        this.connectingPromise = null;
+      }
+    })();
+
+    return this.connectingPromise;
   }
 
   disconnect(): void {
@@ -87,7 +105,7 @@ export class MessengerSocketManager {
   }
 
   emit(event: SocketEventName | string, data: any): void {
-    if (this.socket?.connected) {
+    if (this.socket) {
       this.socket.emit(event, data);
     }
   }
@@ -101,8 +119,8 @@ export class MessengerSocketManager {
     this.emit('conversation:leave', { conversationId });
   }
 
-  startTyping(conversationId: string): void {
-    this.emit(SOCKET_EVENTS.TYPING_START, { conversationId });
+  startTyping(conversationId: string, activity?: string): void {
+    this.emit(SOCKET_EVENTS.TYPING_START, activity ? { conversationId, activity } : { conversationId });
   }
 
   stopTyping(conversationId: string): void {
