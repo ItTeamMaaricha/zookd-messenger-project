@@ -1,6 +1,6 @@
 # Zookd Messenger — 100% Free Production Hosting Guide
 
-This guide walks through deploying **Zookd Messenger** (Backend API, PostgreSQL Database, Real-Time WebSockets, and Web App) **completely free of cost (\$0/month)** without requiring a credit card.
+This guide walks through deploying **the entire Zookd Messenger platform** (Backend API, PostgreSQL Database, Real-Time WebSockets, Web Messenger App, **Next.js Admin Panel**, Object Storage, and Mobile App) **completely free of cost (\$0/month)** without requiring a credit card.
 
 ---
 
@@ -11,8 +11,11 @@ This guide walks through deploying **Zookd Messenger** (Backend API, PostgreSQL 
 | **PostgreSQL Database** | [Neon.tech](https://neon.tech) | 0.5 GiB storage, Serverless Postgres 16, SSL | **\$0** (No credit card) |
 | **Backend API & WebSockets** | [Render.com](https://render.com) | 750 free hours/month, Docker support, WSS/HTTPS | **\$0** (No credit card) |
 | **Web Frontend SPA** | [Vercel](https://vercel.com) or [Cloudflare Pages](https://pages.cloudflare.com) | Unlimited traffic, Global Edge CDN, Free SSL | **\$0** |
+| **Next.js Admin Panel** | [Vercel](https://vercel.com) (`apps/admin`) | Next.js 15 App Router + RBAC + Live Debug Logs | **\$0** |
+| **Object Storage (Media & Proofs)** | [Cloudflare R2](https://developers.cloudflare.com/r2/) | 10 GB storage/month, 10M reads, **\$0 egress** | **\$0** |
 | **SMS / Phone Auth OTP** | [Firebase Auth](https://firebase.google.com) | 10,000 phone verifications / month (Spark plan) | **\$0** |
 | **WebRTC Voice Relays** | Google Public STUN | Global STUN servers (`stun.l.google.com:19302`) | **\$0** |
+| **Mobile App Builds** | [Expo EAS](https://expo.dev) Free Tier | Android APK / iOS builds (free monthly build quota) | **\$0** |
 | **Cache, Queues & Adapter** | Built-in In-Memory Fallbacks | Enabled cleanly via `REDIS_ENABLED=false` | **\$0** |
 
 > **Scope Note for Dedicated Real-Time Add-Ons**: E2EE (`@noble/*`), password/Firebase auth, 1-on-1 P2P WebRTC calls over Google STUN, and single-instance API/WebSockets run cleanly inside the **$0 free tier**. However, multi-party **LiveKit SFU group calls** (`LIVEKIT_URL`/`API_KEY`/`API_SECRET`), **Coturn TURN** symmetric-NAT relays, persistent horizontal **S3/R2 object storage**, and **multi-instance Redis (`REDIS_ENABLED=true`)** require a LiveKit/Cloudflare R2/TURN/Redis plan or Docker/VPS host (see [`DEPLOYMENT_GUIDE.md`](./DEPLOYMENT_GUIDE.md)).
@@ -101,7 +104,45 @@ pnpm use:local:win
 
 ---
 
-## Step 4: Configure Mobile App (React Native / Expo)
+## Step 4: Deploy Next.js Admin Panel on Vercel (2 Minutes, \$0/month)
+
+`apps/admin` is a standalone **Next.js 15 App Router** app with zero `workspace:*` dependencies, so Vercel builds it directly on the free Hobby plan.
+
+1. Go to **[https://vercel.com](https://vercel.com)** $\rightarrow$ **Add New...** $\rightarrow$ **Project**.
+2. Import **`ItTeamMaaricha/zookd-messenger-project`**.
+3. Configure Project:
+   - **Framework Preset**: `Next.js`
+   - **Root Directory**: `apps/admin`
+   - **Install Command**: `npm install`
+   - **Build Command**: `npm run build`
+4. Add **Environment Variables**:
+   ```env
+   NEXT_PUBLIC_API_URL=https://zookd-messenger-project.onrender.com
+   NEXT_PUBLIC_SOCKET_URL=https://zookd-messenger-project.onrender.com
+   ```
+   *(Do **not** append `/api/v1` here; the Admin client appends `/api/v1/admin` automatically).*
+5. Deploy, open `https://<your-admin-domain>.vercel.app/login`, sign in with `admin@zookd.app` / `Admin123!`, then open **Admin Team & Roles (`/admins`)** to create your own `SUPER_ADMIN` account and disable/delete the default `Admin123!` accounts.
+
+---
+
+## Step 5: Persistent Free Object Storage via Cloudflare R2 (Optional, \$0/month)
+
+Render's free filesystem resets on redeploy. To persist encrypted media attachments and Admin **Subscription Payment Proofs** permanently for **\$0/month** (10 GB free, zero egress fees):
+
+1. Create a **Cloudflare R2** bucket (e.g. `zookd-messenger-media`) and generate an R2 API Token (Object Read & Write).
+2. Add these variables to your **Render Backend** service:
+   ```env
+   STORAGE_DRIVER=r2
+   S3_ENDPOINT=https://<your-cloudflare-account-id>.r2.cloudflarestorage.com
+   S3_BUCKET=zookd-messenger-media
+   S3_ACCESS_KEY_ID=<r2-access-key-id>
+   S3_SECRET_ACCESS_KEY=<r2-secret-access-key>
+   S3_REGION=auto
+   ```
+
+---
+
+## Step 6: Configure & Build Mobile App (React Native / Expo)
 
 Inside `apps/mobile`:
 1. In `apps/mobile/.env`, point to Render when testing against production:
