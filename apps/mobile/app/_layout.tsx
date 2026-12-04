@@ -6,6 +6,7 @@ import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-clien
 import { SOCKET_EVENTS, User } from '@messenger/shared';
 import { mobileE2ee } from '../lib/e2eeMobile';
 import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
+import { SubscriptionGate } from '../components/SubscriptionGate';
 
 const resolveHostUrl = (url: string): string => {
   if (Platform.OS === 'android' && url.includes('localhost')) {
@@ -80,7 +81,9 @@ export default function RootLayout() {
       const res = await apiClient.getMe();
       if (res.success && res.data) {
         setUser(res.data);
-        mobileE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch(() => {});
+        if (res.data.subscriptionStatus === 'ACTIVE') {
+          mobileE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch(() => {});
+        }
       } else {
         setUser(null);
       }
@@ -137,6 +140,9 @@ export default function RootLayout() {
       setUser(null);
       router.replace('/(auth)/login');
     });
+    const unSubUpdated = socketManager.on(SOCKET_EVENTS.SUBSCRIPTION_UPDATED, () => {
+      refreshUser();
+    });
 
     return () => {
       unIncoming();
@@ -144,6 +150,7 @@ export default function RootLayout() {
       unCancel();
       unEnd();
       unDeleted();
+      unSubUpdated();
       socketManager.disconnect();
     };
   }, [user?.id]);
@@ -164,7 +171,7 @@ export default function RootLayout() {
     const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: 'android' });
     if (!res.success || !res.data) throw new Error(res.message || 'Login failed');
     setUser(res.data.user);
-    mobileE2ee.ensureDeviceRegistered(apiClient, res.data.user.id).catch(() => {});
+    await refreshUser();
   };
 
   const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
@@ -174,7 +181,7 @@ export default function RootLayout() {
     });
     if (!res.success || !res.data) throw new Error(res.message || 'Registration failed');
     setUser(res.data.user);
-    mobileE2ee.ensureDeviceRegistered(apiClient, res.data.user.id).catch(() => {});
+    await refreshUser();
   };
 
   const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {
@@ -209,10 +216,15 @@ export default function RootLayout() {
     setUser(null);
   };
 
+  const isSubscribed =
+    Boolean(user) &&
+    user?.subscriptionStatus === 'ACTIVE' &&
+    (!user?.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > new Date());
+
   return (
     <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
       <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
-        <AppStack />
+        {user && !isSubscribed ? <SubscriptionGate /> : <AppStack />}
         {incomingCall && (
           <View style={incomingStyles.banner}>
             <View style={{ flex: 1 }}>

@@ -6,12 +6,19 @@ import {
   ConversationType,
   FriendRequestStatus,
   GroupRole,
+  SubscriptionStatus,
 } from '../constants/index.js';
 import { PrimaryColorId, ThemeMode } from '../constants/brand.js';
 
 export interface User {
   id: string;
   phoneNumber: string;
+  subscriptionStatus?: SubscriptionStatus;
+  subscriptionPlan?: string | null;
+  subscriptionRequestedAt?: string | null;
+  subscriptionActivatedAt?: string | null;
+  subscriptionExpiresAt?: string | null;
+  subscriptionDisabledReason?: string | null;
   createdAt: string;
   updatedAt: string;
   profile?: UserProfile | null;

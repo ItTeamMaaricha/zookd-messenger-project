@@ -23,6 +23,10 @@ export async function seedDemoAccounts(force = false) {
           data: {
             phoneNumber: data.phoneNumber,
             passwordHash: defaultPasswordHash,
+            subscriptionStatus: 'ACTIVE',
+            subscriptionPlan: 'Annual Demo',
+            subscriptionActivatedAt: new Date(),
+            subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
             profile: {
               create: {
                 displayName: data.displayName,
@@ -36,10 +40,20 @@ export async function seedDemoAccounts(force = false) {
           include: { profile: true },
         });
         console.log(`👤 [SEED] Created demo user: ${data.displayName} (${data.phoneNumber})`);
-      } else if (!user.passwordHash || force) {
+      } else if (!user.passwordHash || force || user.subscriptionStatus === 'NONE') {
         user = await prisma.user.update({
           where: { id: user.id },
-          data: { passwordHash: defaultPasswordHash },
+          data: {
+            ...(!user.passwordHash || force ? { passwordHash: defaultPasswordHash } : {}),
+            ...(user.subscriptionStatus === 'NONE'
+              ? {
+                  subscriptionStatus: 'ACTIVE',
+                  subscriptionPlan: 'Annual Demo',
+                  subscriptionActivatedAt: new Date(),
+                  subscriptionExpiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
+                }
+              : {}),
+          },
           include: { profile: true },
         });
       }

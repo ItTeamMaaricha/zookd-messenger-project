@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useSocket } from './context/SocketContext';
 import { AuthScreen } from './components/auth/AuthScreen';
+import { SubscriptionGate } from './components/auth/SubscriptionGate';
 import { SidebarRail } from './components/layout/SidebarRail';
 import { ChatList } from './components/chat/ChatList';
 import { ChatWindow } from './components/chat/ChatWindow';
@@ -9,13 +10,18 @@ import { FriendsModal } from './components/friends/FriendsModal';
 import { NewGroupModal } from './components/groups/NewGroupModal';
 import { SettingsModal } from './components/settings/SettingsModal';
 import { AudioCallModal } from './components/calls/AudioCallModal';
-import { Conversation, Message, MessageType, ConversationType, DecryptedMediaPointer, E2eeEnvelopePayload } from '@messenger/shared';
+import { Conversation, Message, MessageType, ConversationType, DecryptedMediaPointer, E2eeEnvelopePayload, SOCKET_EVENTS } from '@messenger/shared';
 import { APP_NAME } from './components/brand/BrandLogo';
 import { webE2ee } from './lib/e2eeClient';
 
 export const App: React.FC = () => {
-  const { user, isLoading, api } = useAuth();
+  const { user, isLoading, api, refreshUser } = useAuth();
   const { socket } = useSocket();
+
+  const isSubscribed =
+    Boolean(user) &&
+    user?.subscriptionStatus === 'ACTIVE' &&
+    (!user?.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > new Date());
 
   const [currentTab, setCurrentTab] = useState<'CHATS' | 'FRIENDS' | 'ARCHIVED'>('CHATS');
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -51,10 +57,24 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    if (user) {
+    if (user && isSubscribed) {
       loadConversations();
+    } else {
+      setConversations([]);
+      setMessages([]);
+      setActiveConversationId(null);
     }
-  }, [user, currentTab]);
+  }, [user, isSubscribed, currentTab]);
+
+  useEffect(() => {
+    if (!socket) return;
+    const unSub = socket.on(SOCKET_EVENTS.SUBSCRIPTION_UPDATED, () => {
+      refreshUser();
+    });
+    return () => {
+      unSub();
+    };
+  }, [socket]);
 
   // Load active conversation messages
   const loadMessages = async (convId: string) => {
@@ -471,6 +491,10 @@ export const App: React.FC = () => {
 
   if (!user) {
     return <AuthScreen />;
+  }
+
+  if (!isSubscribed) {
+    return <SubscriptionGate />;
   }
 
   const activeConversation = conversations.find((c) => c.id === activeConversationId) || null;

@@ -7,6 +7,8 @@ export interface AuthenticatedUser {
   id: string;
   phoneNumber: string;
   sessionId?: string;
+  subscriptionStatus?: string;
+  subscriptionExpiresAt?: Date | null;
 }
 
 declare global {
@@ -47,7 +49,14 @@ export const requireAuth = async (
     // Verify user still exists in DB (essential for immediate revocation upon Master Account Deletion)
     const user = await prisma.user.findUnique({
       where: { id: decoded.sub },
-      select: { id: true, phoneNumber: true, isSuspended: true, suspendedReason: true },
+      select: {
+        id: true,
+        phoneNumber: true,
+        isSuspended: true,
+        suspendedReason: true,
+        subscriptionStatus: true,
+        subscriptionExpiresAt: true,
+      },
     });
 
     if (!user) {
@@ -66,10 +75,24 @@ export const requireAuth = async (
       return;
     }
 
+    let effectiveSubStatus = user.subscriptionStatus;
+    if (
+      effectiveSubStatus === 'ACTIVE' &&
+      user.subscriptionExpiresAt &&
+      user.subscriptionExpiresAt <= new Date()
+    ) {
+      effectiveSubStatus = 'EXPIRED';
+      prisma.user
+        .update({ where: { id: user.id }, data: { subscriptionStatus: 'EXPIRED' } })
+        .catch(() => {});
+    }
+
     req.user = {
       id: user.id,
       phoneNumber: user.phoneNumber,
       sessionId: decoded.sessionId,
+      subscriptionStatus: effectiveSubStatus,
+      subscriptionExpiresAt: user.subscriptionExpiresAt,
     };
 
     next();
@@ -80,5 +103,32 @@ export const requireAuth = async (
     }
     res.status(401).json({ success: false, message: 'Unauthorized access', code: 'UNAUTHORIZED' });
   }
+};
+
+export const requireSubscription = (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void => {
+  if (!req.user) {
+    res.status(401).json({ success: false, message: 'Authentication required' });
+    return;
+  }
+
+  const isActive =
+    req.user.subscriptionStatus === 'ACTIVE' &&
+    (!req.user.subscriptionExpiresAt || req.user.subscriptionExpiresAt > new Date());
+
+  if (!isActive) {
+    res.status(403).json({
+      success: false,
+      code: 'SUBSCRIPTION_REQUIRED',
+      subscriptionStatus: req.user.subscriptionStatus || 'NONE',
+      message: 'Active subscription required to use Zookd Messenger',
+    });
+    return;
+  }
+
+  next();
 };
 

@@ -12,13 +12,23 @@ generator client {
 // -----------------------------------------------------------------------------
 
 model User {
-  id              String   @id @default(uuid()) @db.Uuid
-  phoneNumber     String   @unique @db.VarChar(32)
-  passwordHash    String?  @db.Text
-  isSuspended     Boolean  @default(false)
-  suspendedReason String?  @db.VarChar(255)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id                         String    @id @default(uuid()) @db.Uuid
+  phoneNumber                String    @unique @db.VarChar(32)
+  passwordHash               String?   @db.Text
+  isSuspended                Boolean   @default(false)
+  suspendedReason            String?   @db.VarChar(255)
+  subscriptionStatus         String    @default("NONE") @db.VarChar(24) // NONE, REQUESTED, ACTIVE, EXPIRED, DISABLED
+  subscriptionPlan           String?   @db.VarChar(64)
+  subscriptionRequestedAt    DateTime?
+  subscriptionActivatedAt    DateTime?
+  subscriptionExpiresAt      DateTime?
+  subscriptionDisabledReason String?   @db.VarChar(255)
+  subscriptionProofUrl       String?   @db.Text
+  subscriptionProofName      String?   @db.VarChar(255)
+  subscriptionNotes          String?   @db.Text
+  subscriptionActivatedById  String?   @db.Uuid
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
   profile             UserProfile?
   sessions            UserSession[]
@@ -48,8 +58,10 @@ model User {
   callParticipants    CallParticipant[]
   sentCallInvites     CallInvitation[]     @relation("SentCallInvites")
   recvCallInvites     CallInvitation[]     @relation("RecvCallInvites")
+  subscriptionHistory SubscriptionHistory[]
 
   @@index([phoneNumber])
+  @@index([subscriptionStatus])
 }
 
 model UserProfile {
@@ -561,5 +573,25 @@ model AdminAuditLog {
   @@index([adminId])
   @@index([action])
   @@index([createdAt])
+}
+
+model SubscriptionHistory {
+  id              String    @id @default(uuid()) @db.Uuid
+  userId          String    @db.Uuid
+  action          String    @db.VarChar(32) // REQUESTED, ACTIVATED, EXTENDED, DISABLED, EXPIRED
+  planName        String?   @db.VarChar(64)
+  durationType    String?   @db.VarChar(32) // MONTH, YEAR, CUSTOM
+  expiresAt       DateTime?
+  proofUrl        String?   @db.Text
+  proofName       String?   @db.VarChar(255)
+  notes           String?   @db.Text
+  actorAdminId    String?   @db.Uuid
+  actorAdminEmail String?   @db.VarChar(120)
+  createdAt       DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([action])
 }
 

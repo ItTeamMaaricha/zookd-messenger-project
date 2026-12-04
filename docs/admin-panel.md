@@ -16,6 +16,7 @@ Defined in `packages/shared/src/constants/admin.ts` (`ADMIN_ROLE_PERMISSIONS`) a
 ## Admin Modules
 - **Dashboard Overview (`/`)**: Live KPIs (users, online/suspended, friendships, private/group chats, encrypted messages, P2P/SFU calls, E2EE devices & OTPKs, media storage footprint), runtime health, recent admin actions, and recent errors.
 - **Messenger Users (`/users`)**: Search/filter users, inspect friend cap (`x/100`), sessions, E2EE devices, suspend/unsuspend, revoke sessions, or trigger Zero-PII Permanent Account Deletion.
+- **Subscriptions & Payment Proofs (`/subscriptions`)**: View New (`NONE`), Requested (`REQUESTED`), Active (`ACTIVE`), Expired (`EXPIRED`), and Disabled (`DISABLED`) users; activate plans for **1 Month**, **1 Year**, or a **Custom Date** with attached payment proof (image/PDF/doc); disable subscriptions immediately (locking messenger access in real time via `subscription:updated`); and inspect `SubscriptionHistory`.
 - **Chats & Groups (`/conversations`)**: Inspect private & group metadata (server-blind E2EE), remove group members, or delete abusive conversations.
 - **Voice Calls (`/calls`)**: Monitor WebRTC P2P & LiveKit SFU group calls and force-end active/stuck sessions.
 - **Media Storage (`/media`)**: Inspect encrypted/plaintext `MediaObject`s, storage drivers, sizes, and delete objects.

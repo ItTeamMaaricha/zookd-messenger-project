@@ -3,6 +3,7 @@ import {
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_THEME_MODE,
   PrimaryColorId,
+  SubscriptionStatus,
   ThemeMode,
   User,
   UserProfile,
@@ -34,9 +35,28 @@ export class UsersService {
       throw new Error('User not found');
     }
 
+    let effectiveStatus = user.subscriptionStatus as SubscriptionStatus;
+    if (
+      effectiveStatus === SubscriptionStatus.ACTIVE &&
+      user.subscriptionExpiresAt &&
+      user.subscriptionExpiresAt <= new Date()
+    ) {
+      effectiveStatus = SubscriptionStatus.EXPIRED;
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { subscriptionStatus: SubscriptionStatus.EXPIRED },
+      });
+    }
+
     return {
       id: user.id,
       phoneNumber: user.phoneNumber,
+      subscriptionStatus: effectiveStatus,
+      subscriptionPlan: user.subscriptionPlan,
+      subscriptionRequestedAt: user.subscriptionRequestedAt?.toISOString() || null,
+      subscriptionActivatedAt: user.subscriptionActivatedAt?.toISOString() || null,
+      subscriptionExpiresAt: user.subscriptionExpiresAt?.toISOString() || null,
+      subscriptionDisabledReason: user.subscriptionDisabledReason,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
       friendCount: user._count.friendships,

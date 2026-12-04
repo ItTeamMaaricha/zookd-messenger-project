@@ -522,5 +522,25 @@ export class MessengerApiClient {
     const res = await this.http.get(`/account-deletion/status/${jobId}`);
     return res.data;
   }
+
+  // Subscriptions
+  async getSubscriptionStatus(): Promise<ApiResponse<{
+    id: string;
+    phoneNumber: string;
+    subscriptionStatus: string;
+    subscriptionPlan?: string | null;
+    subscriptionRequestedAt?: string | null;
+    subscriptionActivatedAt?: string | null;
+    subscriptionExpiresAt?: string | null;
+    subscriptionDisabledReason?: string | null;
+  }>> {
+    const res = await this.http.get('/subscriptions/me');
+    return res.data;
+  }
+
+  async requestSubscription(notes?: string): Promise<ApiResponse<any>> {
+    const res = await this.http.post('/subscriptions/request', { notes });
+    return res.data;
+  }
 }
 

@@ -18,6 +18,7 @@ import { logBufferService } from '../services/log-buffer.service.js';
 interface AuthenticatedSocket extends Socket {
   userId?: string;
   phoneNumber?: string;
+  isSubscribed?: boolean;
   isAdmin?: boolean;
   adminId?: string;
   adminEmail?: string;
@@ -119,6 +120,8 @@ export class SocketServer {
             id: true,
             phoneNumber: true,
             isSuspended: true,
+            subscriptionStatus: true,
+            subscriptionExpiresAt: true,
             profile: { select: { displayName: true } },
           },
         });
@@ -132,6 +135,9 @@ export class SocketServer {
 
         socket.userId = user.id;
         socket.phoneNumber = user.phoneNumber;
+        socket.isSubscribed =
+          user.subscriptionStatus === 'ACTIVE' &&
+          (!user.subscriptionExpiresAt || user.subscriptionExpiresAt > new Date());
         (socket as any).displayName = user.profile?.displayName || user.phoneNumber;
         next();
       } catch (err) {
@@ -169,6 +175,10 @@ export class SocketServer {
 
       // Join user's personal notification room
       socket.join(`user:${userId}`);
+      if (!socket.isSubscribed) {
+        // Unsubscribed users only receive subscription:updated / account:deleted events
+        return;
+      }
       const deviceId = socket.handshake.auth?.deviceId as string | undefined;
       if (deviceId) {
         socket.join(`device:${deviceId}`);

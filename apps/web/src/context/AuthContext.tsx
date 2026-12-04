@@ -32,9 +32,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const res = await apiClient.getMe();
       if (res.success && res.data) {
         setUser(res.data);
-        webE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch((err) => {
-          console.warn('Device E2EE registration notice:', err?.message);
-        });
+        if (res.data.subscriptionStatus === 'ACTIVE') {
+          webE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch((err) => {
+            console.warn('Device E2EE registration notice:', err?.message);
+          });
+        }
       } else {
         setUser(null);
       }
@@ -60,7 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(res.message || 'Login failed');
     }
     setUser(res.data.user);
-    webE2ee.ensureDeviceRegistered(apiClient, res.data.user.id).catch(() => {});
+    await refreshUser();
   };
 
   const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
@@ -72,7 +74,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(res.message || 'Registration failed');
     }
     setUser(res.data.user);
-    webE2ee.ensureDeviceRegistered(apiClient, res.data.user.id).catch(() => {});
+    await refreshUser();
   };
 
   const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {

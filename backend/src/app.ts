@@ -21,6 +21,8 @@ import { accountDeletionRoutes } from './modules/account-deletion/account-deleti
 import { mediaRoutes } from './modules/media/media.routes.js';
 import { deviceRoutes } from './modules/devices/devices.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
+import { subscriptionRoutes } from './modules/subscriptions/subscriptions.routes.js';
+import { requireAuth, requireSubscription } from './middleware/auth.middleware.js';
 import { metricsRegistry } from './services/metrics.service.js';
 
 export const createApp = (): express.Application => {
@@ -128,15 +130,16 @@ export const createApp = (): express.Application => {
   // Mount Feature Modules
   app.use(`${env.API_PREFIX}/auth`, authRoutes);
   app.use(`${env.API_PREFIX}/users`, userRoutes);
-  app.use(`${env.API_PREFIX}/friends`, friendRoutes);
-  app.use(`${env.API_PREFIX}/conversations`, conversationRoutes);
-  app.use(`${env.API_PREFIX}/messages`, messageRoutes);
-  app.use(`${env.API_PREFIX}/groups`, groupRoutes);
-  app.use(`${env.API_PREFIX}/archive`, archiveRoutes);
-  app.use(`${env.API_PREFIX}/calls`, callRoutes);
+  app.use(`${env.API_PREFIX}/subscriptions`, subscriptionRoutes);
+  app.use(`${env.API_PREFIX}/friends`, requireAuth, requireSubscription, friendRoutes);
+  app.use(`${env.API_PREFIX}/conversations`, requireAuth, requireSubscription, conversationRoutes);
+  app.use(`${env.API_PREFIX}/messages`, requireAuth, requireSubscription, messageRoutes);
+  app.use(`${env.API_PREFIX}/groups`, requireAuth, requireSubscription, groupRoutes);
+  app.use(`${env.API_PREFIX}/archive`, requireAuth, requireSubscription, archiveRoutes);
+  app.use(`${env.API_PREFIX}/calls`, requireAuth, requireSubscription, callRoutes);
   app.use(`${env.API_PREFIX}/account-deletion`, accountDeletionRoutes);
-  app.use(`${env.API_PREFIX}/media`, mediaRoutes);
-  app.use(`${env.API_PREFIX}/devices`, deviceRoutes);
+  app.use(`${env.API_PREFIX}/media`, requireAuth, requireSubscription, mediaRoutes);
+  app.use(`${env.API_PREFIX}/devices`, requireAuth, requireSubscription, deviceRoutes);
   app.use(`${env.API_PREFIX}/admin`, adminRoutes);
 
   // 404 Handler

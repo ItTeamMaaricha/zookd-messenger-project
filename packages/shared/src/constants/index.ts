@@ -61,6 +61,7 @@ export const SOCKET_EVENTS = {
   TYPING_START: 'typing:start',
   TYPING_STOP: 'typing:stop',
   ADMIN_LOG: 'admin:log',
+  SUBSCRIPTION_UPDATED: 'subscription:updated',
 
   // Friends & Relationship
   FRIEND_REQUEST_SENT: 'friend:request:sent',
@@ -162,5 +163,14 @@ export enum FriendRequestStatus {
 export enum GroupRole {
   ADMIN = 'ADMIN',
   MEMBER = 'MEMBER',
+}
+
+// Subscription Status
+export enum SubscriptionStatus {
+  NONE = 'NONE',
+  REQUESTED = 'REQUESTED',
+  ACTIVE = 'ACTIVE',
+  EXPIRED = 'EXPIRED',
+  DISABLED = 'DISABLED',
 }
 

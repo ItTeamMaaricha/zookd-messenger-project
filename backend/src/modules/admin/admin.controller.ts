@@ -272,6 +272,70 @@ export class AdminController {
       res.status(500).json({ success: false, message: err.message });
     }
   }
+
+  async listSubscriptions(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listSubscriptions({
+        status: req.query.status as string,
+        search: req.query.search as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 30,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async getSubscriptionHistory(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.getSubscriptionHistory(String(req.params.userId));
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async activateSubscription(req: Request, res: Response): Promise<void> {
+    try {
+      const durationType = (req.body?.durationType || 'MONTH') as 'MONTH' | 'YEAR' | 'CUSTOM';
+      const data = await adminService.activateSubscription(
+        req.admin!,
+        String(req.params.userId),
+        {
+          durationType,
+          customExpiresAt: req.body?.customExpiresAt,
+          planName: req.body?.planName,
+          notes: req.body?.notes,
+          proofFile: req.file
+            ? {
+                originalname: req.file.originalname,
+                buffer: req.file.buffer,
+                mimetype: req.file.mimetype,
+              }
+            : undefined,
+        },
+        req.ip
+      );
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async disableSubscription(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.disableSubscription(
+        req.admin!,
+        String(req.params.userId),
+        req.body?.reason,
+        req.ip
+      );
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
 }
 
 export const adminController = new AdminController();

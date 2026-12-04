@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   Activity,
+  Ban,
+  CreditCard,
   FileCode2,
   FolderArchive,
   LogOut,
@@ -31,6 +33,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', icon: Activity, permission: 'overview:read' },
   { href: '/users', label: 'Messenger Users', icon: Users, permission: 'users:read' },
+  { href: '/subscriptions', label: 'Subscriptions', icon: CreditCard, permission: 'subscriptions:read' },
   { href: '/conversations', label: 'Chats & Groups', icon: MessageSquare, permission: 'conversations:read' },
   { href: '/calls', label: 'Voice Calls', icon: PhoneCall, permission: 'calls:read' },
   { href: '/media', label: 'Media Storage', icon: FolderArchive, permission: 'media:read' },

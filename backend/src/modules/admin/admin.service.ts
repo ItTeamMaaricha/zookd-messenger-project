@@ -11,6 +11,8 @@ import {
   GroupRole,
   MAX_FRIENDS_LIMIT,
   MAX_GROUP_MEMBERS_LIMIT,
+  SOCKET_EVENTS,
+  SubscriptionStatus,
 } from '@messenger/shared';
 import { AuthenticatedAdmin } from './admin.middleware.js';
 import { SocketServer } from '../../sockets/socket.server.js';
@@ -746,6 +748,259 @@ export class AdminService {
     const result = await seedDemoAccounts(false);
     await this.recordAudit(actor, 'DEMO_ACCOUNTS_SEEDED', 'System', null, { usersCount: result.users.length }, ip);
     return result;
+  }
+
+  async listSubscriptions(params: { status?: string; search?: string; page?: number; limit?: number }) {
+    const page = Math.max(1, Number(params.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(params.limit) || 30));
+    const skip = (page - 1) * limit;
+
+    // Auto-expire any ACTIVE subscriptions whose expiresAt has passed
+    await prisma.user.updateMany({
+      where: {
+        subscriptionStatus: SubscriptionStatus.ACTIVE,
+        subscriptionExpiresAt: { lte: new Date() },
+      },
+      data: { subscriptionStatus: SubscriptionStatus.EXPIRED },
+    });
+
+    const where: any = {};
+    if (params.status && params.status !== 'ALL') {
+      where.subscriptionStatus = params.status;
+    }
+    if (params.search?.trim()) {
+      const q = params.search.trim();
+      where.OR = [
+        { phoneNumber: { contains: q, mode: 'insensitive' } },
+        { profile: { displayName: { contains: q, mode: 'insensitive' } } },
+        { profile: { username: { contains: q, mode: 'insensitive' } } },
+      ];
+    }
+
+    const [users, total, groupedCounts] = await Promise.all([
+      prisma.user.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: [
+          { subscriptionRequestedAt: 'desc' },
+          { createdAt: 'desc' },
+        ],
+        select: {
+          id: true,
+          phoneNumber: true,
+          subscriptionStatus: true,
+          subscriptionPlan: true,
+          subscriptionRequestedAt: true,
+          subscriptionActivatedAt: true,
+          subscriptionExpiresAt: true,
+          subscriptionDisabledReason: true,
+          subscriptionProofUrl: true,
+          subscriptionProofName: true,
+          subscriptionNotes: true,
+          createdAt: true,
+          profile: {
+            select: { displayName: true, username: true, avatarUrl: true, isOnline: true },
+          },
+        },
+      }),
+      prisma.user.count({ where }),
+      prisma.user.groupBy({
+        by: ['subscriptionStatus'],
+        _count: { _all: true },
+      }),
+    ]);
+
+    const counts: Record<string, number> = {
+      NONE: 0,
+      REQUESTED: 0,
+      ACTIVE: 0,
+      EXPIRED: 0,
+      DISABLED: 0,
+    };
+    for (const g of groupedCounts) {
+      counts[g.subscriptionStatus] = g._count._all;
+    }
+
+    return { users, total, counts, page, limit };
+  }
+
+  async getSubscriptionHistory(userId: string) {
+    return prisma.subscriptionHistory.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 30,
+    });
+  }
+
+  async activateSubscription(
+    actor: AuthenticatedAdmin,
+    userId: string,
+    input: {
+      durationType: 'MONTH' | 'YEAR' | 'CUSTOM';
+      customExpiresAt?: string;
+      planName?: string;
+      notes?: string;
+      proofFile?: { originalname: string; buffer: Buffer; mimetype: string };
+    },
+    ip?: string
+  ) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, phoneNumber: true, subscriptionProofUrl: true, subscriptionProofName: true },
+    });
+    if (!user) throw new Error('User not found');
+
+    const now = new Date();
+    let expiresAt: Date;
+    let defaultPlan = 'Custom Plan';
+
+    if (input.durationType === 'MONTH') {
+      expiresAt = new Date(now);
+      expiresAt.setMonth(expiresAt.getMonth() + 1);
+      defaultPlan = 'Monthly Plan';
+    } else if (input.durationType === 'YEAR') {
+      expiresAt = new Date(now);
+      expiresAt.setFullYear(expiresAt.getFullYear() + 1);
+      defaultPlan = 'Annual Plan';
+    } else {
+      if (!input.customExpiresAt) {
+        throw new Error('Custom expiration date is required');
+      }
+      expiresAt = new Date(input.customExpiresAt);
+      if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now) {
+        throw new Error('Custom expiration date must be a valid future date');
+      }
+    }
+
+    let proofUrl = user.subscriptionProofUrl;
+    let proofName = user.subscriptionProofName;
+    if (input.proofFile) {
+      const uploaded = await storageService.saveFile(
+        input.proofFile.originalname,
+        input.proofFile.buffer,
+        input.proofFile.mimetype,
+        { uploaderId: userId, isEncrypted: false }
+      );
+      proofUrl = uploaded.url;
+      proofName = input.proofFile.originalname;
+    }
+
+    const planName = input.planName?.trim() || defaultPlan;
+    const notes = input.notes?.trim() || null;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id: userId },
+        data: {
+          subscriptionStatus: SubscriptionStatus.ACTIVE,
+          subscriptionPlan: planName,
+          subscriptionActivatedAt: now,
+          subscriptionExpiresAt: expiresAt,
+          subscriptionDisabledReason: null,
+          subscriptionProofUrl: proofUrl,
+          subscriptionProofName: proofName,
+          subscriptionNotes: notes,
+          subscriptionActivatedById: actor.id,
+        },
+        select: {
+          id: true,
+          phoneNumber: true,
+          subscriptionStatus: true,
+          subscriptionPlan: true,
+          subscriptionActivatedAt: true,
+          subscriptionExpiresAt: true,
+          subscriptionProofUrl: true,
+          subscriptionProofName: true,
+          subscriptionNotes: true,
+        },
+      });
+
+      await tx.subscriptionHistory.create({
+        data: {
+          userId,
+          action: SubscriptionStatus.ACTIVE,
+          planName,
+          durationType: input.durationType,
+          expiresAt,
+          proofUrl,
+          proofName,
+          notes,
+          actorAdminId: actor.id,
+          actorAdminEmail: actor.email,
+        },
+      });
+
+      return u;
+    });
+
+    SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.SUBSCRIPTION_UPDATED, {
+      subscriptionStatus: updated.subscriptionStatus,
+      subscriptionPlan: updated.subscriptionPlan,
+      subscriptionExpiresAt: updated.subscriptionExpiresAt?.toISOString() || null,
+    });
+
+    await this.recordAudit(
+      actor,
+      'SUBSCRIPTION_ACTIVATED',
+      'User',
+      userId,
+      { phoneNumber: user.phoneNumber, planName, durationType: input.durationType, expiresAt: expiresAt.toISOString(), hasProof: Boolean(proofUrl) },
+      ip
+    );
+
+    return updated;
+  }
+
+  async disableSubscription(actor: AuthenticatedAdmin, userId: string, reason?: string, ip?: string) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, phoneNumber: true } });
+    if (!user) throw new Error('User not found');
+
+    const disableReason = reason?.trim() || 'Disabled by administrator';
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const u = await tx.user.update({
+        where: { id: userId },
+        data: {
+          subscriptionStatus: SubscriptionStatus.DISABLED,
+          subscriptionDisabledReason: disableReason,
+        },
+        select: {
+          id: true,
+          phoneNumber: true,
+          subscriptionStatus: true,
+          subscriptionDisabledReason: true,
+        },
+      });
+
+      await tx.subscriptionHistory.create({
+        data: {
+          userId,
+          action: SubscriptionStatus.DISABLED,
+          notes: disableReason,
+          actorAdminId: actor.id,
+          actorAdminEmail: actor.email,
+        },
+      });
+
+      return u;
+    });
+
+    SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.SUBSCRIPTION_UPDATED, {
+      subscriptionStatus: SubscriptionStatus.DISABLED,
+      subscriptionDisabledReason: disableReason,
+    });
+
+    await this.recordAudit(
+      actor,
+      'SUBSCRIPTION_DISABLED',
+      'User',
+      userId,
+      { phoneNumber: user.phoneNumber, reason: disableReason },
+      ip
+    );
+
+    return updated;
   }
 }
 

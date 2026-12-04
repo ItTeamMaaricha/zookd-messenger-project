@@ -1,6 +1,11 @@
+import multer from 'multer';
 import { Router } from 'express';
 import { adminController } from './admin.controller.js';
 import { requireAdminAuth, requireAdminPermission } from './admin.middleware.js';
+
+const proofUpload = multer({
+  limits: { fileSize: 20 * 1024 * 1024 }, // 20 MB max payment proof doc/image
+});
 
 const router = Router();
 
@@ -50,6 +55,12 @@ router.get('/admins', requireAdminPermission('admins:read'), adminController.lis
 router.post('/admins', requireAdminPermission('admins:manage'), adminController.createAdmin.bind(adminController));
 router.patch('/admins/:id', requireAdminPermission('admins:manage'), adminController.updateAdmin.bind(adminController));
 router.delete('/admins/:id', requireAdminPermission('admins:manage'), adminController.deleteAdmin.bind(adminController));
+
+// Subscriptions Management
+router.get('/subscriptions', requireAdminPermission('subscriptions:read'), adminController.listSubscriptions.bind(adminController));
+router.get('/subscriptions/:userId/history', requireAdminPermission('subscriptions:read'), adminController.getSubscriptionHistory.bind(adminController));
+router.post('/subscriptions/:userId/activate', requireAdminPermission('subscriptions:manage'), proofUpload.single('proof'), adminController.activateSubscription.bind(adminController));
+router.post('/subscriptions/:userId/disable', requireAdminPermission('subscriptions:manage'), adminController.disableSubscription.bind(adminController));
 
 // System Config & Demo Seed
 router.get('/system', requireAdminPermission('system:read'), adminController.getSystemConfig.bind(adminController));
