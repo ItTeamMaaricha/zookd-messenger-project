@@ -24,6 +24,8 @@ const existingBlockList = config.resolver.blockList
 config.resolver.blockList = [
   ...existingBlockList,
   /.*_pacquet-stage_.*/,
+  /.*[/\\]\.pnpm-task-run-state[^/\\]*.*/,
+  /.*[/\\]\.pnpm-debug\.log.*/,
   /node_modules[/\\]\.pnpm[/\\].*\.tmp.*/,
   /.*[/\\]\.turbo[/\\].*/,
 ];

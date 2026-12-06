@@ -2,13 +2,51 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Zookd Messenger</title>
+    <meta name="application-name" content="Zookd Messenger" />
+    <meta name="description" content="Simple. Reliable. Private messaging and calls." />
+    <meta name="theme-color" content="#00a884" />
+    <link rel="icon" type="image/svg+xml" href="/zookd-logo.svg" />
+    <link rel="apple-touch-icon" href="/zookd-logo.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <!-- Open Graph / Social Meta -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Zookd Messenger" />
+    <meta property="og:title" content="Zookd Messenger" />
+    <meta property="og:description" content="Simple. Reliable. Private messaging and calls." />
+    <meta property="og:image" content="/zookd-logo.svg" />
+
+    <!-- Twitter Card -->
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Zookd Messenger" />
+    <meta name="twitter:description" content="Simple. Reliable. Private messaging and calls." />
+    <meta name="twitter:image" content="/zookd-logo.svg" />
+
+    <!-- Structured Schema.org Metadata -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Zookd Messenger",
+        "applicationCategory": "CommunicationApplication",
+        "operatingSystem": "Web, Android, iOS",
+        "description": "Simple. Reliable. Private messaging and calls.",
+        "image": "/zookd-logo.svg",
+        "publisher": {
+          "@type": "Organization",
+          "name": "Zookd",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "/zookd-logo.svg"
+          }
+        }
+      }
+    </script>
   </head>
   <body class="bg-wa-bg-panel text-wa-text-primary antialiased overflow-hidden">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

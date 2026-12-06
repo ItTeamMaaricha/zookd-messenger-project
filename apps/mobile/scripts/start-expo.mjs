@@ -171,11 +171,10 @@ function setupAdbReverse(adb) {
 
 const adb = findAdb();
 const device = getOnlineAndroidDevice(adb);
-let expoGoReadyOnDevice = false;
 if (device) {
   setupAdbReverse(adb);
   if (areAndroidServicesReady(adb)) {
-    expoGoReadyOnDevice = wantAndroidOpen ? ensureExpoGoInstalled(adb) : isTargetExpoGoInstalled(adb);
+    ensureExpoGoInstalled(adb);
   }
 }
 
@@ -195,9 +194,10 @@ const childEnv = {
   ...process.env,
   NODE_OPTIONS: mergedNodeOptions,
   // Work around @expo/cli Node 22+/26 fetch body reuse crash ("Body has already been read")
+  // and prevent Expo CLI from uninstalling Expo Go 2.32.19/2.32.20 & hitting "TypeError: fetch failed"
   EXPO_NO_DOCTOR: process.env.EXPO_NO_DOCTOR || '1',
   EXPO_NO_DEPENDENCY_VALIDATION: process.env.EXPO_NO_DEPENDENCY_VALIDATION || '1',
-  ...(expoGoReadyOnDevice && !process.env.EXPO_OFFLINE ? { EXPO_OFFLINE: '1' } : {}),
+  EXPO_OFFLINE: process.env.EXPO_OFFLINE || '1',
 };
 
 const child = spawn(process.execPath, expoArgs, {

@@ -13,15 +13,15 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "backgroundColor": "#020617"
+      "backgroundColor": "#111b21"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.messenger.app"
+      "bundleIdentifier": "com.zookd.messenger"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#020617"
+        "backgroundColor": "#111b21"
       },
       "package": "com.zookd.messenger",
       "googleServicesFile": "./google-services.json",
@@ -32,7 +32,8 @@
     },
     "web": {
       "bundler": "metro",
-      "output": "single"
+      "output": "single",
+      "favicon": "./assets/zookd-logo.svg"
     },
     "plugins": [
       "expo-router"

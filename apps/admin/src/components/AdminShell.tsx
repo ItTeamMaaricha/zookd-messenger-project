@@ -16,13 +16,13 @@ import {
   PhoneCall,
   ScrollText,
   Settings,
-  Shield,
   ShieldCheck,
   Smartphone,
   Users,
   X,
 } from 'lucide-react';
 import { useAdminAuth } from '@/context/AdminAuthContext';
+import { ZookdAdminLogo } from '@/components/ZookdAdminLogo';
 
 interface NavItem {
   href: string;
@@ -86,12 +86,12 @@ export function AdminShell({
     <div className="flex h-full flex-col bg-zookd-panel border-r border-zookd-border">
       <div className="flex items-center justify-between px-5 py-4 border-b border-zookd-border">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zookd-accent text-slate-950 font-bold">
-            <Shield className="h-5 w-5" />
-          </div>
+          <ZookdAdminLogo size={34} />
           <div>
-            <div className="text-sm font-semibold tracking-tight text-zookd-text">zookd admin</div>
-            <div className="text-[11px] text-zookd-muted">Operations & RBAC</div>
+            <div className="text-sm font-semibold tracking-tight text-zookd-text">
+              <span className="text-zookd-accent">zookd</span> admin
+            </div>
+            <div className="text-[11px] text-zookd-muted">Operations &amp; RBAC</div>
           </div>
         </div>
         <button onClick={() => setMobileOpen(false)} className="lg:hidden text-zookd-muted hover:text-zookd-text">

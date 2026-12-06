@@ -96,10 +96,10 @@ export const createApp = (): express.Application => {
   const swaggerDocument = {
     openapi: '3.0.0',
     info: {
-      title: 'Messenger Cross-Platform API',
+      title: 'Zookd Messenger API',
       version: '1.0.0',
       description:
-        'Production-grade RESTful API for Messenger with mandatory 100-friend limit and irreversible permanent account deletion.',
+        'Production-grade RESTful API for Zookd Messenger with mandatory 100-friend limit, E2EE, and irreversible permanent account deletion.',
     },
     servers: [{ url: `${env.API_PREFIX}` }],
     paths: {
@@ -122,7 +122,13 @@ export const createApp = (): express.Application => {
       },
     },
   };
-  app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
+  app.use(
+    '/api-docs',
+    swaggerUi.serve,
+    swaggerUi.setup(swaggerDocument, {
+      customSiteTitle: 'Zookd Messenger — API Docs',
+    })
+  );
 
   // Apply general rate limiter to API routes
   app.use(env.API_PREFIX, generalLimiter);

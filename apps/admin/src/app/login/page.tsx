@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Shield, Lock, Mail, AlertCircle } from 'lucide-react';
+import { Lock, Mail, AlertCircle } from 'lucide-react';
 import { useAdminAuth } from '@/context/AdminAuthContext';
+import { ZookdAdminLogo } from '@/components/ZookdAdminLogo';
 
 const DEMO_ROLES = [
   { email: 'admin@zookd.app', role: 'SUPER_ADMIN', label: 'Super Admin', desc: 'Full control + RBAC + Deletion' },
@@ -35,10 +36,12 @@ export default function AdminLoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-zookd-bg px-4 py-10">
       <div className="w-full max-w-md space-y-6">
         <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-zookd-accent text-slate-950 shadow-lg shadow-emerald-500/20">
-            <Shield className="h-7 w-7" />
+          <div className="mx-auto flex items-center justify-center">
+            <ZookdAdminLogo size={54} />
           </div>
-          <h1 className="mt-4 text-2xl font-bold tracking-tight text-zookd-text">Zookd Messenger Admin</h1>
+          <h1 className="mt-3 text-2xl font-bold tracking-tight text-zookd-text">
+            <span className="text-zookd-accent">zookd</span> messenger admin
+          </h1>
           <p className="mt-1 text-sm text-zookd-muted">Role-based operations, live debug logs & E2EE telemetry</p>
         </div>
 

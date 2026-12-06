@@ -1,0 +1,17 @@
+{
+  "name": "Zookd Messenger",
+  "short_name": "Zookd",
+  "description": "Simple. Reliable. Private messaging and calls.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#111b21",
+  "theme_color": "#00a884",
+  "icons": [
+    {
+      "src": "/zookd-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
