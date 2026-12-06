@@ -1,5 +1,6 @@
 # Zookd Messenger
 
+
 Production-Ready Cross-Platform Messaging Application (Android, iOS, and Web) with authentic WhatsApp UI, End-to-End Encryption (X3DH + Double Ratchet + Group Sender Keys), AES-256-GCM encrypted media & voice messages, WebRTC 1-on-1 P2P & LiveKit SFU Group Voice Calling (with live P2P→SFU escalation), Strict 100-Friend Privacy Engine, Unified Password + Google Firebase Phone Authentication, and Zero-PII Master Account Deletion.
 
 Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **React 18 (Vite)**, **Node.js (Express)**, **PostgreSQL 16 (Prisma ORM)**, **Socket.IO**, **WebRTC**, **LiveKit SFU**, and **`@noble/*` Cryptography**.
