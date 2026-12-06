@@ -11,7 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useAuth } from '../_layout';
+import { useAuth } from '../../lib/app-context';
 import { BrandLogo } from '../../components/BrandLogo';
 import { Eye, EyeOff, ShieldCheck, KeyRound, ArrowLeft } from 'lucide-react-native';
 import { ThemePalette } from '@messenger/shared';

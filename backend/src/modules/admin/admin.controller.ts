@@ -336,6 +336,21 @@ export class AdminController {
       res.status(400).json({ success: false, message: err.message });
     }
   }
+
+  async listOtps(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listOtps({
+        search: req.query.search as string,
+        purpose: req.query.purpose as string,
+        status: req.query.status as string,
+        page: Number(req.query.page) || 1,
+        limit: Number(req.query.limit) || 50,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
 }
 
 export const adminController = new AdminController();

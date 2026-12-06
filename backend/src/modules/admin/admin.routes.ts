@@ -42,9 +42,10 @@ router.delete('/media/:id', requireAdminPermission('media:delete'), adminControl
 router.get('/devices', requireAdminPermission('devices:read'), adminController.listDevices.bind(adminController));
 router.post('/devices/:id/revoke', requireAdminPermission('devices:revoke'), adminController.revokeDevice.bind(adminController));
 
-// Live Debugging Logs
+// Live Debugging Logs & OTPs
 router.get('/logs', requireAdminPermission('logs:read'), adminController.listLogs.bind(adminController));
 router.delete('/logs', requireAdminPermission('logs:clear'), adminController.clearLogs.bind(adminController));
+router.get('/otps', requireAdminPermission('otps:read'), adminController.listOtps.bind(adminController));
 
 // Audits
 router.get('/audit-logs', requireAdminPermission('audit:read'), adminController.listAuditLogs.bind(adminController));

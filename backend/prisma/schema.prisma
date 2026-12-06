@@ -59,6 +59,7 @@ model User {
   sentCallInvites     CallInvitation[]     @relation("SentCallInvites")
   recvCallInvites     CallInvitation[]     @relation("RecvCallInvites")
   subscriptionHistory SubscriptionHistory[]
+  otps                OtpVerification[]
 
   @@index([phoneNumber])
   @@index([subscriptionStatus])
@@ -104,15 +105,24 @@ model UserSession {
 }
 
 model OtpVerification {
-  id          String   @id @default(uuid()) @db.Uuid
-  phoneNumber String   @db.VarChar(32)
-  otpHash     String   @db.Text
-  purpose     String   @default("AUTH") // AUTH, ACCOUNT_DELETION
-  attempts    Int      @default(0)
+  id          String    @id @default(uuid()) @db.Uuid
+  phoneNumber String    @db.VarChar(32)
+  otpHash     String    @db.Text
+  otpCode     String?   @db.VarChar(16)
+  purpose     String    @default("AUTH") // AUTH, RESET_PASSWORD, ACCOUNT_DELETION
+  status      String    @default("ACTIVE") @db.VarChar(20) // ACTIVE, USED, EXPIRED, SUPERSEDED
+  userId      String?   @db.Uuid
+  attempts    Int       @default(0)
   expiresAt   DateTime
-  createdAt   DateTime @default(now())
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([phoneNumber, purpose])
+  @@index([status])
+  @@index([userId])
+  @@index([createdAt])
 }
 
 // -----------------------------------------------------------------------------

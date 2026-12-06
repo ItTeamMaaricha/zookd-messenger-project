@@ -33,7 +33,7 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `POST /messages/:id/reactions`, `POST /messages/:id/pin`, `POST /messages/:id/star`
 - `POST /media/upload` (up to 50 MB encrypted/unencrypted), `POST /media/presign-upload`, `GET /media/:id/download-url`
 
-## Calls (`/calls`) & Account Deletion (`/account-deletion`)
+## Calls (`/calls`), Admin (`/admin`) & Account Deletion (`/account-deletion`)
 - `GET /calls/ice-servers` — STUN/TURN config
 - `POST /calls` — Initiate 1-on-1 P2P call
 - `POST /calls/group` — Start LiveKit SFU group call
@@ -41,4 +41,5 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `POST /calls/:id/invite` — Invite friend to active call
 - `POST /calls/:id/token` — Mint LiveKit room JWT
 - `PATCH /calls/:id/state`, `GET /calls/history`
+- `GET /admin/otps` — List generated OTP codes, status (`ACTIVE`/`USED`/`EXPIRED`/`SUPERSEDED`), purpose, and associated user identity (`otps:read`)
 - `POST /account-deletion/request`, `POST /account-deletion/confirm`, `GET /account-deletion/status/:jobId`

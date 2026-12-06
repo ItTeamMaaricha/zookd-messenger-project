@@ -4,18 +4,53 @@ import argon2 from 'argon2';
 import { prisma } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
 import { smsService } from '../../services/sms.service.js';
+import { SocketServer } from '../../sockets/socket.server.js';
 import { AuthTokens, User } from '@messenger/shared';
+
+function resolveOtpStatus(record: { status: string; expiresAt: Date }): string {
+  if (record.status === 'ACTIVE' && new Date() > record.expiresAt) {
+    return 'EXPIRED';
+  }
+  return record.status;
+}
+
+export function serializeAdminOtp(record: any) {
+  return {
+    id: record.id,
+    phoneNumber: record.phoneNumber,
+    otpCode: record.otpCode ?? null,
+    purpose: record.purpose,
+    status: resolveOtpStatus(record),
+    attempts: record.attempts,
+    userId: record.userId ?? record.user?.id ?? null,
+    user: record.user
+      ? {
+          id: record.user.id,
+          phoneNumber: record.user.phoneNumber,
+          displayName: record.user.profile?.displayName ?? null,
+          username: record.user.profile?.username ?? null,
+        }
+      : null,
+    expiresAt: record.expiresAt instanceof Date ? record.expiresAt.toISOString() : record.expiresAt,
+    usedAt: record.usedAt ? (record.usedAt instanceof Date ? record.usedAt.toISOString() : record.usedAt) : null,
+    createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
+  };
+}
 
 export class AuthService {
   async sendOtp(phoneNumber: string, purpose = 'AUTH'): Promise<{ message: string; cooldownSeconds: number; devOtp?: string }> {
+    const existingUser = await prisma.user.findUnique({
+      where: { phoneNumber },
+      select: {
+        id: true,
+        phoneNumber: true,
+        profile: { select: { displayName: true, username: true } },
+      },
+    });
+
     // If requesting password reset, verify account exists
-    if (purpose === 'RESET_PASSWORD') {
-      const existingUser = await prisma.user.findUnique({
-        where: { phoneNumber },
-      });
-      if (!existingUser) {
-        throw new Error('No account found for this phone number. Please check the number or sign up');
-      }
+    if (purpose === 'RESET_PASSWORD' && !existingUser) {
+      throw new Error('No account found for this phone number. Please check the number or sign up');
     }
 
     // Check cooldown
@@ -32,20 +67,41 @@ export class AuthService {
       }
     }
 
+    // Supersede any previously active OTPs for the same phone + purpose
+    await prisma.otpVerification.updateMany({
+      where: { phoneNumber, purpose, status: 'ACTIVE' },
+      data: { status: 'SUPERSEDED' },
+    });
+
     // Generate secure 6-digit OTP
     const rawOtp = Math.floor(100000 + Math.random() * 900000).toString();
     const otpHash = await argon2.hash(rawOtp);
     const expiresAt = new Date(Date.now() + env.OTP_EXPIRY_SECONDS * 1000);
 
-    // Save to database
-    await prisma.otpVerification.create({
+    // Save to database (storing otpCode & userId for admin dashboard visibility)
+    const createdOtp = await prisma.otpVerification.create({
       data: {
         phoneNumber,
         otpHash,
+        otpCode: rawOtp,
         purpose,
+        status: 'ACTIVE',
+        userId: existingUser?.id || null,
         expiresAt,
       },
+      include: {
+        user: {
+          select: {
+            id: true,
+            phoneNumber: true,
+            profile: { select: { displayName: true, username: true } },
+          },
+        },
+      },
     });
+
+    // Broadcast real-time OTP event to subscribed admin consoles
+    SocketServer.getInstance()?.emitAdminOtp(serializeAdminOtp(createdOtp));
 
     // Send via SMS
     const sendResult = await smsService.sendOtp(phoneNumber, rawOtp);
@@ -68,6 +124,7 @@ export class AuthService {
       where: {
         phoneNumber,
         purpose: { in: [purpose, 'AUTH'] },
+        status: 'ACTIVE',
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -77,6 +134,9 @@ export class AuthService {
     }
 
     if (new Date() > latestOtp.expiresAt) {
+      await prisma.otpVerification
+        .update({ where: { id: latestOtp.id }, data: { status: 'EXPIRED' } })
+        .catch(() => {});
       throw new Error('Verification code has expired. Please request a new one');
     }
 
@@ -99,8 +159,26 @@ export class AuthService {
       throw new Error('Invalid verification code');
     }
 
-    // Clean up used OTP
-    await prisma.otpVerification.delete({ where: { id: latestOtp.id } }).catch(() => {});
+    // Mark OTP as USED (retained for admin audit visibility until user deletion)
+    const updated = await prisma.otpVerification
+      .update({
+        where: { id: latestOtp.id },
+        data: { status: 'USED', usedAt: new Date() },
+        include: {
+          user: {
+            select: {
+              id: true,
+              phoneNumber: true,
+              profile: { select: { displayName: true, username: true } },
+            },
+          },
+        },
+      })
+      .catch(() => null);
+
+    if (updated) {
+      SocketServer.getInstance()?.emitAdminOtp(serializeAdminOtp(updated));
+    }
   }
 
   /**
@@ -364,6 +442,30 @@ export class AuthService {
     return this.createSessionAndTokens(user, deviceInfo);
   }
 
+  private mapAuthUser(user: any): AuthTokens['user'] {
+    return {
+      id: user.id,
+      phoneNumber: user.phoneNumber,
+      subscriptionStatus: user.subscriptionStatus || 'NONE',
+      subscriptionPlan: user.subscriptionPlan ?? null,
+      subscriptionRequestedAt: user.subscriptionRequestedAt?.toISOString() || null,
+      subscriptionActivatedAt: user.subscriptionActivatedAt?.toISOString() || null,
+      subscriptionExpiresAt: user.subscriptionExpiresAt?.toISOString() || null,
+      subscriptionDisabledReason: user.subscriptionDisabledReason ?? null,
+      createdAt: user.createdAt.toISOString(),
+      updatedAt: user.updatedAt.toISOString(),
+      profile: user.profile
+        ? {
+            ...user.profile,
+            lastSeenAt: user.profile.lastSeenAt?.toISOString() || null,
+            lastSeenPrivacy: user.profile.lastSeenPrivacy as any,
+            themeMode: (user.profile.themeMode || 'DARK') as any,
+            primaryColor: (user.profile.primaryColor || 'emerald') as any,
+          }
+        : null,
+    };
+  }
+
   /**
    * Creates UserSession record in DB and generates JWT AuthTokens
    */
@@ -391,25 +493,18 @@ export class AuthService {
       },
     });
 
+    await prisma.otpVerification
+      .updateMany({
+        where: { phoneNumber: user.phoneNumber, userId: null },
+        data: { userId: user.id },
+      })
+      .catch(() => {});
+
     return {
       accessToken,
       refreshToken,
       expiresIn: 900, // 15 minutes
-      user: {
-        id: user.id,
-        phoneNumber: user.phoneNumber,
-        createdAt: user.createdAt.toISOString(),
-        updatedAt: user.updatedAt.toISOString(),
-        profile: user.profile
-          ? {
-              ...user.profile,
-              lastSeenAt: user.profile.lastSeenAt?.toISOString() || null,
-              lastSeenPrivacy: user.profile.lastSeenPrivacy as any,
-              themeMode: (user.profile.themeMode || 'DARK') as any,
-              primaryColor: (user.profile.primaryColor || 'emerald') as any,
-            }
-          : null,
-      },
+      user: this.mapAuthUser(user),
     };
   }
 
@@ -456,21 +551,7 @@ export class AuthService {
         accessToken: newAccessToken,
         refreshToken: newRefreshToken,
         expiresIn: 900,
-        user: {
-          id: session.user.id,
-          phoneNumber: session.user.phoneNumber,
-          createdAt: session.user.createdAt.toISOString(),
-          updatedAt: session.user.updatedAt.toISOString(),
-          profile: session.user.profile
-            ? {
-                ...session.user.profile,
-                lastSeenAt: session.user.profile.lastSeenAt?.toISOString() || null,
-                lastSeenPrivacy: session.user.profile.lastSeenPrivacy as any,
-                themeMode: (session.user.profile.themeMode || 'DARK') as any,
-                primaryColor: (session.user.profile.primaryColor || 'emerald') as any,
-              }
-            : null,
-        },
+        user: this.mapAuthUser(session.user),
       };
     } catch (err: any) {
       throw new Error('Invalid or expired refresh token');

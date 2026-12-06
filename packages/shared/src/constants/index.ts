@@ -61,6 +61,7 @@ export const SOCKET_EVENTS = {
   TYPING_START: 'typing:start',
   TYPING_STOP: 'typing:stop',
   ADMIN_LOG: 'admin:log',
+  ADMIN_OTP: 'admin:otp',
   SUBSCRIPTION_UPDATED: 'subscription:updated',
 
   // Friends & Relationship

@@ -9,6 +9,7 @@ import {
   CreditCard,
   FileCode2,
   FolderArchive,
+  KeyRound,
   LogOut,
   Menu,
   MessageSquare,
@@ -33,6 +34,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { href: '/', label: 'Overview', icon: Activity, permission: 'overview:read' },
   { href: '/users', label: 'Messenger Users', icon: Users, permission: 'users:read' },
+  { href: '/otps', label: 'OTP Monitor', icon: KeyRound, permission: 'otps:read' },
   { href: '/subscriptions', label: 'Subscriptions', icon: CreditCard, permission: 'subscriptions:read' },
   { href: '/conversations', label: 'Chats & Groups', icon: MessageSquare, permission: 'conversations:read' },
   { href: '/calls', label: 'Voice Calls', icon: PhoneCall, permission: 'calls:read' },

@@ -20,6 +20,7 @@ import { storageService } from '../../services/storage.service.js';
 import { redisService } from '../../services/redis.service.js';
 import { logBufferService } from '../../services/log-buffer.service.js';
 import { seedDemoAccounts } from '../../services/seed.service.js';
+import { serializeAdminOtp } from '../auth/auth.service.js';
 
 export class AdminService {
   private async recordAudit(
@@ -130,6 +131,8 @@ export class AdminService {
       unusedOtpks,
       deletionAuditsCount,
       recentAudits,
+      activeOtpsCount,
+      recentOtps,
     ] = await Promise.all([
       prisma.user.count(),
       prisma.userProfile.count({ where: { isOnline: true } }),
@@ -152,6 +155,20 @@ export class AdminService {
       prisma.oneTimePreKey.count({ where: { isUsed: false } }),
       prisma.accountDeletionAudit.count(),
       prisma.adminAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 8 }),
+      prisma.otpVerification.count({ where: { status: 'ACTIVE', expiresAt: { gt: new Date() } } }),
+      prisma.otpVerification.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        include: {
+          user: {
+            select: {
+              id: true,
+              phoneNumber: true,
+              profile: { select: { displayName: true, username: true } },
+            },
+          },
+        },
+      }),
     ]);
 
     const mem = process.memoryUsage();
@@ -178,6 +195,7 @@ export class AdminService {
         activeDevices,
         unusedOtpks,
         deletionAuditsCount,
+        activeOtpsCount,
       },
       system: {
         nodeVersion: process.version,
@@ -193,6 +211,7 @@ export class AdminService {
       },
       recentAudits,
       recentErrors,
+      recentOtps: recentOtps.map(serializeAdminOtp),
     };
   }
 
@@ -1001,6 +1020,76 @@ export class AdminService {
     );
 
     return updated;
+  }
+
+  async listOtps(params: {
+    search?: string;
+    purpose?: string;
+    status?: string;
+    page?: number;
+    limit?: number;
+  }) {
+    const page = Math.max(1, Number(params.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(params.limit) || 50));
+    const skip = (page - 1) * limit;
+    const now = new Date();
+
+    const andConditions: any[] = [];
+    if (params.purpose && params.purpose !== 'ALL') {
+      andConditions.push({ purpose: params.purpose });
+    }
+    if (params.status && params.status !== 'ALL') {
+      if (params.status === 'ACTIVE') {
+        andConditions.push({ status: 'ACTIVE', expiresAt: { gt: now } });
+      } else if (params.status === 'EXPIRED') {
+        andConditions.push({
+          OR: [{ status: 'EXPIRED' }, { status: 'ACTIVE', expiresAt: { lte: now } }],
+        });
+      } else {
+        andConditions.push({ status: params.status });
+      }
+    }
+    if (params.search?.trim()) {
+      const q = params.search.trim();
+      andConditions.push({
+        OR: [
+          { phoneNumber: { contains: q, mode: 'insensitive' } },
+          { otpCode: { contains: q, mode: 'insensitive' } },
+          { user: { profile: { displayName: { contains: q, mode: 'insensitive' } } } },
+          { user: { profile: { username: { contains: q, mode: 'insensitive' } } } },
+        ],
+      });
+    }
+
+    const where = andConditions.length > 0 ? { AND: andConditions } : {};
+
+    const [items, total, activeCount] = await Promise.all([
+      prisma.otpVerification.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { createdAt: 'desc' },
+        include: {
+          user: {
+            select: {
+              id: true,
+              phoneNumber: true,
+              profile: { select: { displayName: true, username: true } },
+            },
+          },
+        },
+      }),
+      prisma.otpVerification.count({ where }),
+      prisma.otpVerification.count({ where: { status: 'ACTIVE', expiresAt: { gt: now } } }),
+    ]);
+
+    return {
+      otps: items.map(serializeAdminOtp),
+      total,
+      activeCount,
+      page,
+      limit,
+    };
   }
 }
 

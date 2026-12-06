@@ -1,46 +1,16 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { MessengerApiClient, MessengerSocketManager } from '@messenger/api-client';
 import { SOCKET_EVENTS, User } from '@messenger/shared';
 import { mobileE2ee } from '../lib/e2eeMobile';
 import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 import { SubscriptionGate } from '../components/SubscriptionGate';
+import { AuthContext } from '../lib/app-context';
+import { apiClient, socketManager } from '../lib/app-services';
 
-const resolveHostUrl = (url: string): string => {
-  if (Platform.OS === 'android' && url.includes('localhost')) {
-    return url.replace('localhost', '10.0.2.2');
-  }
-  return url;
-};
-
-const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
-const RAW_SOCKET_URL = process.env.EXPO_PUBLIC_SOCKET_URL || 'http://localhost:4000';
-
-const API_BASE_URL = resolveHostUrl(RAW_API_URL);
-export const apiClient = new MessengerApiClient(API_BASE_URL);
-
-const SOCKET_BASE_URL = resolveHostUrl(RAW_SOCKET_URL);
-export const socketManager = new MessengerSocketManager({
-  url: SOCKET_BASE_URL,
-  getAccessToken: () => apiClient.getAccessToken(),
-});
-
-interface AuthContextType {
-  user: User | null;
-  isLoading: boolean;
-  loginWithPassword: (phone: string, password: string) => Promise<void>;
-  registerWithPassword: (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => Promise<void>;
-  resetPassword: (phoneNumber: string, otp: string, newPassword: string) => Promise<void>;
-  verifyFirebaseToken: (idToken: string, phoneNumber: string, password?: string) => Promise<void>;
-  sendOtp: (phone: string, purpose?: string) => Promise<{ message: string; cooldownSeconds: number; devOtp?: string }>;
-  verifyOtp: (phone: string, otp: string) => Promise<void>;
-  logout: () => Promise<void>;
-  refreshUser: () => Promise<void>;
-}
-
-export const AuthContext = createContext<AuthContextType | null>(null);
+export { AuthContext, useAuth } from '../lib/app-context';
+export { apiClient, socketManager } from '../lib/app-services';
 
 function AppStack() {
   const { palette } = useMobileTheme();
@@ -75,6 +45,7 @@ export default function RootLayout() {
   } | null>(null);
   const router = useRouter();
   const segments = useSegments();
+  const rootNavigationState = useRootNavigationState();
 
   const refreshUser = async () => {
     try {
@@ -138,7 +109,6 @@ export default function RootLayout() {
     const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, () => setIncomingCall(null));
     const unDeleted = socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, () => {
       setUser(null);
-      router.replace('/(auth)/login');
     });
     const unSubUpdated = socketManager.on(SOCKET_EVENTS.SUBSCRIPTION_UPDATED, () => {
       refreshUser();
@@ -155,20 +125,32 @@ export default function RootLayout() {
     };
   }, [user?.id]);
 
-  // Navigation protection based on auth status
-  useEffect(() => {
-    if (isLoading) return;
-    const inAuthGroup = segments[0] === '(auth)';
+  const isSubscribed =
+    Boolean(user) &&
+    user?.subscriptionStatus === 'ACTIVE' &&
+    (!user?.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > new Date());
 
-    if (!user && !inAuthGroup) {
-      router.replace('/(auth)/login');
-    } else if (user && inAuthGroup) {
-      router.replace('/(tabs)');
-    }
-  }, [user, segments, isLoading]);
+  // Navigation protection based on auth status (wait until Root Layout navigator mounts)
+  useEffect(() => {
+    if (isLoading || !rootNavigationState?.key) return;
+    if (user && !isSubscribed) return;
+
+    const inAuthGroup = segments[0] === '(auth)';
+    const timer = setTimeout(() => {
+      if (!user && !inAuthGroup) {
+        router.replace('/(auth)/login');
+      } else if (user && isSubscribed && inAuthGroup) {
+        router.replace('/(tabs)');
+      }
+    }, 0);
+
+    return () => clearTimeout(timer);
+  }, [user, isSubscribed, segments, isLoading, rootNavigationState?.key]);
+
+  const runtimePlatform = Platform.OS === 'web' ? 'web' : Platform.OS === 'ios' ? 'ios' : 'android';
 
   const loginWithPassword = async (phoneNumber: string, password: string) => {
-    const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: 'android' });
+    const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: runtimePlatform });
     if (!res.success || !res.data) throw new Error(res.message || 'Login failed');
     setUser(res.data.user);
     await refreshUser();
@@ -177,7 +159,7 @@ export default function RootLayout() {
   const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
     const res = await apiClient.registerWithPassword({
       ...data,
-      deviceInfo: { platform: 'android' },
+      deviceInfo: { platform: runtimePlatform },
     });
     if (!res.success || !res.data) throw new Error(res.message || 'Registration failed');
     setUser(res.data.user);
@@ -190,9 +172,10 @@ export default function RootLayout() {
   };
 
   const verifyFirebaseToken = async (idToken: string, phoneNumber: string, password?: string) => {
-    const res = await apiClient.verifyFirebaseToken(idToken, phoneNumber, password, { platform: 'android' });
+    const res = await apiClient.verifyFirebaseToken(idToken, phoneNumber, password, { platform: runtimePlatform });
     if (!res.success || !res.data) throw new Error(res.message || 'Firebase verification failed');
     setUser(res.data.user);
+    await refreshUser();
   };
 
   const sendOtp = async (phoneNumber: string, purpose?: string) => {
@@ -202,9 +185,10 @@ export default function RootLayout() {
   };
 
   const verifyOtp = async (phoneNumber: string, otp: string) => {
-    const res = await apiClient.verifyOtp(phoneNumber, otp, { platform: 'android' });
+    const res = await apiClient.verifyOtp(phoneNumber, otp, { platform: runtimePlatform });
     if (!res.success || !res.data) throw new Error(res.message || 'Invalid code');
     setUser(res.data.user);
+    await refreshUser();
   };
 
   const logout = async () => {
@@ -216,15 +200,18 @@ export default function RootLayout() {
     setUser(null);
   };
 
-  const isSubscribed =
-    Boolean(user) &&
-    user?.subscriptionStatus === 'ACTIVE' &&
-    (!user?.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > new Date());
-
   return (
     <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
       <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
-        {user && !isSubscribed ? <SubscriptionGate /> : <AppStack />}
+        <AppStack />
+        {user && !isSubscribed && (
+          <SubscriptionGate
+            user={user}
+            apiClient={apiClient}
+            refreshUser={refreshUser}
+            logout={logout}
+          />
+        )}
         {incomingCall && (
           <View style={incomingStyles.banner}>
             <View style={{ flex: 1 }}>
@@ -271,12 +258,6 @@ export default function RootLayout() {
     </AuthContext.Provider>
   );
 }
-
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within RootLayout');
-  return context;
-};
 
 const incomingStyles = StyleSheet.create({
   banner: {

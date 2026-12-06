@@ -14,8 +14,9 @@ Defined in `packages/shared/src/constants/admin.ts` (`ADMIN_ROLE_PERMISSIONS`) a
 | `AUDITOR` | `auditor@zookd.app` | Read-only access to Overview, Live Debug Logs, Admin Audit Trail, Zero-PII Deletion Audits, and System Config |
 
 ## Admin Modules
-- **Dashboard Overview (`/`)**: Live KPIs (users, online/suspended, friendships, private/group chats, encrypted messages, P2P/SFU calls, E2EE devices & OTPKs, media storage footprint), runtime health, recent admin actions, and recent errors.
+- **Dashboard Overview (`/`)**: Live KPIs (users, online/suspended, active OTPs, friendships, private/group chats, encrypted messages, P2P/SFU calls, E2EE devices & OTPKs, media storage footprint), runtime health, recent admin actions, recent errors, and a live generated OTP widget.
 - **Messenger Users (`/users`)**: Search/filter users, inspect friend cap (`x/100`), sessions, E2EE devices, suspend/unsuspend, revoke sessions, or trigger Zero-PII Permanent Account Deletion.
+- **OTP Monitor (`/otps`)**: Real-time visibility into all generated verification OTPs across account sign-up (`AUTH`), forgot/reset password (`RESET_PASSWORD`), and account deletion (`ACCOUNT_DELETION`), showing user display name/username (when linked), phone number, 6-digit OTP code with copy action, status (`ACTIVE`/`USED`/`EXPIRED`/`SUPERSEDED`), expiry countdown, and live Socket.IO `admin:otp` stream.
 - **Subscriptions & Payment Proofs (`/subscriptions`)**: View New (`NONE`), Requested (`REQUESTED`), Active (`ACTIVE`), Expired (`EXPIRED`), and Disabled (`DISABLED`) users; activate plans for **1 Month**, **1 Year**, or a **Custom Date** with attached payment proof (image/PDF/doc); disable subscriptions immediately (locking messenger access in real time via `subscription:updated`); and inspect `SubscriptionHistory`.
 - **Chats & Groups (`/conversations`)**: Inspect private & group metadata (server-blind E2EE), remove group members, or delete abusive conversations.
 - **Voice Calls (`/calls`)**: Monitor WebRTC P2P & LiveKit SFU group calls and force-end active/stuck sessions.

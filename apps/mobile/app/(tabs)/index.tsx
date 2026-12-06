@@ -9,9 +9,10 @@ import {
   TextInput,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { apiClient, socketManager, useAuth } from '../_layout';
-import { Conversation, ConversationType, Message, MessageType, ThemePalette } from '@messenger/shared';
-import { MessageSquarePlus, Search, CheckCheck } from 'lucide-react-native';
+import { apiClient, socketManager } from '../../lib/app-services';
+import { useAuth } from '../../lib/app-context';
+import { Conversation, ConversationType, Message, MessageStatus, MessageType, ThemePalette } from '@messenger/shared';
+import { MessageSquarePlus, Search, Check, CheckCheck } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
 import { mobileE2ee } from '../../lib/e2eeMobile';
 
@@ -66,6 +67,8 @@ export default function ChatsScreen() {
     const unNew = socketManager.on('message:new', () => loadConversations());
     const unEdit = socketManager.on('message:edited', () => loadConversations());
     const unDelete = socketManager.on('message:deleted', () => loadConversations());
+    const unDelivered = socketManager.on('message:delivered', () => loadConversations());
+    const unRead = socketManager.on('message:read', () => loadConversations());
     const unTypingStart = socketManager.on('typing:start', ({ conversationId, userId: uid, activity }: any) => {
       if (uid !== user?.id) {
         setTypingMap((prev) => ({ ...prev, [conversationId]: activity || 'typing...' }));
@@ -103,6 +106,8 @@ export default function ChatsScreen() {
       unNew();
       unEdit();
       unDelete();
+      unDelivered();
+      unRead();
       unTypingStart();
       unTypingStop();
       unOnline();
@@ -204,6 +209,10 @@ export default function ChatsScreen() {
           const isOnline = !isGroup && otherParticipant?.user?.profile?.isOnline;
           const lastMsg = item.lastMessage;
           const typingLabel = typingMap[item.id];
+          const otherReceipts = (lastMsg?.receipts || []).filter((r) => r.userId !== user?.id);
+          const isRead = otherReceipts.some((r) => r.status === MessageStatus.READ);
+          const isDelivered =
+            isRead || otherReceipts.some((r) => r.status === MessageStatus.DELIVERED);
 
           return (
             <TouchableOpacity
@@ -236,8 +245,14 @@ export default function ChatsScreen() {
                     </Text>
                   ) : (
                     <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1, marginRight: 8 }}>
-                      {lastMsg && lastMsg.senderId === user?.id && (
-                        <CheckCheck color={palette.blueCheck} size={14} style={{ marginRight: 4 }} />
+                      {lastMsg && lastMsg.senderId === user?.id && !lastMsg.isDeletedForEveryone && (
+                        isRead ? (
+                          <CheckCheck color={palette.blueCheck} size={14} style={{ marginRight: 4 }} />
+                        ) : isDelivered ? (
+                          <CheckCheck color={palette.textSecondary} size={14} style={{ marginRight: 4 }} />
+                        ) : (
+                          <Check color={palette.textSecondary} size={14} style={{ marginRight: 4 }} />
+                        )
                       )}
                       <Text style={styles.lastMessage} numberOfLines={1}>
                         {lastMsg ? previewMap[item.id] ?? lastMsg.content : 'No messages yet'}

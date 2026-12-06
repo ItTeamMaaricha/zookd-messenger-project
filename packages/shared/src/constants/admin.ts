@@ -27,6 +27,7 @@ export type AdminPermission =
   | 'admins:manage'
   | 'subscriptions:read'
   | 'subscriptions:manage'
+  | 'otps:read'
   | 'system:read'
   | 'system:seed';
 
@@ -52,6 +53,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'admins:manage',
     'subscriptions:read',
     'subscriptions:manage',
+    'otps:read',
     'system:read',
     'system:seed',
   ],
@@ -74,6 +76,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'admins:read',
     'subscriptions:read',
     'subscriptions:manage',
+    'otps:read',
     'system:read',
     'system:seed',
   ],
@@ -92,6 +95,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'audit:read',
     'subscriptions:read',
     'subscriptions:manage',
+    'otps:read',
   ],
   [AdminRole.SUPPORT]: [
     'overview:read',
@@ -104,6 +108,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'devices:revoke',
     'logs:read',
     'subscriptions:read',
+    'otps:read',
     'system:read',
   ],
   [AdminRole.AUDITOR]: [
@@ -111,6 +116,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'logs:read',
     'audit:read',
     'subscriptions:read',
+    'otps:read',
     'system:read',
   ],
 };

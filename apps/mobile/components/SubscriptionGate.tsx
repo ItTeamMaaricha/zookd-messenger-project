@@ -1,11 +1,18 @@
 import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { Lock, Clock, ShieldAlert, Sparkles, RefreshCw, LogOut } from 'lucide-react-native';
-import { apiClient, useAuth } from '../app/_layout';
+import type { MessengerApiClient } from '@messenger/api-client';
+import type { User } from '@messenger/shared';
 import { useMobileTheme } from '../lib/theme';
 
-export function SubscriptionGate() {
-  const { user, refreshUser, logout } = useAuth();
+interface SubscriptionGateProps {
+  user: User;
+  apiClient: MessengerApiClient;
+  refreshUser: () => Promise<void>;
+  logout: () => Promise<void>;
+}
+
+export function SubscriptionGate({ user, apiClient, refreshUser, logout }: SubscriptionGateProps) {
   const { palette } = useMobileTheme();
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -138,7 +145,18 @@ export function SubscriptionGate() {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
+  container: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 1000,
+    elevation: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 20,
+  },
   card: { width: '100%', maxWidth: 420, borderRadius: 20, borderWidth: 1, padding: 24, gap: 14 },
   badge: {
     alignSelf: 'center',

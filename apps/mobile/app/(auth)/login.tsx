@@ -14,7 +14,7 @@ import {
   Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useAuth } from '../_layout';
+import { useAuth } from '../../lib/app-context';
 import { BrandLogo } from '../../components/BrandLogo';
 import {
   COUNTRIES,

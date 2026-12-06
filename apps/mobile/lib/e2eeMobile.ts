@@ -42,6 +42,10 @@ const LOCAL_SK_PREFIX = 'zookd_mobile_local_sk_';
 const REMOTE_SK_PREFIX = 'zookd_mobile_remote_sk_';
 const CACHE_KEY_PREFIX = 'zookd_mobile_msg_payload_cache_';
 
+const SECURE_STORE_CHUNK_SIZE = 1800;
+const memJsonCache = new Map<string, any>();
+const MAX_DECRYPTED_CACHE_ENTRIES = 150;
+
 async function getStorageItem(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
     try {
@@ -51,7 +55,23 @@ async function getStorageItem(key: string): Promise<string | null> {
     }
   }
   try {
-    return await SecureStore.getItemAsync(key);
+    const raw = await SecureStore.getItemAsync(key);
+    if (!raw) return null;
+    if (raw.startsWith('{"__chunked":true,"count":')) {
+      try {
+        const meta = JSON.parse(raw) as { __chunked?: boolean; count?: number };
+        if (meta.__chunked && typeof meta.count === 'number') {
+          const parts: string[] = [];
+          for (let i = 0; i < meta.count; i++) {
+            const chunk = await SecureStore.getItemAsync(`${key}.part.${i}`);
+            if (chunk == null) return null;
+            parts.push(chunk);
+          }
+          return parts.join('');
+        }
+      } catch {}
+    }
+    return raw;
   } catch {
     return null;
   }
@@ -65,20 +85,42 @@ async function setStorageItem(key: string, value: string): Promise<void> {
     return;
   }
   try {
-    await SecureStore.setItemAsync(key, value);
+    if (value.length <= SECURE_STORE_CHUNK_SIZE) {
+      await SecureStore.setItemAsync(key, value);
+      return;
+    }
+    let count = 0;
+    for (let start = 0; start < value.length; count++) {
+      let end = Math.min(start + SECURE_STORE_CHUNK_SIZE, value.length);
+      const lastCodeUnit = value.charCodeAt(end - 1);
+      if (end < value.length && lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) {
+        end--;
+      }
+      await SecureStore.setItemAsync(`${key}.part.${count}`, value.slice(start, end));
+      start = end;
+    }
+    await SecureStore.setItemAsync(key, JSON.stringify({ __chunked: true, count }));
   } catch {}
 }
 
 async function getSecureJson<T>(key: string, fallback: T): Promise<T> {
+  if (memJsonCache.has(key)) {
+    return memJsonCache.get(key) as T;
+  }
   try {
     const raw = await getStorageItem(key);
-    return raw ? (JSON.parse(raw) as T) : fallback;
+    const parsed = raw ? (JSON.parse(raw) as T) : fallback;
+    if (raw) {
+      memJsonCache.set(key, parsed);
+    }
+    return parsed;
   } catch {
     return fallback;
   }
 }
 
 async function setSecureJson(key: string, value: any): Promise<void> {
+  memJsonCache.set(key, value);
   try {
     await setStorageItem(key, JSON.stringify(value));
   } catch {}
@@ -134,15 +176,21 @@ export class MobileE2eeManager {
     payload: E2eeEnvelopePayload,
     version?: string
   ): Promise<void> {
-    const cache = await getSecureJson<Record<string, E2eeEnvelopePayload>>(
-      `${CACHE_KEY_PREFIX}${userId}`,
-      {}
-    );
+    const cacheKey = `${CACHE_KEY_PREFIX}${userId}`;
+    const cache = {
+      ...(await getSecureJson<Record<string, E2eeEnvelopePayload>>(cacheKey, {})),
+    };
     cache[messageIdOrClientId] = payload;
     if (version) {
       cache[`${messageIdOrClientId}@${version}`] = payload;
     }
-    await setSecureJson(`${CACHE_KEY_PREFIX}${userId}`, cache);
+    const keys = Object.keys(cache);
+    if (keys.length > MAX_DECRYPTED_CACHE_ENTRIES) {
+      for (const oldKey of keys.slice(0, keys.length - MAX_DECRYPTED_CACHE_ENTRIES)) {
+        delete cache[oldKey];
+      }
+    }
+    await setSecureJson(cacheKey, cache);
   }
 
   async encryptMessageForConversation(

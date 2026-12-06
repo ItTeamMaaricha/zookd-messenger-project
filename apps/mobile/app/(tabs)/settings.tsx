@@ -4,13 +4,13 @@ import {
   Text,
   TouchableOpacity,
   StyleSheet,
-  Alert,
   TextInput,
   Modal,
   ScrollView,
   Switch,
 } from 'react-native';
-import { useAuth, apiClient } from '../_layout';
+import { apiClient } from '../../lib/app-services';
+import { useAuth } from '../../lib/app-context';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   MAX_FRIENDS_LIMIT,
@@ -18,6 +18,7 @@ import {
   UserDevice,
 } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
+import { showAlert } from '../../lib/alert';
 import { Check, Moon, Sun, Monitor, Palette, Shield, Smartphone, UserCheck, Trash2 } from 'lucide-react-native';
 
 export default function SettingsScreen() {
@@ -88,7 +89,7 @@ export default function SettingsScreen() {
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
-      Alert.alert('Profile Error', err?.message || 'Failed to update profile');
+      showAlert('Profile Error', err?.message || 'Failed to update profile');
     } finally {
       setSavingProfile(false);
     }
@@ -103,7 +104,7 @@ export default function SettingsScreen() {
       await apiClient.updateProfile(patch);
       await refreshUser();
     } catch (err: any) {
-      Alert.alert('Privacy Error', err?.message || 'Failed to update privacy settings');
+      showAlert('Privacy Error', err?.message || 'Failed to update privacy settings');
     }
   };
 
@@ -112,7 +113,7 @@ export default function SettingsScreen() {
       await apiClient.revokeDevice(deviceId);
       setDevices((prev) => prev.map((d) => (d.deviceId === deviceId ? { ...d, isRevoked: true } : d)));
     } catch (err: any) {
-      Alert.alert('Device Error', err?.message || 'Failed to revoke device');
+      showAlert('Device Error', err?.message || 'Failed to revoke device');
     }
   };
 
@@ -123,7 +124,7 @@ export default function SettingsScreen() {
       setAppearanceSaved(true);
       setTimeout(() => setAppearanceSaved(false), 1800);
     } catch (err: any) {
-      Alert.alert('Appearance Error', err?.message || 'Failed to save appearance preference');
+      showAlert('Appearance Error', err?.message || 'Failed to save appearance preference');
     }
   };
 
@@ -135,24 +136,24 @@ export default function SettingsScreen() {
       }
       setShowDeleteModal(true);
     } catch (err: any) {
-      Alert.alert('Error', err.message || 'Failed to request deletion code');
+      showAlert('Error', err.message || 'Failed to request deletion code');
     }
   };
 
   const handleExecuteDeletion = async () => {
     if (confirmPhrase !== ACCOUNT_DELETION_CONFIRM_PHRASE) {
-      Alert.alert('Error', `You must exactly type "${ACCOUNT_DELETION_CONFIRM_PHRASE}"`);
+      showAlert('Error', `You must exactly type "${ACCOUNT_DELETION_CONFIRM_PHRASE}"`);
       return;
     }
 
     setLoading(true);
     try {
       await apiClient.confirmAccountDeletion(deletionOtp.trim(), confirmPhrase);
-      Alert.alert('Account Destroyed', 'Your account has been permanently and irreversibly deleted.');
+      showAlert('Account Destroyed', 'Your account has been permanently and irreversibly deleted.');
       setShowDeleteModal(false);
       await logout();
     } catch (err: any) {
-      Alert.alert('Deletion Failed', err.message);
+      showAlert('Deletion Failed', err.message);
     } finally {
       setLoading(false);
     }

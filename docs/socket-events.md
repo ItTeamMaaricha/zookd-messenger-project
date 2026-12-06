@@ -12,8 +12,10 @@ Defined in `SOCKET_EVENTS` (`packages/shared/src/constants/index.ts`). Connectio
 - `message:reaction`, `message:pinned`, `message:starred`
 - `typing:start`, `typing:stop`
 
-## Devices & Account Lifecycle
+## Devices, Admin & Account Lifecycle
 - `device:registered`, `device:revoked`
+- `admin:log`, `admin:otp` (real-time admin console telemetry & generated OTP monitor stream)
+- `subscription:updated`
 - `account:deleted` (forces immediate disconnect across active sessions)
 
 ## WebRTC & SFU Call Signaling

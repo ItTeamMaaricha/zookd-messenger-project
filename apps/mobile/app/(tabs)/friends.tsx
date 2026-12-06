@@ -6,15 +6,15 @@ import {
   TouchableOpacity,
   StyleSheet,
   TextInput,
-  Alert,
   RefreshControl,
   ScrollView,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { apiClient, socketManager } from '../_layout';
+import { apiClient, socketManager } from '../../lib/app-services';
 import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
 import { Phone, UserMinus } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
+import { showAlert } from '../../lib/alert';
 
 export default function FriendsScreen() {
   const [friends, setFriends] = useState<Friendship[]>([]);
@@ -72,17 +72,17 @@ export default function FriendsScreen() {
         setSearchResults(res.data);
       }
     } catch (err: any) {
-      Alert.alert('Search Error', err.message);
+      showAlert('Search Error', err.message);
     }
   };
 
   const handleAddFriend = async (recipientId: string) => {
     try {
       await apiClient.sendFriendRequest(recipientId);
-      Alert.alert('Success', 'Friend request dispatched!');
+      showAlert('Success', 'Friend request dispatched!');
       await Promise.all([handleSearch(), loadData()]);
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
@@ -91,7 +91,7 @@ export default function FriendsScreen() {
       await apiClient.acceptFriendRequest(requestId);
       loadData();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
@@ -100,7 +100,7 @@ export default function FriendsScreen() {
       await apiClient.rejectFriendRequest(requestId);
       loadData();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
@@ -109,17 +109,17 @@ export default function FriendsScreen() {
       await apiClient.cancelFriendRequest(requestId);
       loadData();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
   const handleRemoveFriend = async (friendId: string, name?: string | null) => {
     try {
       await apiClient.removeFriend(friendId);
-      Alert.alert('Removed', `${name || 'Friend'} removed from contacts.`);
+      showAlert('Removed', `${name || 'Friend'} removed from contacts.`);
       loadData();
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
@@ -130,7 +130,7 @@ export default function FriendsScreen() {
         router.push({ pathname: '/chat/[id]', params: { id: res.data.id } });
       }
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
@@ -158,7 +158,7 @@ export default function FriendsScreen() {
         });
       }
     } catch (err: any) {
-      Alert.alert('Call Error', err.message || 'Failed to start call');
+      showAlert('Call Error', err.message || 'Failed to start call');
     }
   };
 
@@ -219,6 +219,10 @@ export default function FriendsScreen() {
               </View>
               {u.relationshipStatus === 'FRIENDS' ? (
                 <Text style={styles.badgeText}>Friends</Text>
+              ) : u.relationshipStatus === 'REQUEST_SENT' ? (
+                <Text style={styles.badgeText}>Sent</Text>
+              ) : u.relationshipStatus === 'REQUEST_RECEIVED' ? (
+                <Text style={styles.badgeText}>Pending</Text>
               ) : (
                 <TouchableOpacity style={styles.actionBtnSmall} onPress={() => handleAddFriend(u.id)}>
                   <Text style={styles.actionBtnText}>Add</Text>

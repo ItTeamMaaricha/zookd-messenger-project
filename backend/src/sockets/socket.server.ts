@@ -153,6 +153,9 @@ export class SocketServer {
         if (socket.adminRole && hasAdminPermission(socket.adminRole, 'logs:read')) {
           socket.join('admin:logs');
         }
+        if (socket.adminRole && hasAdminPermission(socket.adminRole, 'otps:read')) {
+          socket.join('admin:otps');
+        }
         logBufferService.push({
           level: 'info',
           category: 'ADMIN',
@@ -472,6 +475,10 @@ export class SocketServer {
 
   public emitToUser(userId: string, event: string, payload: any): void {
     this.io.to(`user:${userId}`).emit(event, payload);
+  }
+
+  public emitAdminOtp(payload: any): void {
+    this.io.to('admin:otps').emit(SOCKET_EVENTS.ADMIN_OTP, payload);
   }
 
   // Broadcast message lifecycle events (new, edit, delete) to active conversation room and participant user rooms

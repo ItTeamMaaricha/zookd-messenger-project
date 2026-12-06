@@ -13,12 +13,14 @@ import {
   Pressable,
   PanResponder,
   ActivityIndicator,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as DocumentPicker from 'expo-document-picker';
 import { Audio, Video, ResizeMode } from 'expo-av';
-import { apiClient, socketManager, useAuth } from '../_layout';
+import { apiClient, socketManager } from '../../lib/app-services';
+import { useAuth } from '../../lib/app-context';
 import {
   Conversation,
   ConversationType,
@@ -387,7 +389,7 @@ const MobileVoicePlayer: React.FC<{
             🎵 {displayFileName}
           </Text>
           {resolvedUri && (
-            <TouchableOpacity onPress={() => Linking.openURL(resolvedUri)} hitSlop={6}>
+            <TouchableOpacity onPress={() => Linking.openURL(resolvedUri).catch(() => {})} hitSlop={6}>
               <Download color={palette.primaryColor.primaryLight} size={14} />
             </TouchableOpacity>
           )}
@@ -536,7 +538,7 @@ const MobileVideoCard: React.FC<{
         <Text style={{ color: textColor, fontSize: 11, flex: 1 }} numberOfLines={1}>
           🎬 {fileName}
         </Text>
-        <TouchableOpacity onPress={() => Linking.openURL(uri)} hitSlop={6}>
+        <TouchableOpacity onPress={() => Linking.openURL(uri).catch(() => {})} hitSlop={6}>
           <Download color={palette.primaryColor.primaryLight} size={15} />
         </TouchableOpacity>
       </View>
@@ -599,7 +601,7 @@ const MobileEncryptedMediaCard: React.FC<{
 
   if (isImage && uri) {
     return (
-      <TouchableOpacity onPress={() => Linking.openURL(uri)} activeOpacity={0.85}>
+      <TouchableOpacity onPress={() => Linking.openURL(uri).catch(() => {})} activeOpacity={0.85}>
         <Image
           source={{ uri }}
           style={{ width: 220, height: 180, borderRadius: 8, marginBottom: 4, backgroundColor: 'rgba(0,0,0,0.15)' }}
@@ -611,7 +613,7 @@ const MobileEncryptedMediaCard: React.FC<{
 
   return (
     <TouchableOpacity
-      onPress={() => (uri ? Linking.openURL(uri) : loadDecrypted())}
+      onPress={() => (uri ? Linking.openURL(uri).catch(() => {}) : loadDecrypted())}
       activeOpacity={0.75}
       style={{
         flexDirection: 'row',
@@ -754,7 +756,7 @@ export default function ChatScreen() {
 
     socketManager.connect().then(() => {
       socketManager.joinConversation(id);
-    });
+    }).catch(() => {});
 
     const unReconnect = socketManager.on('connect', () => {
       socketManager.joinConversation(id);
@@ -1347,21 +1349,27 @@ export default function ChatScreen() {
           prev.map((m) => (m.id === messageId ? { ...m, reactions: res.data!.reactions } : m))
         );
       }
-    } catch {}
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to update reaction');
+    }
   };
 
   const handlePinMessage = async (messageId: string, pinned: boolean) => {
     try {
       await apiClient.pinMessage(id, messageId, pinned);
       setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isPinned: pinned } : m)));
-    } catch {}
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to pin message');
+    }
   };
 
   const handleStarMessage = async (messageId: string, starred: boolean) => {
     try {
       await apiClient.starMessage(messageId, starred);
       setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isStarred: starred } : m)));
-    } catch {}
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to star message');
+    }
   };
 
   const handleDeleteMessage = async (messageId: string, deleteForEveryone: boolean) => {
@@ -1384,7 +1392,10 @@ export default function ChatScreen() {
   };
 
   return (
-    <View style={styles.container}>
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
       {/* WhatsApp Style Custom Header */}
       <View style={[styles.header, { paddingTop: insets.top, height: 60 + insets.top }]}>
         <View style={styles.headerLeft}>
@@ -1647,7 +1658,7 @@ export default function ChatScreen() {
                         }
                         if (item.type === MessageType.IMAGE || effMime.startsWith('image/')) {
                           return (
-                            <TouchableOpacity key={att.id} onPress={() => Linking.openURL(uri)} activeOpacity={0.85}>
+                            <TouchableOpacity key={att.id} onPress={() => Linking.openURL(uri).catch(() => {})} activeOpacity={0.85}>
                               <Image source={{ uri }} style={styles.attachmentImage} resizeMode="cover" />
                             </TouchableOpacity>
                           );
@@ -1684,7 +1695,7 @@ export default function ChatScreen() {
                           <TouchableOpacity
                             key={att.id}
                             style={styles.docCard}
-                            onPress={() => Linking.openURL(uri)}
+                            onPress={() => Linking.openURL(uri).catch(() => {})}
                             activeOpacity={0.75}
                           >
                             <FileText color={palette.primaryColor.primary} size={20} />
@@ -2100,25 +2111,30 @@ export default function ChatScreen() {
                     style={styles.forwardItem}
                     onPress={async () => {
                       if (!forwardingPayload) return;
-                      const firstAtt = forwardingPayload.source.attachments?.[0];
-                      const plainAtt =
-                        !forwardingPayload.payload.media && firstAtt && !firstAtt.isEncrypted
-                          ? {
-                              url: firstAtt.url,
-                              fileName: firstAtt.fileName || 'Attachment',
-                              fileSize: firstAtt.fileSize || 0,
-                              mimeType: firstAtt.mimeType || 'application/octet-stream',
-                            }
-                          : null;
-                      await sendPayloadMessage({
-                        targetConversationId: c.id,
-                        content: forwardingPayload.payload.text,
-                        type: forwardingPayload.source.type,
-                        forwardedFromId: forwardingPayload.source.id,
-                        media: forwardingPayload.payload.media || null,
-                        plainAttachment: plainAtt,
-                      });
-                      setForwardingPayload(null);
+                      try {
+                        const firstAtt = forwardingPayload.source.attachments?.[0];
+                        const plainAtt =
+                          !forwardingPayload.payload.media && firstAtt && !firstAtt.isEncrypted
+                            ? {
+                                url: firstAtt.url,
+                                fileName: firstAtt.fileName || 'Attachment',
+                                fileSize: firstAtt.fileSize || 0,
+                                mimeType: firstAtt.mimeType || 'application/octet-stream',
+                              }
+                            : null;
+                        await sendPayloadMessage({
+                          targetConversationId: c.id,
+                          content: forwardingPayload.payload.text,
+                          type: forwardingPayload.source.type,
+                          forwardedFromId: forwardingPayload.source.id,
+                          media: forwardingPayload.payload.media || null,
+                          plainAttachment: plainAtt,
+                        });
+                        setForwardingPayload(null);
+                      } catch (err: any) {
+                        setForwardingPayload(null);
+                        setChatError(err?.message || 'Failed to forward message');
+                      }
                     }}
                   >
                     <Text style={{ color: palette.textPrimary, fontSize: 14 }}>{label}</Text>
@@ -2158,7 +2174,7 @@ export default function ChatScreen() {
           </Pressable>
         </Pressable>
       </Modal>
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

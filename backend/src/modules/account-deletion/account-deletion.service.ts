@@ -55,7 +55,7 @@ export class AccountDeletionService {
 
     // 1. Verify OTP
     const latestOtp = await prisma.otpVerification.findFirst({
-      where: { phoneNumber: user.phoneNumber, purpose: 'ACCOUNT_DELETION' },
+      where: { phoneNumber: user.phoneNumber, purpose: 'ACCOUNT_DELETION', status: 'ACTIVE' },
       orderBy: { createdAt: 'desc' },
     });
 
@@ -73,6 +73,13 @@ export class AccountDeletionService {
     if (!isValid) {
       throw new Error('Invalid verification code');
     }
+
+    await prisma.otpVerification
+      .update({
+        where: { id: latestOtp.id },
+        data: { status: 'USED', usedAt: new Date() },
+      })
+      .catch(() => {});
 
     const jobId = crypto.randomUUID();
     const startedAt = new Date().toISOString();
@@ -173,7 +180,7 @@ export class AccountDeletionService {
     await prisma.$transaction(async (tx) => {
       // Delete OTP records
       await tx.otpVerification.deleteMany({
-        where: { phoneNumber: user.phoneNumber },
+        where: { OR: [{ phoneNumber: user.phoneNumber }, { userId }] },
       });
 
       // Hard delete User record (Prisma cascades delete to profile, friendships, friend requests, receipts, calls, push tokens, sessions)

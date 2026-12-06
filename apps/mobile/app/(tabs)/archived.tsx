@@ -1,7 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { apiClient, useAuth } from '../_layout';
+import { apiClient } from '../../lib/app-services';
+import { useAuth } from '../../lib/app-context';
 import { Conversation, ConversationType, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
 

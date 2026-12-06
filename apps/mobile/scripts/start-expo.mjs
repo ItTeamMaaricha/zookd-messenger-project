@@ -94,6 +94,25 @@ async function waitForAndroidServicesReady(adb, maxWaitSec = 25) {
   return false;
 }
 
+const EXPO_GO_SDK52_VERSION = '2.32.20';
+// Note: Official Expo-Go-2.32.20.apk declares versionName=2.32.19 inside AndroidManifest.
+const EXPO_GO_SDK52_ACCEPTED_VERSIONS = new Set(['2.32.20', '2.32.19']);
+
+function isTargetExpoGoInstalled(adb) {
+  const pkgCheck = spawnSync(adb, ['shell', 'pm', 'list', 'packages', 'host.exp.exponent'], {
+    encoding: 'utf8',
+  });
+  if (pkgCheck.status !== 0 || !pkgCheck.stdout || !pkgCheck.stdout.includes('host.exp.exponent')) {
+    return false;
+  }
+  const dump = spawnSync(adb, ['shell', 'dumpsys', 'package', 'host.exp.exponent'], {
+    encoding: 'utf8',
+  });
+  const match = dump.stdout && dump.stdout.match(/versionName=([^\s]+)/);
+  const installedVersion = match ? match[1].trim() : '';
+  return EXPO_GO_SDK52_ACCEPTED_VERSIONS.has(installedVersion);
+}
+
 function ensureExpoGoInstalled(adb) {
   const pkgCheck = spawnSync(adb, ['shell', 'pm', 'list', 'packages', 'host.exp.exponent'], {
     encoding: 'utf8',
@@ -102,52 +121,61 @@ function ensureExpoGoInstalled(adb) {
     console.warn('⚠️ Unable to query Android package manager yet.');
     return false;
   }
-  if (pkgCheck.stdout && pkgCheck.stdout.includes('host.exp.exponent')) {
+  if (isTargetExpoGoInstalled(adb)) {
     return true;
   }
 
   const cacheDir = path.join(os.homedir(), '.expo', 'android-apk-cache');
   fs.mkdirSync(cacheDir, { recursive: true });
-  const apkPath = path.join(cacheDir, 'Expo-Go-2.32.20.apk');
+  const apkPath = path.join(cacheDir, `Expo-Go-${EXPO_GO_SDK52_VERSION}.apk`);
 
   if (!fs.existsSync(apkPath) || fs.statSync(apkPath).size < 100_000_000) {
-    console.log('Downloading Expo Go SDK 52 APK via curl...');
+    const tmpPath = `${apkPath}.tmp`;
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {}
+    console.log(`Downloading Expo Go SDK 52 (${EXPO_GO_SDK52_VERSION}) APK via curl -4...`);
     const dl = spawnSync(
       process.platform === 'win32' ? 'curl.exe' : 'curl',
       [
-        '-L',
+        '-4',
+        '-fL',
         '--retry',
         '3',
         '--connect-timeout',
         '15',
         '-o',
-        apkPath,
-        'https://github.com/expo/expo-go-releases/releases/download/Expo-Go-2.32.20/Expo-Go-2.32.20.apk',
+        tmpPath,
+        `https://github.com/expo/expo-go-releases/releases/download/Expo-Go-${EXPO_GO_SDK52_VERSION}/Expo-Go-${EXPO_GO_SDK52_VERSION}.apk`,
       ],
       { stdio: 'inherit' }
     );
-    if (dl.status !== 0 || !fs.existsSync(apkPath)) {
+    if (dl.status === 0 && fs.existsSync(tmpPath) && fs.statSync(tmpPath).size >= 100_000_000) {
+      fs.renameSync(tmpPath, apkPath);
+    } else {
       console.warn('⚠️ Could not download Expo Go automatically.');
       return false;
     }
   }
 
-  console.log('Installing Expo Go on Android device/emulator...');
-  const inst = spawnSync(adb, ['install', '-r', apkPath], { stdio: 'inherit' });
+  console.log(`Installing Expo Go ${EXPO_GO_SDK52_VERSION} on Android device/emulator...`);
+  const inst = spawnSync(adb, ['install', '-r', '-d', apkPath], { stdio: 'inherit' });
   return inst.status === 0;
 }
 
 function setupAdbReverse(adb) {
-  spawnSync(adb, ['reverse', `tcp:${port}`, `tcp:${port}`], { stdio: 'ignore' });
-  spawnSync(adb, ['reverse', 'tcp:4000', 'tcp:4000'], { stdio: 'ignore' });
+  for (const p of new Set([port, '8081', '8082', '8083', '4000'])) {
+    spawnSync(adb, ['reverse', `tcp:${p}`, `tcp:${p}`], { stdio: 'ignore' });
+  }
 }
 
 const adb = findAdb();
 const device = getOnlineAndroidDevice(adb);
+let expoGoReadyOnDevice = false;
 if (device) {
   setupAdbReverse(adb);
-  if (wantAndroidOpen && areAndroidServicesReady(adb)) {
-    ensureExpoGoInstalled(adb);
+  if (areAndroidServicesReady(adb)) {
+    expoGoReadyOnDevice = wantAndroidOpen ? ensureExpoGoInstalled(adb) : isTargetExpoGoInstalled(adb);
   }
 }
 
@@ -157,11 +185,19 @@ if (wantAndroidOpen && !filteredArgs.includes('--localhost')) {
 }
 expoArgs.push(...filteredArgs);
 
+const existingNodeOptions = process.env.NODE_OPTIONS || '';
+const ipv4NodeFlags = '--dns-result-order=ipv4first --no-network-family-autoselection';
+const mergedNodeOptions = existingNodeOptions.includes('ipv4first')
+  ? existingNodeOptions
+  : `${existingNodeOptions} ${ipv4NodeFlags}`.trim();
+
 const childEnv = {
   ...process.env,
+  NODE_OPTIONS: mergedNodeOptions,
   // Work around @expo/cli Node 22+/26 fetch body reuse crash ("Body has already been read")
   EXPO_NO_DOCTOR: process.env.EXPO_NO_DOCTOR || '1',
   EXPO_NO_DEPENDENCY_VALIDATION: process.env.EXPO_NO_DEPENDENCY_VALIDATION || '1',
+  ...(expoGoReadyOnDevice && !process.env.EXPO_OFFLINE ? { EXPO_OFFLINE: '1' } : {}),
 };
 
 const child = spawn(process.execPath, expoArgs, {

@@ -302,6 +302,16 @@ async function run() {
       body: JSON.stringify({ phoneNumber: tempPhone, otp: otpR.data.data.devOtp || '123456', password: 'password123', displayName: 'DeleteAuditUser' }),
     })).data.data;
 
+    // Activate subscription via Admin API before testing media upload + deletion
+    const adminAuth = (await req('/admin/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: 'admin@zookd.app', password: 'Admin123!' }),
+    })).data.data;
+    await req(`/admin/subscriptions/${tempAuth.user.id}/activate`, {
+      method: 'POST',
+      body: JSON.stringify({ durationType: 'MONTH', planName: 'Audit Media Plan' }),
+    }, adminAuth.accessToken);
+
     const tempSock = await connectSocket(tempAuth.accessToken, 'temp_del_dev');
     const encBlob = encryptAttachmentBytes(new TextEncoder().encode('Temp Encrypted Attachment'));
     const fd = new FormData();

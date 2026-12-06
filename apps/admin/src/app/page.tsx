@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { io } from 'socket.io-client';
 import {
   Activity,
   AlertTriangle,
@@ -16,7 +17,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
-import { adminFetch, formatBytes, formatDuration } from '@/lib/api';
+import { SOCKET_URL, adminFetch, formatBytes, formatDuration, getAdminToken } from '@/lib/api';
 
 export default function OverviewPage() {
   const [data, setData] = useState<any>(null);
@@ -38,6 +39,28 @@ export default function OverviewPage() {
 
   useEffect(() => {
     load();
+  }, []);
+
+  useEffect(() => {
+    const token = getAdminToken();
+    if (!token) return;
+    const socket = io(SOCKET_URL, { auth: { token }, transports: ['websocket', 'polling'] });
+    socket.on('admin:otp', (otpEntry: any) => {
+      setData((prev: any) => {
+        if (!prev) return prev;
+        const existing = prev.recentOtps || [];
+        const updatedList = existing.some((o: any) => o.id === otpEntry.id)
+          ? existing.map((o: any) => (o.id === otpEntry.id ? otpEntry : o))
+          : [otpEntry, ...existing].slice(0, 8);
+        return {
+          ...prev,
+          recentOtps: updatedList,
+        };
+      });
+    });
+    return () => {
+      socket.disconnect();
+    };
   }, []);
 
   const kpis = data?.kpis;
@@ -85,9 +108,9 @@ export default function OverviewPage() {
             accent="text-violet-400"
           />
           <StatCard
-            title="E2EE Devices & Storage"
-            value={`${kpis.activeDevices} / ${kpis.totalDevices}`}
-            sub={`${kpis.unusedOtpks} OTPKs • ${formatBytes(kpis.totalMediaBytes)} (${kpis.totalMedia} files)`}
+            title="Active OTPs & Devices"
+            value={`${kpis.activeOtpsCount ?? 0} OTPs`}
+            sub={`${kpis.activeDevices}/${kpis.totalDevices} E2EE devices • ${formatBytes(kpis.totalMediaBytes)}`}
             icon={KeyRound}
             accent="text-amber-400"
           />
@@ -202,6 +225,52 @@ export default function OverviewPage() {
           </div>
         </div>
       )}
+
+      {/* Live Generated OTPs Panel */}
+      <div className="rounded-xl border border-zookd-border bg-zookd-panel p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2 text-sm font-semibold">
+            <KeyRound className="h-4 w-4 text-zookd-accent" />
+            Live Generated OTPs (Sign Up &amp; Password Reset)
+          </div>
+          <Link href="/otps" className="text-xs text-zookd-accent hover:underline">
+            Open OTP Monitor →
+          </Link>
+        </div>
+        {data?.recentOtps?.length ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3">
+            {data.recentOtps.map((o: any) => (
+              <div key={o.id} className="rounded-lg border border-zookd-border bg-zookd-card p-3 text-xs space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-zookd-text truncate">
+                    {o.user?.displayName || 'New Signup'}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      o.status === 'ACTIVE'
+                        ? 'bg-emerald-500/20 text-emerald-300'
+                        : 'bg-slate-500/20 text-slate-300'
+                    }`}
+                  >
+                    {o.status}
+                  </span>
+                </div>
+                <div className="font-mono text-[11px] text-zookd-muted">{o.phoneNumber}</div>
+                <div className="flex items-center justify-between pt-1">
+                  <span className="font-mono text-base font-bold tracking-widest text-zookd-accent">
+                    {o.otpCode || '••••••'}
+                  </span>
+                  <span className="text-[10px] text-zookd-muted">{o.purpose}</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-xs text-zookd-muted py-4 text-center">
+            No OTP codes generated yet. Any new signup, password reset, or deletion OTP will appear here live.
+          </div>
+        )}
+      </div>
     </AdminShell>
   );
 }

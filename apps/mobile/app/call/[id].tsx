@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { PhoneOff, Mic, MicOff, Volume2 } from 'lucide-react-native';
-import { apiClient, socketManager } from '../_layout';
+import { apiClient, socketManager } from '../../lib/app-services';
 import { CallStatus, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
 
@@ -62,7 +62,11 @@ export default function CallScreen() {
     if (endedRef.current) return;
     endedRef.current = true;
     cleanupMedia();
-    router.back();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace('/(tabs)');
+    }
   };
 
   const createPeerConnection = async (targetUserId: string): Promise<RTCPeerConnection | null> => {

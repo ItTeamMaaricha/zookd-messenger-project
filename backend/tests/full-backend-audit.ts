@@ -170,7 +170,28 @@ async function runFullBackendAudit() {
     strangerToken = regRes.data?.data?.accessToken;
     strangerUser = regRes.data?.data?.user;
 
-    // Stranger tries to message Alice directly without friendship
+    // Verify subscription gate blocks unsubscribed account first
+    const gateRes = await apiRequest('/conversations/private', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${strangerToken}` },
+      body: JSON.stringify({ recipientId: aliceUser?.id }),
+    });
+    if (gateRes.status === 403) {
+      const adminLogin = await apiRequest('/admin/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: 'admin@zookd.app', password: 'Admin123!' }),
+      });
+      const adminToken = adminLogin.data?.data?.accessToken;
+      if (adminToken && strangerUser?.id) {
+        await apiRequest(`/admin/subscriptions/${strangerUser.id}/activate`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+          body: JSON.stringify({ durationType: 'MONTH', planName: 'Audit Plan' }),
+        });
+      }
+    }
+
+    // Subscribed stranger tries to message Alice directly without friendship
     const blockRes = await apiRequest('/conversations/private', {
       method: 'POST',
       headers: { Authorization: `Bearer ${strangerToken}` },

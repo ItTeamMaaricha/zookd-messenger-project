@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet } from 'react-native';
 import { useRouter } from 'expo-router';
-import { apiClient } from '../_layout';
+import { apiClient } from '../../lib/app-services';
 import { Friendship, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
+import { showAlert } from '../../lib/alert';
 
 export default function NewGroupScreen() {
   const [name, setName] = useState('');
@@ -33,11 +34,11 @@ export default function NewGroupScreen() {
 
   const handleCreate = async () => {
     if (!name.trim()) {
-      Alert.alert('Error', 'Please enter a group name');
+      showAlert('Error', 'Please enter a group name');
       return;
     }
     if (selectedIds.length === 0) {
-      Alert.alert('Error', 'Select at least one friend');
+      showAlert('Error', 'Select at least one friend');
       return;
     }
 
@@ -51,7 +52,7 @@ export default function NewGroupScreen() {
         router.replace({ pathname: '/chat/[id]', params: { id: res.data.id } });
       }
     } catch (err: any) {
-      Alert.alert('Error', err.message);
+      showAlert('Error', err.message);
     }
   };
 
