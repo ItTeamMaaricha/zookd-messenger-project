@@ -4,6 +4,7 @@ Responsive 3-column desktop and mobile web client for **Zookd Messenger**, built
 
 ---
 
+
 ## Key Architecture Notes
 
 - **Self-Contained for Vercel Deployment**:
