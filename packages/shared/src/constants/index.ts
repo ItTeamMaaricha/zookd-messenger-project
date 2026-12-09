@@ -75,6 +75,7 @@ export const SOCKET_EVENTS = {
 
   // Conversations
   CONVERSATION_DELETED_PERMANENTLY: 'conversation:deleted_permanently',
+  CONVERSATION_PREFERENCES_UPDATED: 'conversation:preferences_updated',
 
   // Groups
   GROUP_CREATED: 'group:created',

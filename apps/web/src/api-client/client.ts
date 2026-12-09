@@ -528,6 +528,27 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  async updateConversationPreferences(
+    conversationId: string,
+    prefs: {
+      isPinned?: boolean;
+      isMuted?: boolean;
+      isArchived?: boolean;
+      markedUnread?: boolean;
+    }
+  ): Promise<
+    ApiResponse<{
+      conversationId: string;
+      isPinned: boolean;
+      isMuted: boolean;
+      isArchived: boolean;
+      markedUnread: boolean;
+    }>
+  > {
+    const res = await this.http.patch(`/conversations/${conversationId}/preferences`, prefs);
+    return res.data;
+  }
+
   // Calls & SFU
   async getIceServers(): Promise<ApiResponse<{ iceServers: any[] }>> {
     const res = await this.http.get('/calls/ice-servers');

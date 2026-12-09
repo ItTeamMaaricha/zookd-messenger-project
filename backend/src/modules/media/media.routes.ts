@@ -22,11 +22,16 @@ router.post('/upload', upload.single('file'), async (req: Request, res: Response
 
     const isEncrypted = req.body?.isEncrypted === 'true' || req.body?.isEncrypted === true;
     const ciphertextSha256 = typeof req.body?.ciphertextSha256 === 'string' ? req.body.ciphertextSha256 : null;
+    const rawConversationId = typeof req.body?.conversationId === 'string' ? req.body.conversationId.trim() : '';
+    const conversationId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawConversationId)
+      ? rawConversationId
+      : null;
     const originalName = typeof req.body?.originalName === 'string' ? req.body.originalName : req.file.originalname;
     const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType : req.file.mimetype;
 
     const result = await storageService.saveFile(originalName, req.file.buffer, mimeType, {
       uploaderId: req.user!.id,
+      conversationId,
       isEncrypted,
       ciphertextSha256,
     });

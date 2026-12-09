@@ -438,7 +438,7 @@ export class MessagesService {
       }),
       prisma.conversationParticipant.update({
         where: { conversationId_userId: { conversationId, userId } },
-        data: { lastReadMessageId: messageId },
+        data: { lastReadMessageId: messageId, markedUnread: false },
       }),
     ]);
   }

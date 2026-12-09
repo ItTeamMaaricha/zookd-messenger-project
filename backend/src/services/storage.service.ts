@@ -51,6 +51,7 @@ export class StorageService {
     mimeType: string,
     options?: {
       uploaderId?: string;
+      conversationId?: string | null;
       isEncrypted?: boolean;
       ciphertextSha256?: string | null;
     }
@@ -89,6 +90,7 @@ export class StorageService {
         const mediaObj = await prisma.mediaObject.create({
           data: {
             uploaderId: options.uploaderId,
+            conversationId: options.conversationId || null,
             storageDriver: this.s3Client ? env.STORAGE_DRIVER : 'local',
             storageKey,
             url,

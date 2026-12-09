@@ -161,4 +161,59 @@ describe('Contact Profile Privacy & Permanent Conversation Deletion', () => {
     expect(result.participantIds).toEqual(['alice-id', 'bob-id']);
     expect(result.deletedMediaCount).toBeGreaterThanOrEqual(2);
   });
+
+  it('updates chat-list preferences (pin, mute, archive, mark unread/read) and notifies connected user sessions', async () => {
+    vi.spyOn(prisma.conversationParticipant, 'findUnique').mockResolvedValueOnce({
+      conversationId: 'conv-1',
+      userId: 'alice-id',
+      isPinned: false,
+      isMuted: false,
+      isArchived: false,
+      markedUnread: false,
+    } as any);
+
+    vi.spyOn(prisma.message, 'findFirst').mockResolvedValueOnce({ id: 'msg-latest-1' } as any);
+
+    const updateSpy = vi.spyOn(prisma.conversationParticipant, 'update').mockResolvedValueOnce({
+      isPinned: true,
+      isMuted: true,
+      isArchived: false,
+      markedUnread: false,
+    } as any);
+
+    const emitToUserSpy = vi.fn();
+    vi.spyOn(SocketServer, 'getInstance').mockReturnValue({
+      emitToUser: emitToUserSpy,
+    } as any);
+
+    const res = await conversationsService.updatePreferences('alice-id', 'conv-1', {
+      isPinned: true,
+      isMuted: true,
+      markedUnread: false,
+    });
+
+    expect(updateSpy).toHaveBeenCalledWith({
+      where: { conversationId_userId: { conversationId: 'conv-1', userId: 'alice-id' } },
+      data: {
+        isPinned: true,
+        isMuted: true,
+        markedUnread: false,
+        lastReadMessageId: 'msg-latest-1',
+      },
+    });
+    expect(emitToUserSpy).toHaveBeenCalledWith(
+      'alice-id',
+      SOCKET_EVENTS.CONVERSATION_PREFERENCES_UPDATED,
+      {
+        conversationId: 'conv-1',
+        isPinned: true,
+        isMuted: true,
+        isArchived: false,
+        markedUnread: false,
+      }
+    );
+    expect(res.isPinned).toBe(true);
+    expect(res.isMuted).toBe(true);
+    expect(res.markedUnread).toBe(false);
+  });
 });

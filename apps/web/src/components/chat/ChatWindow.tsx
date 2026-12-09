@@ -877,7 +877,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             file.name,
             mime,
             (pct) => setUploadProgress(pct),
-            controller.signal
+            controller.signal,
+            conversation.id
           );
 
           await onSendMessage({
@@ -892,7 +893,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             file.name,
             mime,
             (pct) => setUploadProgress(pct),
-            controller.signal
+            controller.signal,
+            conversation.id
           );
 
           await onSendMessage({
@@ -992,7 +994,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           blob,
           voiceFileName,
           voiceMime,
-          (pct) => setUploadProgress(pct)
+          (pct) => setUploadProgress(pct),
+          undefined,
+          conversation.id
         );
         pointer.durationSeconds = durationSecs;
         pointer.waveform = Array.from({ length: 24 }, () => Math.floor(25 + Math.random() * 70));
@@ -1007,7 +1011,9 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           blob,
           voiceFileName,
           voiceMime,
-          (pct) => setUploadProgress(pct)
+          (pct) => setUploadProgress(pct),
+          undefined,
+          conversation.id
         );
         await onSendMessage({
           content: `Voice message (${durationSecs}s)`,

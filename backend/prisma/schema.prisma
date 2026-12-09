@@ -200,6 +200,9 @@ model ConversationParticipant {
   conversationId    String    @db.Uuid
   userId            String    @db.Uuid
   isArchived        Boolean   @default(false)
+  isPinned          Boolean   @default(false)
+  isMuted           Boolean   @default(false)
+  markedUnread      Boolean   @default(false)
   lastReadMessageId String?   @db.Uuid
   joinedAt          DateTime  @default(now())
 
@@ -207,7 +210,7 @@ model ConversationParticipant {
   user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([conversationId, userId])
-  @@index([userId, isArchived])
+  @@index([userId, isArchived, isPinned])
 }
 
 model Message {
@@ -378,6 +381,7 @@ model MessageStar {
 model MediaObject {
   id               String    @id @default(uuid()) @db.Uuid
   uploaderId       String    @db.Uuid
+  conversationId   String?   @db.Uuid
   storageDriver    String    @default("local") @db.VarChar(32)
   storageKey       String    @db.Text
   url              String    @db.Text
@@ -392,6 +396,7 @@ model MediaObject {
   uploader User @relation(fields: [uploaderId], references: [id], onDelete: Cascade)
 
   @@index([uploaderId])
+  @@index([conversationId])
   @@index([retentionUntil])
 }
 

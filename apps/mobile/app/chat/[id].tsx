@@ -1064,7 +1064,7 @@ export default function ChatScreen() {
       }
     );
 
-    await mobileE2ee.setCachedDecrypted(user.id, clientGeneratedId, enc.localPayload);
+    await mobileE2ee.setCachedDecrypted(user.id, clientGeneratedId, enc.localPayload, undefined, convId);
     const useEncrypted = enc.envelopes.length > 0;
     const attached = options.media || options.plainAttachment || null;
 
@@ -1091,7 +1091,8 @@ export default function ChatScreen() {
         user.id,
         res.data.id,
         enc.localPayload,
-        res.data.updatedAt
+        res.data.updatedAt,
+        convId
       );
       if (convId === id) {
         setDecryptedMap((prev) => ({ ...prev, [res.data!.id]: enc.localPayload }));
@@ -1151,7 +1152,8 @@ export default function ChatScreen() {
             user.id,
             editingMessage.id,
             enc.localPayload,
-            res.data.updatedAt
+            res.data.updatedAt,
+            id
           );
           setMessages((prev) => prev.map((m) => (m.id === editingMessage.id ? res.data! : m)));
         }
@@ -1223,13 +1225,19 @@ export default function ChatScreen() {
 
         try {
           if (canEncrypt) {
-            const pointer = await mobileE2ee.encryptAndUploadMedia(apiClient, picked, (pct) =>
-              setUploadProgress(pct)
+            const pointer = await mobileE2ee.encryptAndUploadMedia(
+              apiClient,
+              picked,
+              (pct) => setUploadProgress(pct),
+              id
             );
             await sendPayloadMessage({ content: picked.name, type: msgType, media: pointer });
           } else {
-            const uploaded = await mobileE2ee.uploadPlainMedia(apiClient, picked, (pct) =>
-              setUploadProgress(pct)
+            const uploaded = await mobileE2ee.uploadPlainMedia(
+              apiClient,
+              picked,
+              (pct) => setUploadProgress(pct),
+              id
             );
             await sendPayloadMessage({
               content: picked.name,
@@ -1341,8 +1349,11 @@ export default function ChatScreen() {
       setUploadProgress(0);
       const canEncrypt = await mobileE2ee.hasRemotePeerDevices(apiClient, user.id, id);
       if (canEncrypt) {
-        const pointer = await mobileE2ee.encryptAndUploadMedia(apiClient, picked, (pct) =>
-          setUploadProgress(pct)
+        const pointer = await mobileE2ee.encryptAndUploadMedia(
+          apiClient,
+          picked,
+          (pct) => setUploadProgress(pct),
+          id
         );
         pointer.durationSeconds = dur;
         pointer.waveform = Array.from({ length: 24 }, () => Math.floor(25 + Math.random() * 70));
@@ -1352,8 +1363,11 @@ export default function ChatScreen() {
           media: pointer,
         });
       } else {
-        const uploaded = await mobileE2ee.uploadPlainMedia(apiClient, picked, (pct) =>
-          setUploadProgress(pct)
+        const uploaded = await mobileE2ee.uploadPlainMedia(
+          apiClient,
+          picked,
+          (pct) => setUploadProgress(pct),
+          id
         );
         await sendPayloadMessage({
           content: `Voice message (${dur}s)`,

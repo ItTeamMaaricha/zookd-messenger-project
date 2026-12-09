@@ -32,6 +32,22 @@ export class ConversationsController {
     }
   }
 
+  async updatePreferences(req: Request, res: Response): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const { isPinned, isMuted, isArchived, markedUnread } = req.body || {};
+      const data = await conversationsService.updatePreferences(req.user!.id, id, {
+        isPinned,
+        isMuted,
+        isArchived,
+        markedUnread,
+      });
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(err?.statusCode || 400).json({ success: false, message: err.message });
+    }
+  }
+
   async deleteConversationPermanently(req: Request, res: Response): Promise<void> {
     try {
       const id = req.params.id as string;

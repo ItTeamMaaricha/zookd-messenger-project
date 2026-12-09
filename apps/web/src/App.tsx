@@ -236,6 +236,9 @@ export const App: React.FC = () => {
     const unConvDeleted = socket.on(
       SOCKET_EVENTS.CONVERSATION_DELETED_PERMANENTLY,
       ({ conversationId, deletedByUserId }: { conversationId: string; deletedByUserId?: string }) => {
+        if (user?.id) {
+          webE2ee.clearCachedConversation(user.id, conversationId);
+        }
         setConversations((prev) => prev.filter((c) => c.id !== conversationId));
         if (conversationId === activeConversationId) {
           setMessages((prev) => {
@@ -257,6 +260,36 @@ export const App: React.FC = () => {
       }
     );
 
+    const unPrefsUpdated = socket.on(
+      SOCKET_EVENTS.CONVERSATION_PREFERENCES_UPDATED,
+      (payload: {
+        conversationId: string;
+        isPinned?: boolean;
+        isMuted?: boolean;
+        isArchived?: boolean;
+        markedUnread?: boolean;
+      }) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === payload.conversationId
+              ? {
+                  ...c,
+                  ...(typeof payload.isPinned === 'boolean' ? { isPinned: payload.isPinned } : {}),
+                  ...(typeof payload.isMuted === 'boolean' ? { isMuted: payload.isMuted } : {}),
+                  ...(typeof payload.isArchived === 'boolean' ? { isArchived: payload.isArchived } : {}),
+                  ...(typeof payload.markedUnread === 'boolean'
+                    ? {
+                        markedUnread: payload.markedUnread,
+                        unreadCount: payload.markedUnread ? Math.max(1, c.unreadCount || 0) : 0,
+                      }
+                    : {}),
+                }
+              : c
+          )
+        );
+      }
+    );
+
     return () => {
       unNew();
       unEdit();
@@ -268,6 +301,7 @@ export const App: React.FC = () => {
       unOnline();
       unOffline();
       unConvDeleted();
+      unPrefsUpdated();
     };
   }, [socket, activeConversationId, user?.id]);
 
@@ -325,7 +359,7 @@ export const App: React.FC = () => {
         }
       );
 
-      webE2ee.setCachedDecrypted(user.id, clientGeneratedId, encrypted.localPayload);
+      webE2ee.setCachedDecrypted(user.id, clientGeneratedId, encrypted.localPayload, undefined, convId);
 
       const useEncrypted = encrypted.envelopes.length > 0;
       const attached = options.media || options.plainAttachment || null;
@@ -348,7 +382,7 @@ export const App: React.FC = () => {
       });
 
       if (res.success && res.data) {
-        webE2ee.setCachedDecrypted(user.id, res.data.id, encrypted.localPayload, res.data.updatedAt);
+        webE2ee.setCachedDecrypted(user.id, res.data.id, encrypted.localPayload, res.data.updatedAt, convId);
         if (convId === activeConversationId) {
           setMessages((prev) => {
             if (prev.some((m) => m.id === res.data!.id || m.clientGeneratedId === res.data!.clientGeneratedId)) {
@@ -395,7 +429,7 @@ export const App: React.FC = () => {
         encrypted.envelopes
       );
       if (res.success && res.data) {
-        webE2ee.setCachedDecrypted(user.id, messageId, encrypted.localPayload, res.data.updatedAt);
+        webE2ee.setCachedDecrypted(user.id, messageId, encrypted.localPayload, res.data.updatedAt, activeConversationId);
         setMessages((prev) => prev.map((m) => (m.id === messageId ? res.data! : m)));
         loadConversations();
       } else {
@@ -493,6 +527,80 @@ export const App: React.FC = () => {
     }
   };
 
+  const handlePinToggle = async (conversationId: string, currentlyPinned: boolean) => {
+    try {
+      await api.updateConversationPreferences(conversationId, { isPinned: !currentlyPinned });
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, isPinned: !currentlyPinned } : c))
+      );
+    } catch (err: any) {
+      showNotice(err.message || 'Failed to pin/unpin chat', 'error');
+    }
+  };
+
+  const handleMuteToggle = async (conversationId: string, currentlyMuted: boolean) => {
+    try {
+      await api.updateConversationPreferences(conversationId, { isMuted: !currentlyMuted });
+      setConversations((prev) =>
+        prev.map((c) => (c.id === conversationId ? { ...c, isMuted: !currentlyMuted } : c))
+      );
+    } catch (err: any) {
+      showNotice(err.message || 'Failed to mute/unmute chat', 'error');
+    }
+  };
+
+  const handleMarkUnreadToggle = async (conversationId: string, markAsUnread: boolean) => {
+    try {
+      await api.updateConversationPreferences(conversationId, { markedUnread: markAsUnread });
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                markedUnread: markAsUnread,
+                unreadCount: markAsUnread ? Math.max(1, c.unreadCount || 0) : 0,
+              }
+            : c
+        )
+      );
+    } catch (err: any) {
+      showNotice(err.message || 'Failed to update read status', 'error');
+    }
+  };
+
+  const handleDeleteConversationFromList = async (conv: Conversation) => {
+    try {
+      const extraMediaUrls = new Set<string>();
+      if (user?.id) {
+        for (const u of webE2ee.getCachedMediaUrlsForConversation(user.id, conv.id)) {
+          extraMediaUrls.add(u);
+        }
+      }
+      if (conv.id === activeConversationId) {
+        for (const m of messages) {
+          const dec = user?.id ? webE2ee.decryptMessage(user.id, m) : null;
+          if (dec?.media?.url) extraMediaUrls.add(dec.media.url);
+          for (const att of m.attachments || []) {
+            if (att.url) extraMediaUrls.add(att.url);
+          }
+        }
+      }
+
+      await api.deleteConversationPermanently(conv.id, Array.from(extraMediaUrls));
+      if (user?.id) {
+        webE2ee.clearCachedConversation(user.id, conv.id);
+      }
+      setConversations((prev) => prev.filter((c) => c.id !== conv.id));
+      if (activeConversationId === conv.id) {
+        setMessages([]);
+        setActiveConversationId(null);
+      }
+      showNotice('Conversation and shared files permanently deleted', 'info');
+    } catch (err: any) {
+      showNotice(err.message || 'Failed to permanently delete conversation', 'error');
+    }
+  };
+
   const handleStartChatWithFriend = async (friendId: string) => {
     try {
       const res = await api.createPrivateConversation(friendId);
@@ -540,11 +648,22 @@ export const App: React.FC = () => {
       <ChatList
         conversations={conversations}
         activeConversationId={activeConversationId}
-        onSelectConversation={(id) => setActiveConversationId(id)}
+        onSelectConversation={(id) => {
+          setActiveConversationId(id);
+          const target = conversations.find((c) => c.id === id);
+          if (target?.markedUnread) {
+            handleMarkUnreadToggle(id, false);
+          }
+        }}
         openNewGroupModal={() => setIsNewGroupModalOpen(true)}
         openFriendsModal={() => setIsFriendsModalOpen(true)}
         currentUserId={user.id}
         typingConversations={typingConversations}
+        onPinToggle={handlePinToggle}
+        onMuteToggle={handleMuteToggle}
+        onMarkUnreadToggle={handleMarkUnreadToggle}
+        onArchiveToggle={handleArchiveToggle}
+        onDeleteConversationPermanently={handleDeleteConversationFromList}
       />
 
       {/* 3. Main Chat Viewport */}

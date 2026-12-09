@@ -75,6 +75,9 @@ export interface ConversationParticipant {
   conversationId: string;
   userId: string;
   isArchived: boolean;
+  isPinned?: boolean;
+  isMuted?: boolean;
+  markedUnread?: boolean;
   lastReadMessageId?: string | null;
   joinedAt: string;
   user?: {
@@ -196,6 +199,9 @@ export interface Conversation {
   lastMessage?: Message | null;
   unreadCount?: number;
   isArchived?: boolean;
+  isPinned?: boolean;
+  isMuted?: boolean;
+  markedUnread?: boolean;
 }
 
 export interface GroupMember {

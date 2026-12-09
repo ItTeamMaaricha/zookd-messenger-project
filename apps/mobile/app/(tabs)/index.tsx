@@ -7,12 +7,31 @@ import {
   StyleSheet,
   RefreshControl,
   TextInput,
+  Modal,
+  Pressable,
+  Image,
+  ActivityIndicator,
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { apiClient, socketManager } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
 import { Conversation, ConversationType, Message, MessageStatus, MessageType, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
-import { MessageSquarePlus, Search, Check, CheckCheck } from 'lucide-react-native';
+import {
+  MessageSquarePlus,
+  Search,
+  Check,
+  CheckCheck,
+  Pin,
+  VolumeX,
+  Volume2,
+  Mail,
+  MailOpen,
+  Archive,
+  Trash2,
+  MoreVertical,
+  Phone,
+  X,
+} from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
 import { mobileE2ee } from '../../lib/e2eeMobile';
 
@@ -23,6 +42,10 @@ export default function ChatsScreen() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
+  const [menuConv, setMenuConv] = useState<Conversation | null>(null);
+  const [confirmDeleteConv, setConfirmDeleteConv] = useState<Conversation | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const { user } = useAuth();
   const router = useRouter();
   const { palette } = useMobileTheme();
@@ -104,7 +127,39 @@ export default function ChatsScreen() {
     const unConvDeleted = socketManager.on(
       SOCKET_EVENTS.CONVERSATION_DELETED_PERMANENTLY,
       ({ conversationId }: { conversationId: string }) => {
+        if (user?.id) {
+          mobileE2ee.clearCachedConversation(user.id, conversationId).catch(() => {});
+        }
         setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      }
+    );
+    const unPrefsUpdated = socketManager.on(
+      SOCKET_EVENTS.CONVERSATION_PREFERENCES_UPDATED,
+      (payload: {
+        conversationId: string;
+        isPinned?: boolean;
+        isMuted?: boolean;
+        isArchived?: boolean;
+        markedUnread?: boolean;
+      }) => {
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === payload.conversationId
+              ? {
+                  ...c,
+                  ...(typeof payload.isPinned === 'boolean' ? { isPinned: payload.isPinned } : {}),
+                  ...(typeof payload.isMuted === 'boolean' ? { isMuted: payload.isMuted } : {}),
+                  ...(typeof payload.isArchived === 'boolean' ? { isArchived: payload.isArchived } : {}),
+                  ...(typeof payload.markedUnread === 'boolean'
+                    ? {
+                        markedUnread: payload.markedUnread,
+                        unreadCount: payload.markedUnread ? Math.max(1, c.unreadCount || 0) : 0,
+                      }
+                    : {}),
+                }
+              : c
+          )
+        );
       }
     );
 
@@ -119,6 +174,7 @@ export default function ChatsScreen() {
       unOnline();
       unOffline();
       unConvDeleted();
+      unPrefsUpdated();
     };
   }, [user?.id]);
 
@@ -134,18 +190,134 @@ export default function ChatsScreen() {
     setRefreshing(false);
   };
 
+  const getConvTitle = (c: Conversation | null) => {
+    if (!c) return 'Chat';
+    if (c.type === ConversationType.GROUP) return c.name || 'Group';
+    const other = c.participants.find((p) => p.userId !== user?.id);
+    return other?.user?.profile?.displayName || 'Friend';
+  };
+
+  const handleTogglePin = async (c: Conversation) => {
+    setMenuConv(null);
+    const nextPinned = !c.isPinned;
+    try {
+      await apiClient.updateConversationPreferences(c.id, { isPinned: nextPinned });
+      setConversations((prev) =>
+        prev.map((item) => (item.id === c.id ? { ...item, isPinned: nextPinned } : item))
+      );
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update pin status');
+    }
+  };
+
+  const handleToggleMute = async (c: Conversation) => {
+    setMenuConv(null);
+    const nextMuted = !c.isMuted;
+    try {
+      await apiClient.updateConversationPreferences(c.id, { isMuted: nextMuted });
+      setConversations((prev) =>
+        prev.map((item) => (item.id === c.id ? { ...item, isMuted: nextMuted } : item))
+      );
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update mute status');
+    }
+  };
+
+  const handleToggleUnread = async (c: Conversation) => {
+    setMenuConv(null);
+    const hasUnread = Boolean((c.unreadCount || 0) > 0 || c.markedUnread);
+    const nextUnread = !hasUnread;
+    try {
+      await apiClient.updateConversationPreferences(c.id, { markedUnread: nextUnread });
+      setConversations((prev) =>
+        prev.map((item) =>
+          item.id === c.id
+            ? {
+                ...item,
+                markedUnread: nextUnread,
+                unreadCount: nextUnread ? Math.max(1, item.unreadCount || 0) : 0,
+              }
+            : item
+        )
+      );
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to update read status');
+    }
+  };
+
+  const handleToggleArchive = async (c: Conversation) => {
+    setMenuConv(null);
+    try {
+      if (c.isArchived) {
+        await apiClient.unarchiveConversation(c.id);
+      } else {
+        await apiClient.archiveConversation(c.id);
+      }
+      setConversations((prev) => prev.filter((item) => item.id !== c.id));
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to archive chat');
+    }
+  };
+
+  const handleCallFromList = async (c: Conversation) => {
+    setMenuConv(null);
+    try {
+      if (c.type === ConversationType.GROUP) {
+        const res = await apiClient.initiateGroupCall(c.id);
+        if (res.success && res.data?.callRecord?.id) {
+          router.push({ pathname: '/call/[id]', params: { id: res.data.callRecord.id } });
+        }
+      } else {
+        const other = c.participants.find((p) => p.userId !== user?.id);
+        if (!other) return;
+        const res = await apiClient.initiateCall(other.userId, c.id);
+        if (res.success && res.data?.id) {
+          router.push({ pathname: '/call/[id]', params: { id: res.data.id } });
+        }
+      }
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to initiate call');
+    }
+  };
+
+  const handlePermanentDelete = async () => {
+    if (!confirmDeleteConv) return;
+    setDeleting(true);
+    try {
+      const extraMediaUrls = user?.id
+        ? await mobileE2ee.getCachedMediaUrlsForConversation(user.id, confirmDeleteConv.id)
+        : [];
+      await apiClient.deleteConversationPermanently(confirmDeleteConv.id, extraMediaUrls);
+      if (user?.id) {
+        await mobileE2ee.clearCachedConversation(user.id, confirmDeleteConv.id);
+      }
+      setConversations((prev) => prev.filter((c) => c.id !== confirmDeleteConv.id));
+      setConfirmDeleteConv(null);
+    } catch (err: any) {
+      setActionError(err?.message || 'Failed to permanently delete chat');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const filtered = useMemo(() => {
-    return conversations.filter((c) => {
-      const isGroup = c.type === ConversationType.GROUP;
-      const other = c.participants.find((p) => p.userId !== user?.id);
-      const name = isGroup ? c.name : other?.user?.profile?.displayName;
-      const matchesSearch = !search.trim() || (name || '').toLowerCase().includes(search.toLowerCase());
-      const matchesFilter =
-        filter === 'ALL' ||
-        (filter === 'UNREAD' && (c.unreadCount || 0) > 0) ||
-        (filter === 'GROUPS' && isGroup);
-      return matchesSearch && matchesFilter;
-    });
+    return conversations
+      .filter((c) => {
+        const isGroup = c.type === ConversationType.GROUP;
+        const other = c.participants.find((p) => p.userId !== user?.id);
+        const name = isGroup ? c.name : other?.user?.profile?.displayName;
+        const matchesSearch = !search.trim() || (name || '').toLowerCase().includes(search.toLowerCase());
+        const matchesFilter =
+          filter === 'ALL' ||
+          (filter === 'UNREAD' && ((c.unreadCount || 0) > 0 || Boolean(c.markedUnread))) ||
+          (filter === 'GROUPS' && isGroup);
+        return matchesSearch && matchesFilter;
+      })
+      .sort((a, b) => {
+        const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+        if (pinDiff !== 0) return pinDiff;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
   }, [conversations, search, filter, user?.id]);
 
   return (
@@ -188,6 +360,16 @@ export default function ChatsScreen() {
         </View>
       </View>
 
+      {/* Error Notice */}
+      {actionError ? (
+        <View style={styles.errorBanner}>
+          <Text style={styles.errorText}>{actionError}</Text>
+          <TouchableOpacity onPress={() => setActionError(null)}>
+            <X color="#fecaca" size={14} />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
@@ -213,6 +395,8 @@ export default function ChatsScreen() {
           const isGroup = item.type === ConversationType.GROUP;
           const otherParticipant = item.participants.find((p) => p.userId !== user?.id);
           const title = isGroup ? item.name : otherParticipant?.user?.profile?.displayName || 'Friend';
+          const rawAvatar = isGroup ? item.avatarUrl : otherParticipant?.user?.profile?.avatarUrl;
+          const avatarUri = apiClient.resolveMediaUrl(rawAvatar);
           const isOnline = !isGroup && otherParticipant?.user?.profile?.isOnline;
           const lastMsg = item.lastMessage;
           const typingLabel = typingMap[item.id];
@@ -220,14 +404,29 @@ export default function ChatsScreen() {
           const isRead = otherReceipts.some((r) => r.status === MessageStatus.READ);
           const isDelivered =
             isRead || otherReceipts.some((r) => r.status === MessageStatus.DELIVERED);
+          const hasUnread = Boolean((item.unreadCount || 0) > 0 || item.markedUnread);
 
           return (
             <TouchableOpacity
               style={styles.chatItem}
-              onPress={() => router.push({ pathname: '/chat/[id]', params: { id: item.id } })}
+              onPress={() => {
+                if (item.markedUnread) {
+                  apiClient.updateConversationPreferences(item.id, { markedUnread: false }).catch(() => {});
+                }
+                router.push({ pathname: '/chat/[id]', params: { id: item.id } });
+              }}
+              onLongPress={() => setMenuConv(item)}
+              delayLongPress={280}
             >
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>{title?.[0]?.toUpperCase() || 'C'}</Text>
+                {avatarUri ? (
+                  <Image
+                    source={{ uri: avatarUri }}
+                    style={{ width: '100%', height: '100%', borderRadius: 25 }}
+                  />
+                ) : (
+                  <Text style={styles.avatarText}>{title?.[0]?.toUpperCase() || 'C'}</Text>
+                )}
                 {isOnline && <View style={styles.onlineDot} />}
               </View>
               <View style={styles.chatDetails}>
@@ -236,7 +435,12 @@ export default function ChatsScreen() {
                     {title}
                   </Text>
                   {lastMsg && (
-                    <Text style={styles.chatTime}>
+                    <Text
+                      style={[
+                        styles.chatTime,
+                        hasUnread && { color: palette.primaryColor.primary, fontWeight: '600' },
+                      ]}
+                    >
                       {new Date(lastMsg.createdAt).toLocaleTimeString([], {
                         hour: '2-digit',
                         minute: '2-digit',
@@ -266,11 +470,31 @@ export default function ChatsScreen() {
                       </Text>
                     </View>
                   )}
-                  {(item.unreadCount || 0) > 0 && (
-                    <View style={[styles.unreadBadge, { backgroundColor: palette.primaryColor.primary }]}>
-                      <Text style={styles.unreadText}>{item.unreadCount}</Text>
-                    </View>
-                  )}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {item.isMuted ? <VolumeX color={palette.textSecondary} size={14} /> : null}
+                    {item.isPinned ? (
+                      <Pin
+                        color={palette.textSecondary}
+                        size={14}
+                        style={{ transform: [{ rotate: '45deg' }] }}
+                      />
+                    ) : null}
+                    {hasUnread && (
+                      <View style={[styles.unreadBadge, { backgroundColor: palette.primaryColor.primary }]}>
+                        <Text style={styles.unreadText}>
+                          {(item.unreadCount || 0) > 0 ? item.unreadCount : 1}
+                        </Text>
+                      </View>
+                    )}
+                    <TouchableOpacity
+                      onPress={() => setMenuConv(item)}
+                      hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}
+                      style={{ padding: 2 }}
+                      accessibilityLabel="Chat options"
+                    >
+                      <MoreVertical color={palette.textSecondary} size={16} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
             </TouchableOpacity>
@@ -281,6 +505,134 @@ export default function ChatsScreen() {
       <TouchableOpacity style={styles.fab} onPress={() => router.push('/group/new')}>
         <MessageSquarePlus color="#ffffff" size={24} />
       </TouchableOpacity>
+
+      {/* WhatsApp / Telegram Chat List Row Action Sheet */}
+      <Modal
+        visible={Boolean(menuConv)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuConv(null)}
+      >
+        <Pressable style={styles.modalBackdrop} onPress={() => setMenuConv(null)}>
+          <Pressable style={styles.sheetCard} onPress={() => {}}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle} numberOfLines={1}>
+                {getConvTitle(menuConv)}
+              </Text>
+              <TouchableOpacity onPress={() => setMenuConv(null)}>
+                <X color={palette.textSecondary} size={18} />
+              </TouchableOpacity>
+            </View>
+
+            {menuConv ? (
+              <>
+                <TouchableOpacity style={styles.sheetRow} onPress={() => handleTogglePin(menuConv)}>
+                  <Pin color={palette.textSecondary} size={18} />
+                  <Text style={styles.sheetRowText}>
+                    {menuConv.isPinned ? 'Unpin chat' : 'Pin chat'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.sheetRow} onPress={() => handleToggleMute(menuConv)}>
+                  {menuConv.isMuted ? (
+                    <Volume2 color={palette.textSecondary} size={18} />
+                  ) : (
+                    <VolumeX color={palette.textSecondary} size={18} />
+                  )}
+                  <Text style={styles.sheetRowText}>
+                    {menuConv.isMuted ? 'Unmute notifications' : 'Mute notifications'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.sheetRow} onPress={() => handleToggleUnread(menuConv)}>
+                  {(menuConv.unreadCount || 0) > 0 || menuConv.markedUnread ? (
+                    <MailOpen color={palette.textSecondary} size={18} />
+                  ) : (
+                    <Mail color={palette.textSecondary} size={18} />
+                  )}
+                  <Text style={styles.sheetRowText}>
+                    {(menuConv.unreadCount || 0) > 0 || menuConv.markedUnread
+                      ? 'Mark as read'
+                      : 'Mark as unread'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.sheetRow} onPress={() => handleToggleArchive(menuConv)}>
+                  <Archive color={palette.textSecondary} size={18} />
+                  <Text style={styles.sheetRowText}>
+                    {menuConv.isArchived ? 'Unarchive chat' : 'Archive chat'}
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity style={styles.sheetRow} onPress={() => handleCallFromList(menuConv)}>
+                  <Phone color={palette.primaryColor.primary} size={18} />
+                  <Text style={styles.sheetRowText}>Audio Call</Text>
+                </TouchableOpacity>
+
+                <View style={styles.sheetDivider} />
+
+                <TouchableOpacity
+                  style={styles.sheetRow}
+                  onPress={() => {
+                    const target = menuConv;
+                    setMenuConv(null);
+                    setConfirmDeleteConv(target);
+                  }}
+                >
+                  <Trash2 color="#ef4444" size={18} />
+                  <Text style={[styles.sheetRowText, { color: '#ef4444' }]}>
+                    Delete chat & shared files permanently
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Permanent Chat Delete Confirmation Modal */}
+      <Modal
+        visible={Boolean(confirmDeleteConv)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !deleting && setConfirmDeleteConv(null)}
+      >
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => !deleting && setConfirmDeleteConv(null)}
+        >
+          <Pressable style={styles.confirmCard} onPress={() => {}}>
+            <Text style={styles.confirmTitle}>
+              Delete chat with {getConvTitle(confirmDeleteConv)}?
+            </Text>
+            <Text style={styles.confirmDesc}>
+              This permanently erases the entire conversation, all messages, and all shared files/media from your account, {getConvTitle(confirmDeleteConv)}&apos;s account, all connected devices, and the server. There is no backup or recovery.
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 14 }}>
+              <TouchableOpacity
+                disabled={deleting}
+                onPress={() => setConfirmDeleteConv(null)}
+                style={styles.cancelBtn}
+              >
+                <Text style={{ color: palette.textSecondary, fontSize: 13 }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                disabled={deleting}
+                onPress={handlePermanentDelete}
+                style={styles.deleteBtn}
+              >
+                {deleting ? (
+                  <ActivityIndicator color="#ffffff" size="small" />
+                ) : (
+                  <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>
+                    Delete Permanently
+                  </Text>
+                )}
+              </TouchableOpacity>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -379,5 +731,75 @@ const createStyles = (palette: ThemePalette) =>
       justifyContent: 'center',
       alignItems: 'center',
       elevation: 4,
+    },
+    errorBanner: {
+      backgroundColor: '#7f1d1d',
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    errorText: { color: '#fecaca', fontSize: 12, flex: 1, marginRight: 8 },
+    modalBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.65)',
+      justifyContent: 'center',
+      padding: 18,
+    },
+    sheetCard: {
+      backgroundColor: palette.bgHeader,
+      borderRadius: 16,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      paddingVertical: 8,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    sheetTitle: { color: palette.textPrimary, fontSize: 16, fontWeight: '600', flex: 1, marginRight: 8 },
+    sheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingHorizontal: 16,
+      paddingVertical: 13,
+    },
+    sheetRowText: { color: palette.textPrimary, fontSize: 14, fontWeight: '500' },
+    sheetDivider: {
+      height: 0.5,
+      backgroundColor: palette.border,
+      marginVertical: 4,
+    },
+    confirmCard: {
+      backgroundColor: palette.bgHeader,
+      borderRadius: 16,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      padding: 18,
+    },
+    confirmTitle: { color: palette.textPrimary, fontSize: 16, fontWeight: '700', marginBottom: 8 },
+    confirmDesc: { color: palette.textSecondary, fontSize: 13, lineHeight: 19 },
+    cancelBtn: {
+      flex: 1,
+      backgroundColor: palette.bgPanel,
+      borderRadius: 10,
+      paddingVertical: 10,
+      alignItems: 'center',
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    deleteBtn: {
+      flex: 1,
+      backgroundColor: '#dc2626',
+      borderRadius: 10,
+      paddingVertical: 10,
+      alignItems: 'center',
     },
   });

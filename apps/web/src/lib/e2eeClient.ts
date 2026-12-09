@@ -28,6 +28,7 @@ const STORAGE_SESSIONS_PREFIX = 'zookd_e2ee_sessions_';
 const STORAGE_LOCAL_SENDER_KEY_PREFIX = 'zookd_e2ee_local_sk_';
 const STORAGE_REMOTE_SENDER_KEY_PREFIX = 'zookd_e2ee_remote_sk_';
 const STORAGE_DECRYPTED_CACHE_PREFIX = 'zookd_e2ee_msg_cache_';
+const STORAGE_CONV_INDEX_PREFIX = 'zookd_e2ee_conv_index_';
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -125,11 +126,21 @@ export class WebE2eeManager {
     return cache[messageId] || null;
   }
 
+  private recordConvMessageKey(userId: string, conversationId: string, key: string): void {
+    const idx = loadJson<Record<string, string[]>>(`${STORAGE_CONV_INDEX_PREFIX}${userId}`, {});
+    const arr = idx[conversationId] || [];
+    if (!arr.includes(key)) {
+      idx[conversationId] = [...arr, key];
+      saveJson(`${STORAGE_CONV_INDEX_PREFIX}${userId}`, idx);
+    }
+  }
+
   public setCachedDecrypted(
     userId: string,
     messageIdOrClientId: string,
     payload: E2eeEnvelopePayload,
-    version?: string
+    version?: string,
+    conversationId?: string
   ): void {
     const cache = loadJson<Record<string, E2eeEnvelopePayload>>(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, {});
     cache[messageIdOrClientId] = payload;
@@ -137,6 +148,38 @@ export class WebE2eeManager {
       cache[`${messageIdOrClientId}@${version}`] = payload;
     }
     saveJson(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, cache);
+    if (conversationId) {
+      this.recordConvMessageKey(userId, conversationId, messageIdOrClientId);
+    }
+  }
+
+  public getCachedMediaUrlsForConversation(userId: string, conversationId: string): string[] {
+    const idx = loadJson<Record<string, string[]>>(`${STORAGE_CONV_INDEX_PREFIX}${userId}`, {});
+    const keys = idx[conversationId] || [];
+    if (!keys.length) return [];
+    const keySet = new Set(keys);
+    const cache = loadJson<Record<string, E2eeEnvelopePayload>>(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, {});
+    const urls = new Set<string>();
+    for (const entryKey of Object.keys(cache)) {
+      const baseKey = entryKey.split('@')[0];
+      if (keySet.has(entryKey) || keySet.has(baseKey)) {
+        const entry = cache[entryKey];
+        if (entry?.media?.url) urls.add(entry.media.url);
+      }
+    }
+    return Array.from(urls);
+  }
+
+  public clearCachedConversation(userId: string, conversationId: string): string[] {
+    const idx = loadJson<Record<string, string[]>>(`${STORAGE_CONV_INDEX_PREFIX}${userId}`, {});
+    const keys = idx[conversationId] || [];
+    const urls = this.getCachedMediaUrlsForConversation(userId, conversationId);
+    if (keys.length) {
+      this.clearCachedDecryptedMessages(userId, keys);
+      delete idx[conversationId];
+      saveJson(`${STORAGE_CONV_INDEX_PREFIX}${userId}`, idx);
+    }
+    return urls;
   }
 
   public clearCachedDecryptedMessages(userId: string, keys: string[]): void {
@@ -330,7 +373,7 @@ export class WebE2eeManager {
           remoteSks[`${msg.conversationId}:${senderDeviceKey}`] = parsed.senderKeyDistribution;
           this.saveRemoteSenderKeys(userId, remoteSks);
         }
-        this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt);
+        this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt, msg.conversationId);
         return parsed;
       }
 
@@ -350,7 +393,7 @@ export class WebE2eeManager {
           remoteSks[`${msg.conversationId}:${senderDeviceKey}`] = dec.state;
           this.saveRemoteSenderKeys(userId, remoteSks);
           const parsed = JSON.parse(dec.plaintext) as E2eeEnvelopePayload;
-          this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt);
+          this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt, msg.conversationId);
           return parsed;
         }
       }
@@ -382,13 +425,17 @@ export class WebE2eeManager {
     fileName: string,
     mimeType: string,
     onProgress?: (pct: number) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    conversationId?: string
   ): Promise<{ url: string; fileName: string; fileSize: number; mimeType: string }> {
     const formData = new FormData();
     formData.append('file', file, fileName);
     formData.append('isEncrypted', 'false');
     formData.append('originalName', fileName);
     formData.append('mimeType', mimeType);
+    if (conversationId) {
+      formData.append('conversationId', conversationId);
+    }
 
     const res = await api.http.post('/media/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -415,7 +462,8 @@ export class WebE2eeManager {
     fileName: string,
     mimeType: string,
     onProgress?: (pct: number) => void,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    conversationId?: string
   ): Promise<DecryptedMediaPointer> {
     const rawBuf = new Uint8Array(await file.arrayBuffer());
     const { ciphertext, mediaKeyB64, ivB64, ciphertextSha256B64 } = encryptAttachmentBytes(rawBuf);
@@ -427,6 +475,9 @@ export class WebE2eeManager {
     formData.append('ciphertextSha256', ciphertextSha256B64);
     formData.append('originalName', fileName);
     formData.append('mimeType', mimeType);
+    if (conversationId) {
+      formData.append('conversationId', conversationId);
+    }
 
     const res = await api.http.post('/media/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

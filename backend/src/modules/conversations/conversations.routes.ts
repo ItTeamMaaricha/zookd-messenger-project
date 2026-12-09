@@ -25,6 +25,10 @@ router.get('/:id', (req, res, next) => {
   conversationsController.getConversation(req, res, next);
 });
 
+router.patch('/:id/preferences', (req, res) => {
+  conversationsController.updatePreferences(req, res);
+});
+
 router.delete('/:id/permanent', (req, res) => {
   conversationsController.deleteConversationPermanently(req, res);
 });

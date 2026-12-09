@@ -41,6 +41,7 @@ const SESSIONS_KEY_PREFIX = 'zookd_mobile_sessions_';
 const LOCAL_SK_PREFIX = 'zookd_mobile_local_sk_';
 const REMOTE_SK_PREFIX = 'zookd_mobile_remote_sk_';
 const CACHE_KEY_PREFIX = 'zookd_mobile_msg_payload_cache_';
+const CONV_INDEX_KEY_PREFIX = 'zookd_mobile_conv_index_';
 
 const SECURE_STORE_CHUNK_SIZE = 1800;
 const memJsonCache = new Map<string, any>();
@@ -170,11 +171,22 @@ export class MobileE2eeManager {
     return bundle;
   }
 
+  private async recordConvMessageKey(userId: string, conversationId: string, key: string): Promise<void> {
+    const idxKey = `${CONV_INDEX_KEY_PREFIX}${userId}`;
+    const idx = { ...(await getSecureJson<Record<string, string[]>>(idxKey, {})) };
+    const arr = idx[conversationId] || [];
+    if (!arr.includes(key)) {
+      idx[conversationId] = [...arr, key];
+      await setSecureJson(idxKey, idx);
+    }
+  }
+
   async setCachedDecrypted(
     userId: string,
     messageIdOrClientId: string,
     payload: E2eeEnvelopePayload,
-    version?: string
+    version?: string,
+    conversationId?: string
   ): Promise<void> {
     const cacheKey = `${CACHE_KEY_PREFIX}${userId}`;
     const cache = {
@@ -191,6 +203,39 @@ export class MobileE2eeManager {
       }
     }
     await setSecureJson(cacheKey, cache);
+    if (conversationId) {
+      await this.recordConvMessageKey(userId, conversationId, messageIdOrClientId);
+    }
+  }
+
+  async getCachedMediaUrlsForConversation(userId: string, conversationId: string): Promise<string[]> {
+    const idx = await getSecureJson<Record<string, string[]>>(`${CONV_INDEX_KEY_PREFIX}${userId}`, {});
+    const keys = idx[conversationId] || [];
+    if (!keys.length) return [];
+    const keySet = new Set(keys);
+    const cache = await getSecureJson<Record<string, E2eeEnvelopePayload>>(`${CACHE_KEY_PREFIX}${userId}`, {});
+    const urls = new Set<string>();
+    for (const entryKey of Object.keys(cache)) {
+      const baseKey = entryKey.split('@')[0];
+      if (keySet.has(entryKey) || keySet.has(baseKey)) {
+        const entry = cache[entryKey];
+        if (entry?.media?.url) urls.add(entry.media.url);
+      }
+    }
+    return Array.from(urls);
+  }
+
+  async clearCachedConversation(userId: string, conversationId: string): Promise<string[]> {
+    const idxKey = `${CONV_INDEX_KEY_PREFIX}${userId}`;
+    const idx = { ...(await getSecureJson<Record<string, string[]>>(idxKey, {})) };
+    const keys = idx[conversationId] || [];
+    const urls = await this.getCachedMediaUrlsForConversation(userId, conversationId);
+    if (keys.length) {
+      await this.clearCachedDecryptedMessages(userId, keys);
+      delete idx[conversationId];
+      await setSecureJson(idxKey, idx);
+    }
+    return urls;
   }
 
   async clearCachedDecryptedMessages(userId: string, keys: string[]): Promise<void> {
@@ -396,7 +441,7 @@ export class MobileE2eeManager {
           remoteSks[`${msg.conversationId}:${senderKey}`] = parsed.senderKeyDistribution;
           await setSecureJson(`${REMOTE_SK_PREFIX}${userId}`, remoteSks);
         }
-        await this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt);
+        await this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt, msg.conversationId);
         return parsed;
       }
 
@@ -419,7 +464,7 @@ export class MobileE2eeManager {
           remoteSks[`${msg.conversationId}:${senderKey}`] = dec.state;
           await setSecureJson(`${REMOTE_SK_PREFIX}${userId}`, remoteSks);
           const parsed = JSON.parse(dec.plaintext) as E2eeEnvelopePayload;
-          await this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt);
+          await this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt, msg.conversationId);
           return parsed;
         }
       }
@@ -462,7 +507,8 @@ export class MobileE2eeManager {
   async uploadPlainMedia(
     api: MessengerApiClient,
     picked: MobilePickedFile,
-    onProgress?: (pct: number) => void
+    onProgress?: (pct: number) => void,
+    conversationId?: string
   ): Promise<{ url: string; fileName: string; fileSize: number; mimeType: string }> {
     const formData = new FormData();
     if (picked.file) {
@@ -480,6 +526,9 @@ export class MobileE2eeManager {
     formData.append('isEncrypted', 'false');
     formData.append('originalName', picked.name);
     formData.append('mimeType', picked.mimeType || 'application/octet-stream');
+    if (conversationId) {
+      formData.append('conversationId', conversationId);
+    }
 
     const res = await api.http.post('/media/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
@@ -502,7 +551,8 @@ export class MobileE2eeManager {
   async encryptAndUploadMedia(
     api: MessengerApiClient,
     picked: MobilePickedFile,
-    onProgress?: (pct: number) => void
+    onProgress?: (pct: number) => void,
+    conversationId?: string
   ): Promise<DecryptedMediaPointer> {
     const rawBuf = await this.readBytes(picked);
     const { ciphertext, mediaKeyB64, ivB64, ciphertextSha256B64 } = encryptAttachmentBytes(rawBuf);
@@ -523,6 +573,9 @@ export class MobileE2eeManager {
     formData.append('ciphertextSha256', ciphertextSha256B64);
     formData.append('originalName', picked.name);
     formData.append('mimeType', picked.mimeType || 'application/octet-stream');
+    if (conversationId) {
+      formData.append('conversationId', conversationId);
+    }
 
     const res = await api.http.post('/media/upload', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },

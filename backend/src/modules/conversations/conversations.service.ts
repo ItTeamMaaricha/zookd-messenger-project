@@ -32,11 +32,14 @@ export class ConversationsService {
           },
         },
       },
-      orderBy: {
-        conversation: {
-          updatedAt: 'desc',
+      orderBy: [
+        { isPinned: 'desc' },
+        {
+          conversation: {
+            updatedAt: 'desc',
+          },
         },
-      },
+      ],
     });
 
     const myFriendIds = new Set(
@@ -88,13 +91,19 @@ export class ConversationsService {
         createdAt: conv.createdAt.toISOString(),
         updatedAt: conv.updatedAt.toISOString(),
         isArchived: p.isArchived,
+        isPinned: p.isPinned,
+        isMuted: p.isMuted,
+        markedUnread: p.markedUnread,
         lastReadMessageId: p.lastReadMessageId,
-        unreadCount,
+        unreadCount: p.markedUnread ? Math.max(1, unreadCount) : unreadCount,
         participants: conv.participants.map((cp) => ({
           id: cp.id,
           conversationId: cp.conversationId,
           userId: cp.userId,
           isArchived: cp.isArchived,
+          isPinned: cp.isPinned,
+          isMuted: cp.isMuted,
+          markedUnread: cp.markedUnread,
           joinedAt: cp.joinedAt.toISOString(),
           user: {
             id: cp.user.id,
@@ -182,11 +191,17 @@ export class ConversationsService {
       createdAt: conv.createdAt.toISOString(),
       updatedAt: conv.updatedAt.toISOString(),
       isArchived: participant.isArchived,
+      isPinned: participant.isPinned,
+      isMuted: participant.isMuted,
+      markedUnread: participant.markedUnread,
       participants: conv.participants.map((cp) => ({
         id: cp.id,
         conversationId: cp.conversationId,
         userId: cp.userId,
         isArchived: cp.isArchived,
+        isPinned: cp.isPinned,
+        isMuted: cp.isMuted,
+        markedUnread: cp.markedUnread,
         joinedAt: cp.joinedAt.toISOString(),
         user: {
           id: cp.user.id,
@@ -272,6 +287,71 @@ export class ConversationsService {
   }
 
   /**
+   * Updates WhatsApp/Telegram chat-list participant preferences (Pin, Mute, Archive, Mark Unread/Read).
+   */
+  async updatePreferences(
+    userId: string,
+    conversationId: string,
+    prefs: {
+      isPinned?: boolean;
+      isMuted?: boolean;
+      isArchived?: boolean;
+      markedUnread?: boolean;
+    }
+  ) {
+    const existing = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId, userId } },
+    });
+    if (!existing) {
+      const err: any = new Error('Conversation not found or access denied');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const updateData: any = {};
+    if (typeof prefs.isPinned === 'boolean') updateData.isPinned = prefs.isPinned;
+    if (typeof prefs.isMuted === 'boolean') updateData.isMuted = prefs.isMuted;
+    if (typeof prefs.isArchived === 'boolean') updateData.isArchived = prefs.isArchived;
+    if (typeof prefs.markedUnread === 'boolean') {
+      updateData.markedUnread = prefs.markedUnread;
+      if (prefs.markedUnread === false) {
+        const latestMsg = await prisma.message.findFirst({
+          where: { conversationId },
+          orderBy: { createdAt: 'desc' },
+          select: { id: true },
+        });
+        if (latestMsg) {
+          updateData.lastReadMessageId = latestMsg.id;
+        }
+      }
+    }
+
+    const updated = await prisma.conversationParticipant.update({
+      where: { conversationId_userId: { conversationId, userId } },
+      data: updateData,
+    });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(userId, SOCKET_EVENTS.CONVERSATION_PREFERENCES_UPDATED, {
+        conversationId,
+        isPinned: updated.isPinned,
+        isMuted: updated.isMuted,
+        isArchived: updated.isArchived,
+        markedUnread: updated.markedUnread,
+      });
+    }
+
+    return {
+      conversationId,
+      isPinned: updated.isPinned,
+      isMuted: updated.isMuted,
+      isArchived: updated.isArchived,
+      markedUnread: updated.markedUnread,
+    };
+  }
+
+  /**
    * Permanently deletes a conversation for ALL participants with ZERO backup or record,
    * including all messages, encrypted envelopes, attachments, MediaObjects, and physical media files.
    */
@@ -344,10 +424,15 @@ export class ConversationsService {
     if (urlTargets.size > 0 || storageTargets.size > 0) {
       const linkedMediaObjects = await prisma.mediaObject.findMany({
         where: {
-          uploaderId: { in: participantIds },
           OR: [
-            ...(urlTargets.size > 0 ? [{ url: { in: Array.from(urlTargets) } }] : []),
-            ...(storageTargets.size > 0 ? [{ storageKey: { in: Array.from(storageTargets) } }] : []),
+            { conversationId },
+            {
+              uploaderId: { in: participantIds },
+              OR: [
+                ...(urlTargets.size > 0 ? [{ url: { in: Array.from(urlTargets) } }] : []),
+                ...(storageTargets.size > 0 ? [{ storageKey: { in: Array.from(storageTargets) } }] : []),
+              ],
+            },
           ],
         },
         select: { id: true, url: true, storageKey: true },
@@ -356,21 +441,37 @@ export class ConversationsService {
         if (mo.storageKey) storageTargets.add(mo.storageKey);
         if (mo.url) urlTargets.add(mo.url);
       }
+    } else {
+      const convMediaObjects = await prisma.mediaObject.findMany({
+        where: { conversationId },
+        select: { id: true, url: true, storageKey: true },
+      });
+      for (const mo of convMediaObjects) {
+        if (mo.storageKey) storageTargets.add(mo.storageKey);
+        if (mo.url) urlTargets.add(mo.url);
+      }
     }
 
     // 2. Hard-delete conversation, call records, and MediaObject records atomically
     await prisma.$transaction(async (tx) => {
-      if (urlTargets.size > 0 || storageTargets.size > 0) {
-        await tx.mediaObject.deleteMany({
-          where: {
-            uploaderId: { in: participantIds },
-            OR: [
-              ...(urlTargets.size > 0 ? [{ url: { in: Array.from(urlTargets) } }] : []),
-              ...(storageTargets.size > 0 ? [{ storageKey: { in: Array.from(storageTargets) } }] : []),
-            ],
-          },
-        });
-      }
+      await tx.mediaObject.deleteMany({
+        where: {
+          OR: [
+            { conversationId },
+            ...(urlTargets.size > 0 || storageTargets.size > 0
+              ? [
+                  {
+                    uploaderId: { in: participantIds },
+                    OR: [
+                      ...(urlTargets.size > 0 ? [{ url: { in: Array.from(urlTargets) } }] : []),
+                      ...(storageTargets.size > 0 ? [{ storageKey: { in: Array.from(storageTargets) } }] : []),
+                    ],
+                  },
+                ]
+              : []),
+          ],
+        },
+      });
 
       await tx.callRecord.deleteMany({
         where: { conversationId },
