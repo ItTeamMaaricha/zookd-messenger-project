@@ -73,6 +73,9 @@ export const SOCKET_EVENTS = {
   USER_BLOCKED: 'user:blocked',
   USER_UNBLOCKED: 'user:unblocked',
 
+  // Conversations
+  CONVERSATION_DELETED_PERMANENTLY: 'conversation:deleted_permanently',
+
   // Groups
   GROUP_CREATED: 'group:created',
   GROUP_UPDATED: 'group:updated',

@@ -1,5 +1,8 @@
 import { prisma } from '../../database/prisma.js';
-import { ConversationType } from '@messenger/shared';
+import { ConversationType, SOCKET_EVENTS } from '@messenger/shared';
+import { storageService } from '../../services/storage.service.js';
+import { SocketServer } from '../../sockets/socket.server.js';
+import { canViewerSeePhoneNumber } from '../users/users.service.js';
 
 export class ConversationsService {
   async getConversations(userId: string, includeArchived = false) {
@@ -35,6 +38,15 @@ export class ConversationsService {
         },
       },
     });
+
+    const myFriendIds = new Set(
+      (
+        await prisma.friendship.findMany({
+          where: { userId },
+          select: { friendId: true },
+        })
+      ).map((f) => f.friendId)
+    );
 
     const results: any[] = [];
     for (const p of participants) {
@@ -86,11 +98,17 @@ export class ConversationsService {
           joinedAt: cp.joinedAt.toISOString(),
           user: {
             id: cp.user.id,
+            phoneNumber:
+              cp.userId === userId ||
+              canViewerSeePhoneNumber(cp.user.profile?.phoneNumberPrivacy, myFriendIds.has(cp.userId))
+                ? cp.user.phoneNumber
+                : null,
             profile: cp.user.profile
               ? {
                   ...cp.user.profile,
                   lastSeenAt: cp.user.profile.lastSeenAt?.toISOString() || null,
                   lastSeenPrivacy: cp.user.profile.lastSeenPrivacy as any,
+                  phoneNumberPrivacy: ((cp.user.profile.phoneNumberPrivacy as any) || 'FRIENDS_ONLY'),
                 }
               : null,
           },
@@ -146,6 +164,15 @@ export class ConversationsService {
     }
 
     const conv = participant.conversation;
+    const myFriendIds = new Set(
+      (
+        await prisma.friendship.findMany({
+          where: { userId },
+          select: { friendId: true },
+        })
+      ).map((f) => f.friendId)
+    );
+
     return {
       id: conv.id,
       type: conv.type as ConversationType,
@@ -163,11 +190,17 @@ export class ConversationsService {
         joinedAt: cp.joinedAt.toISOString(),
         user: {
           id: cp.user.id,
+          phoneNumber:
+            cp.userId === userId ||
+            canViewerSeePhoneNumber(cp.user.profile?.phoneNumberPrivacy, myFriendIds.has(cp.userId))
+              ? cp.user.phoneNumber
+              : null,
           profile: cp.user.profile
             ? {
                 ...cp.user.profile,
                 lastSeenAt: cp.user.profile.lastSeenAt?.toISOString() || null,
                 lastSeenPrivacy: cp.user.profile.lastSeenPrivacy as any,
+                phoneNumberPrivacy: ((cp.user.profile.phoneNumberPrivacy as any) || 'FRIENDS_ONLY'),
               }
             : null,
         },
@@ -236,6 +269,140 @@ export class ConversationsService {
     });
 
     return this.getConversation(userId, conversation.id);
+  }
+
+  /**
+   * Permanently deletes a conversation for ALL participants with ZERO backup or record,
+   * including all messages, encrypted envelopes, attachments, MediaObjects, and physical media files.
+   */
+  async deleteConversationPermanently(
+    userId: string,
+    conversationId: string,
+    extraMediaUrls: string[] = []
+  ): Promise<{ deletedConversationId: string; deletedMediaCount: number; participantIds: string[] }> {
+    const conv = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      include: {
+        participants: { select: { userId: true } },
+        groupMembers: { select: { userId: true, role: true } },
+      },
+    });
+
+    if (!conv) {
+      const err: any = new Error('Conversation not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const participantIds = conv.participants.map((p) => p.userId);
+    if (!participantIds.includes(userId)) {
+      const err: any = new Error('Access denied: not a participant in this conversation');
+      err.statusCode = 403;
+      throw err;
+    }
+
+    if (conv.type === ConversationType.GROUP) {
+      const membership = conv.groupMembers.find((gm) => gm.userId === userId);
+      if (membership && membership.role !== 'ADMIN') {
+        const err: any = new Error('Only a group admin can permanently delete a group for everyone');
+        err.statusCode = 403;
+        throw err;
+      }
+    }
+
+    // 1. Gather all media attachments & storage keys tied to messages in this conversation
+    const attachments = await prisma.messageAttachment.findMany({
+      where: { message: { conversationId } },
+      select: { url: true, storageKey: true },
+    });
+
+    const storageTargets = new Set<string>();
+    const urlTargets = new Set<string>();
+    for (const att of attachments) {
+      if (att.storageKey) storageTargets.add(att.storageKey);
+      if (att.url) urlTargets.add(att.url);
+    }
+
+    // Include any client-reported E2EE media pointers belonging to participants of this conversation
+    const cleanExtraUrls = (Array.isArray(extraMediaUrls) ? extraMediaUrls : []).filter(
+      (u): u is string => typeof u === 'string' && u.length > 0
+    );
+    if (cleanExtraUrls.length > 0) {
+      const matchingMediaObjects = await prisma.mediaObject.findMany({
+        where: {
+          uploaderId: { in: participantIds },
+          OR: [{ url: { in: cleanExtraUrls } }, { storageKey: { in: cleanExtraUrls } }],
+        },
+        select: { url: true, storageKey: true },
+      });
+      for (const mo of matchingMediaObjects) {
+        if (mo.storageKey) storageTargets.add(mo.storageKey);
+        if (mo.url) urlTargets.add(mo.url);
+      }
+    }
+
+    if (urlTargets.size > 0 || storageTargets.size > 0) {
+      const linkedMediaObjects = await prisma.mediaObject.findMany({
+        where: {
+          uploaderId: { in: participantIds },
+          OR: [
+            ...(urlTargets.size > 0 ? [{ url: { in: Array.from(urlTargets) } }] : []),
+            ...(storageTargets.size > 0 ? [{ storageKey: { in: Array.from(storageTargets) } }] : []),
+          ],
+        },
+        select: { id: true, url: true, storageKey: true },
+      });
+      for (const mo of linkedMediaObjects) {
+        if (mo.storageKey) storageTargets.add(mo.storageKey);
+        if (mo.url) urlTargets.add(mo.url);
+      }
+    }
+
+    // 2. Hard-delete conversation, call records, and MediaObject records atomically
+    await prisma.$transaction(async (tx) => {
+      if (urlTargets.size > 0 || storageTargets.size > 0) {
+        await tx.mediaObject.deleteMany({
+          where: {
+            uploaderId: { in: participantIds },
+            OR: [
+              ...(urlTargets.size > 0 ? [{ url: { in: Array.from(urlTargets) } }] : []),
+              ...(storageTargets.size > 0 ? [{ storageKey: { in: Array.from(storageTargets) } }] : []),
+            ],
+          },
+        });
+      }
+
+      await tx.callRecord.deleteMany({
+        where: { conversationId },
+      });
+
+      await tx.conversation.delete({
+        where: { id: conversationId },
+      });
+    });
+
+    // 3. Delete all physical files from local /uploads or S3/R2
+    const allFilesToDelete = Array.from(new Set([...storageTargets, ...urlTargets]));
+    for (const fileTarget of allFilesToDelete) {
+      await storageService.deleteFile(fileTarget).catch(() => {});
+    }
+
+    // 4. Notify all participants across all connected devices to purge local caches & UI immediately
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      for (const pid of participantIds) {
+        socketServer.emitToUser(pid, SOCKET_EVENTS.CONVERSATION_DELETED_PERMANENTLY, {
+          conversationId,
+          deletedByUserId: userId,
+        });
+      }
+    }
+
+    return {
+      deletedConversationId: conversationId,
+      deletedMediaCount: allFilesToDelete.length,
+      participantIds,
+    };
   }
 }
 

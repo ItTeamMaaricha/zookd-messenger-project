@@ -11,7 +11,7 @@ import {
 import { useRouter, useFocusEffect } from 'expo-router';
 import { apiClient, socketManager } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
-import { Conversation, ConversationType, Message, MessageStatus, MessageType, ThemePalette } from '@messenger/shared';
+import { Conversation, ConversationType, Message, MessageStatus, MessageType, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
 import { MessageSquarePlus, Search, Check, CheckCheck } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
 import { mobileE2ee } from '../../lib/e2eeMobile';
@@ -101,6 +101,12 @@ export default function ChatsScreen() {
         }))
       );
     });
+    const unConvDeleted = socketManager.on(
+      SOCKET_EVENTS.CONVERSATION_DELETED_PERMANENTLY,
+      ({ conversationId }: { conversationId: string }) => {
+        setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+      }
+    );
 
     return () => {
       unNew();
@@ -112,6 +118,7 @@ export default function ChatsScreen() {
       unTypingStop();
       unOnline();
       unOffline();
+      unConvDeleted();
     };
   }, [user?.id]);
 

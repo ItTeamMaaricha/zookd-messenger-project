@@ -49,5 +49,9 @@ router.get('/search', (req, res, next) => {
   usersController.searchUsers(req, res, next);
 });
 
+router.get('/:id/profile', (req, res) => {
+  usersController.getUserProfile(req, res);
+});
+
 export const userRoutes = router;
 

@@ -297,6 +297,20 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  async getUserProfile(userId: string): Promise<
+    ApiResponse<{
+      id: string;
+      phoneNumber: string | null;
+      isFriend: boolean;
+      isBlockedByMe: boolean;
+      hasBlockedMe: boolean;
+      profile: UserProfile | null;
+    }>
+  > {
+    const res = await this.http.get(`/users/${userId}/profile`);
+    return res.data;
+  }
+
   // Friends & Relationship endpoints
   async getFriends(): Promise<ApiResponse<{ friends: Friendship[]; count: number; maxLimit: number }>> {
     const res = await this.http.get('/friends');
@@ -338,6 +352,16 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  async blockUser(userId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/friends/blocks/${userId}`);
+    return res.data;
+  }
+
+  async unblockUser(userId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/friends/blocks/${userId}`);
+    return res.data;
+  }
+
   // Conversations & Messages
   async getConversations(includeArchived = false): Promise<ApiResponse<Conversation[]>> {
     const res = await this.http.get('/conversations', { params: { archived: includeArchived } });
@@ -351,6 +375,16 @@ export class MessengerApiClient {
 
   async createPrivateConversation(recipientId: string): Promise<ApiResponse<Conversation>> {
     const res = await this.http.post('/conversations/private', { recipientId });
+    return res.data;
+  }
+
+  async deleteConversationPermanently(
+    conversationId: string,
+    extraMediaUrls: string[] = []
+  ): Promise<ApiResponse<{ deletedConversationId: string; deletedMediaCount: number; participantIds: string[] }>> {
+    const res = await this.http.delete(`/conversations/${conversationId}/permanent`, {
+      data: { extraMediaUrls },
+    });
     return res.data;
   }
 

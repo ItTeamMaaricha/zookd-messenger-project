@@ -193,6 +193,31 @@ export class MobileE2eeManager {
     await setSecureJson(cacheKey, cache);
   }
 
+  async clearCachedDecryptedMessages(userId: string, keys: string[]): Promise<void> {
+    if (!keys.length) return;
+    const keySet = new Set(keys);
+    const cacheKey = `${CACHE_KEY_PREFIX}${userId}`;
+    const cache = {
+      ...(await getSecureJson<Record<string, E2eeEnvelopePayload>>(cacheKey, {})),
+    };
+    let changed = false;
+    for (const entryKey of Object.keys(cache)) {
+      const baseKey = entryKey.split('@')[0];
+      if (keySet.has(entryKey) || keySet.has(baseKey)) {
+        const entry = cache[entryKey];
+        if (entry?.media) {
+          const blobKey = `${entry.media.url}:${entry.media.ciphertextSha256B64}`;
+          this.decryptedUriCache.delete(blobKey);
+        }
+        delete cache[entryKey];
+        changed = true;
+      }
+    }
+    if (changed) {
+      await setSecureJson(cacheKey, cache);
+    }
+  }
+
   async encryptMessageForConversation(
     api: MessengerApiClient,
     userId: string,

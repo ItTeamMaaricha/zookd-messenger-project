@@ -233,6 +233,30 @@ export const App: React.FC = () => {
       if (peerId) updatePeerOnline(peerId, false);
     });
 
+    const unConvDeleted = socket.on(
+      SOCKET_EVENTS.CONVERSATION_DELETED_PERMANENTLY,
+      ({ conversationId, deletedByUserId }: { conversationId: string; deletedByUserId?: string }) => {
+        setConversations((prev) => prev.filter((c) => c.id !== conversationId));
+        if (conversationId === activeConversationId) {
+          setMessages((prev) => {
+            if (user?.id) {
+              const keys: string[] = [];
+              for (const m of prev) {
+                keys.push(m.id);
+                if (m.clientGeneratedId) keys.push(m.clientGeneratedId);
+              }
+              webE2ee.clearCachedDecryptedMessages(user.id, keys);
+            }
+            return [];
+          });
+          setActiveConversationId(null);
+        }
+        if (deletedByUserId !== user?.id) {
+          showNotice('Conversation and shared files were permanently deleted', 'info');
+        }
+      }
+    );
+
     return () => {
       unNew();
       unEdit();
@@ -243,6 +267,7 @@ export const App: React.FC = () => {
       unRead();
       unOnline();
       unOffline();
+      unConvDeleted();
     };
   }, [socket, activeConversationId, user?.id]);
 
@@ -535,6 +560,14 @@ export const App: React.FC = () => {
         onPinMessage={handlePinMessage}
         onStarMessage={handleStarMessage}
         onForwardMessage={handleForwardMessage}
+        onConversationDeleted={(convId) => {
+          setConversations((prev) => prev.filter((c) => c.id !== convId));
+          if (activeConversationId === convId) {
+            setMessages([]);
+            setActiveConversationId(null);
+          }
+          showNotice('Conversation and shared files permanently deleted', 'info');
+        }}
       />
 
       {/* Modals & Audio Call Overlay */}

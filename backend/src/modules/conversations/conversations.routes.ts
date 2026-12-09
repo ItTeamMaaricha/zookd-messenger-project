@@ -25,5 +25,9 @@ router.get('/:id', (req, res, next) => {
   conversationsController.getConversation(req, res, next);
 });
 
+router.delete('/:id/permanent', (req, res) => {
+  conversationsController.deleteConversationPermanently(req, res);
+});
+
 export const conversationRoutes = router;
 

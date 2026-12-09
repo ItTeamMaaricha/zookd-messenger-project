@@ -74,6 +74,16 @@ export class UsersController {
     }
   }
 
+  async getUserProfile(req: Request, res: Response): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const profile = await usersService.getUserProfile(req.user!.id, id);
+      res.status(200).json({ success: true, data: profile });
+    } catch (err: any) {
+      res.status(err?.statusCode || 400).json({ success: false, message: err.message });
+    }
+  }
+
   async registerPushToken(req: Request, res: Response): Promise<void> {
     try {
       const { token, platform } = req.body;

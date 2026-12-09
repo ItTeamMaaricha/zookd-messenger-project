@@ -139,6 +139,32 @@ export class WebE2eeManager {
     saveJson(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, cache);
   }
 
+  public clearCachedDecryptedMessages(userId: string, keys: string[]): void {
+    if (!keys.length) return;
+    const keySet = new Set(keys);
+    const cache = loadJson<Record<string, E2eeEnvelopePayload>>(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, {});
+    let changed = false;
+    for (const entryKey of Object.keys(cache)) {
+      const baseKey = entryKey.split('@')[0];
+      if (keySet.has(entryKey) || keySet.has(baseKey)) {
+        const entry = cache[entryKey];
+        if (entry?.media) {
+          const blobKey = `${entry.media.url}:${entry.media.ciphertextSha256B64}`;
+          const objUrl = this.decryptedBlobCache.get(blobKey);
+          if (objUrl) {
+            URL.revokeObjectURL(objUrl);
+            this.decryptedBlobCache.delete(blobKey);
+          }
+        }
+        delete cache[entryKey];
+        changed = true;
+      }
+    }
+    if (changed) {
+      saveJson(`${STORAGE_DECRYPTED_CACHE_PREFIX}${userId}`, cache);
+    }
+  }
+
   async encryptMessageForConversation(
     api: MessengerApiClient,
     userId: string,

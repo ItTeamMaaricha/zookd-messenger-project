@@ -31,6 +31,21 @@ export class ConversationsController {
       res.status(400).json({ success: false, message: err.message });
     }
   }
+
+  async deleteConversationPermanently(req: Request, res: Response): Promise<void> {
+    try {
+      const id = req.params.id as string;
+      const extraMediaUrls = Array.isArray(req.body?.extraMediaUrls) ? req.body.extraMediaUrls : [];
+      const data = await conversationsService.deleteConversationPermanently(
+        req.user!.id,
+        id,
+        extraMediaUrls
+      );
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(err?.statusCode || 400).json({ success: false, message: err.message });
+    }
+  }
 }
 
 export const conversationsController = new ConversationsController();

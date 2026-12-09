@@ -370,6 +370,66 @@ export class UsersService {
     return results;
   }
 
+  async getUserProfile(viewerId: string, targetUserId: string) {
+    const [target, friendship, blockByMe, blockByTarget] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: targetUserId },
+        include: { profile: true },
+      }),
+      prisma.friendship.findFirst({
+        where: { userId: viewerId, friendId: targetUserId },
+        select: { id: true },
+      }),
+      prisma.blockedUser.findUnique({
+        where: { blockerId_blockedId: { blockerId: viewerId, blockedId: targetUserId } },
+        select: { id: true },
+      }),
+      prisma.blockedUser.findUnique({
+        where: { blockerId_blockedId: { blockerId: targetUserId, blockedId: viewerId } },
+        select: { id: true },
+      }),
+    ]);
+
+    if (!target) {
+      const err: any = new Error('User not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    const isSelf = viewerId === targetUserId;
+    const isFriend = Boolean(friendship);
+    const canSeePhone = isSelf || canViewerSeePhoneNumber(target.profile?.phoneNumberPrivacy, isFriend);
+
+    const lastSeenPrivacy = target.profile?.lastSeenPrivacy || 'EVERYONE';
+    const canSeeLastSeen =
+      isSelf ||
+      lastSeenPrivacy === 'EVERYONE' ||
+      (lastSeenPrivacy === 'FRIENDS_ONLY' && isFriend);
+    const canSeeOnline = isSelf || (target.profile?.isOnlineVisible ?? true);
+
+    return {
+      id: target.id,
+      phoneNumber: canSeePhone ? target.phoneNumber : null,
+      isFriend,
+      isBlockedByMe: Boolean(blockByMe),
+      hasBlockedMe: Boolean(blockByTarget),
+      profile: target.profile
+        ? {
+            displayName: target.profile.displayName,
+            username: target.profile.username,
+            bio: target.profile.bio,
+            avatarUrl: target.profile.avatarUrl,
+            isOnline: canSeeOnline ? target.profile.isOnline : false,
+            lastSeenAt: canSeeLastSeen ? target.profile.lastSeenAt?.toISOString() || null : null,
+            isOnlineVisible: target.profile.isOnlineVisible,
+            lastSeenPrivacy: target.profile.lastSeenPrivacy as any,
+            phoneNumberPrivacy: ((target.profile.phoneNumberPrivacy as any) || 'FRIENDS_ONLY'),
+            readReceiptsEnabled: target.profile.readReceiptsEnabled,
+          }
+        : null,
+    };
+  }
+
   async registerPushToken(userId: string, token: string, platform: string): Promise<void> {
     await prisma.pushToken.upsert({
       where: { token },

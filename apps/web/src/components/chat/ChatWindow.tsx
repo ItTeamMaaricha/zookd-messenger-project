@@ -14,6 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { webE2ee } from '../../lib/e2eeClient';
 import { BrandLogo, BRAND_CONFIG } from '../brand/BrandLogo';
+import { ContactProfileModal } from './ContactProfileModal';
 import {
   Phone,
   Archive,
@@ -62,6 +63,7 @@ interface ChatWindowProps {
   onPinMessage: (messageId: string, pinned: boolean) => Promise<void>;
   onStarMessage: (messageId: string, starred: boolean) => Promise<void>;
   onForwardMessage: (targetConversationId: string, payload: E2eeEnvelopePayload, sourceMessage: Message) => Promise<void>;
+  onConversationDeleted?: (conversationId: string) => void;
 }
 
 const DEFAULT_VOICE_BARS = [
@@ -614,6 +616,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onPinMessage,
   onStarMessage,
   onForwardMessage,
+  onConversationDeleted,
 }) => {
   const { user, api } = useAuth();
   const { initiateAudioCall, initiateGroupAudioCall, socket } = useSocket();
@@ -635,6 +638,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   } | null>(null);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
+  const [showContactProfile, setShowContactProfile] = useState(false);
 
   // Encrypted upload state
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -685,6 +689,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     setSearchQuery('');
     setChatError(null);
     setDeletingTarget(null);
+    setShowContactProfile(false);
+    setShowSafetyModal(false);
   }, [conversation?.id]);
 
   const apiBaseUrl = (api.http.defaults.baseURL as string) || '';
@@ -1077,20 +1083,20 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       <div className="h-[60px] px-4 bg-wa-bg-header border-b border-wa-border flex items-center justify-between z-10 select-none shrink-0">
         <div
           className="flex items-center gap-3.5 cursor-pointer min-w-0"
-          onClick={() => !isGroup && openSafetyVerification()}
-          title={!isGroup ? 'Verify E2EE safety number' : undefined}
+          onClick={() => !isGroup && setShowContactProfile(true)}
+          title={!isGroup ? 'View contact info, media & privacy' : undefined}
         >
           <div className="relative">
             <div className="w-10 h-10 rounded-full bg-[#6b7c85] flex items-center justify-center text-white font-medium overflow-hidden text-base">
               {isGroup ? (
                 conversation.avatarUrl ? (
-                  <img src={conversation.avatarUrl} alt="" className="w-full h-full object-cover" />
+                  <img src={api.resolveMediaUrl(conversation.avatarUrl)} alt="" className="w-full h-full object-cover" />
                 ) : (
                   'G'
                 )
               ) : otherParticipant?.user?.profile?.avatarUrl ? (
                 <img
-                  src={otherParticipant.user.profile.avatarUrl}
+                  src={api.resolveMediaUrl(otherParticipant.user.profile.avatarUrl)}
                   alt=""
                   className="w-full h-full object-cover"
                 />
@@ -1790,6 +1796,27 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Contact Profile Modal */}
+      {!isGroup && otherParticipant && (
+        <ContactProfileModal
+          isOpen={showContactProfile}
+          onClose={() => setShowContactProfile(false)}
+          targetUserId={otherParticipant.userId}
+          conversation={conversation}
+          messages={messages}
+          decryptedMap={decryptedMap}
+          onStartCall={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
+          onSearchInChat={() => {
+            setShowSearch(true);
+            setSearchQuery('');
+          }}
+          onArchiveToggle={() => onArchiveToggle(conversation.id, !!conversation.isArchived)}
+          onConversationDeleted={(convId) => {
+            onConversationDeleted?.(convId);
+          }}
+        />
       )}
 
       {/* Safety Number Verification Modal */}

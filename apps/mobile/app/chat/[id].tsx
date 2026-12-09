@@ -31,8 +31,10 @@ import {
   MessageType,
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
   MESSAGE_EDIT_WINDOW_MINUTES,
+  SOCKET_EVENTS,
   ThemePalette,
 } from '@messenger/shared';
+import { ContactProfileModal } from '../../components/ContactProfileModal';
 import {
   ArrowLeft,
   Phone,
@@ -683,6 +685,7 @@ export default function ChatScreen() {
   } | null>(null);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
+  const [showContactProfile, setShowContactProfile] = useState(false);
   const [showAttachSheet, setShowAttachSheet] = useState(false);
 
   // Voice recording states (Native expo-av + Web MediaRecorder)
@@ -883,6 +886,28 @@ export default function ChatScreen() {
       }
     });
 
+    const unConvDeleted = socketManager.on(
+      SOCKET_EVENTS.CONVERSATION_DELETED_PERMANENTLY,
+      ({ conversationId }: { conversationId: string }) => {
+        if (conversationId === id) {
+          setMessages((prev) => {
+            if (user?.id) {
+              const keys: string[] = [];
+              for (const m of prev) {
+                keys.push(m.id);
+                if (m.clientGeneratedId) keys.push(m.clientGeneratedId);
+              }
+              mobileE2ee.clearCachedDecryptedMessages(user.id, keys).catch(() => {});
+            }
+            return [];
+          });
+          setShowContactProfile(false);
+          setShowSafetyModal(false);
+          router.replace('/(tabs)');
+        }
+      }
+    );
+
     return () => {
       socketManager.leaveConversation(id);
       unReconnect();
@@ -897,6 +922,7 @@ export default function ChatScreen() {
       unOffline();
       unTypingStart();
       unTypingStop();
+      unConvDeleted();
       if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
@@ -1406,11 +1432,18 @@ export default function ChatScreen() {
 
           <TouchableOpacity
             style={styles.headerProfileTouch}
-            onPress={() => !isGroup && openSafetyVerification()}
+            onPress={() => !isGroup && setShowContactProfile(true)}
             activeOpacity={0.7}
           >
             <View style={styles.avatar}>
-              <Text style={styles.avatarText}>{title[0]?.toUpperCase() || 'U'}</Text>
+              {!isGroup && otherParticipant?.user?.profile?.avatarUrl ? (
+                <Image
+                  source={{ uri: apiClient.resolveMediaUrl(otherParticipant.user.profile.avatarUrl) }}
+                  style={{ width: '100%', height: '100%', borderRadius: 20 }}
+                />
+              ) : (
+                <Text style={styles.avatarText}>{title[0]?.toUpperCase() || 'U'}</Text>
+              )}
               {isOnline && <View style={styles.onlineBadge} />}
             </View>
 
@@ -2146,6 +2179,28 @@ export default function ChatScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Contact Profile Sheet */}
+      {!isGroup && otherParticipant ? (
+        <ContactProfileModal
+          visible={showContactProfile}
+          onClose={() => setShowContactProfile(false)}
+          targetUserId={otherParticipant.userId}
+          conversation={conversation}
+          messages={messages}
+          decryptedMap={decryptedMap}
+          onStartCall={handleCall}
+          onSearchInChat={() => {
+            setShowSearch(true);
+            setSearchQuery('');
+          }}
+          onArchiveToggle={handleToggleArchive}
+          onConversationDeleted={() => {
+            setMessages([]);
+            router.replace('/(tabs)');
+          }}
+        />
+      ) : null}
 
       {/* Safety Number Verification Modal */}
       <Modal
