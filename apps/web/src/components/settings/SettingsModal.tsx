@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import {
@@ -6,6 +6,9 @@ import {
   MAX_FRIENDS_LIMIT,
   UserDevice,
 } from '@messenger/shared';
+
+const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
+import { AvatarCropModal } from './AvatarCropModal';
 import {
   Settings,
   User,
@@ -23,6 +26,7 @@ import {
   ChevronRight,
   ArrowLeft,
   UserCog,
+  Camera,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -55,9 +59,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   const [activePage, setActivePage] = useState<SettingsPage>('menu');
   const [displayName, setDisplayName] = useState(user?.profile?.displayName || '');
+  const [username, setUsername] = useState(user?.profile?.username || '');
   const [bio, setBio] = useState(user?.profile?.bio || '');
   const [saving, setSaving] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [appearanceSaved, setAppearanceSaved] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
 
@@ -87,7 +96,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     if (isOpen) {
       setActivePage('menu');
       setDisplayName(user?.profile?.displayName || '');
+      setUsername(user?.profile?.username || '');
       setBio(user?.profile?.bio || '');
+      setProfileError(null);
       setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
       setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
       setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
@@ -101,6 +112,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   }, [
     isOpen,
     user?.profile?.displayName,
+    user?.profile?.username,
     user?.profile?.bio,
     user?.profile?.lastSeenPrivacy,
     user?.profile?.isOnlineVisible,
@@ -147,16 +159,85 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSaving(true);
+    setProfileError(null);
     setProfileSaved(false);
+    const trimmedName = displayName.trim();
+    const normalizedUsername = username.trim().toLowerCase();
+    if (!trimmedName) {
+      setProfileError('Display name is required.');
+      return;
+    }
+    if (!USERNAME_PATTERN.test(normalizedUsername)) {
+      setProfileError('Username must be 3-30 alphanumeric characters or underscores.');
+      return;
+    }
+    setSaving(true);
     try {
-      await updateProfile({ displayName, bio });
+      await updateProfile({
+        displayName: trimmedName,
+        username: normalizedUsername,
+        bio: bio.trim(),
+      });
+      setUsername(normalizedUsername);
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
-      alert(err.message || 'Failed to update profile');
+      setProfileError(err?.message || 'Failed to update profile');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAvatarFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setProfileError('Please select a valid image file.');
+      return;
+    }
+    setProfileError(null);
+    const objectUrl = URL.createObjectURL(file);
+    setCropImageSrc(objectUrl);
+  };
+
+  const handleSaveCroppedAvatar = async (blob: Blob) => {
+    setAvatarUploading(true);
+    setProfileError(null);
+    try {
+      const formData = new FormData();
+      formData.append('file', blob, `avatar_${Date.now()}.jpg`);
+      formData.append('isEncrypted', 'false');
+      formData.append('originalName', `avatar_${Date.now()}.jpg`);
+      formData.append('mimeType', 'image/jpeg');
+
+      const uploadRes = await api.uploadAvatar(formData);
+      if (!uploadRes.success || !uploadRes.data?.url) {
+        throw new Error(uploadRes.message || 'Avatar upload failed');
+      }
+      await updateProfile({ avatarUrl: uploadRes.data.url });
+      if (cropImageSrc) URL.revokeObjectURL(cropImageSrc);
+      setCropImageSrc(null);
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 1800);
+    } catch (err: any) {
+      setProfileError(err?.message || 'Failed to update profile photo');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarUploading(true);
+    setProfileError(null);
+    try {
+      await updateProfile({ avatarUrl: null });
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 1800);
+    } catch (err: any) {
+      setProfileError(err?.message || 'Failed to remove profile photo');
+    } finally {
+      setAvatarUploading(false);
     }
   };
 
@@ -278,7 +359,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 >
                   <div className="w-14 h-14 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-xl text-white overflow-hidden shadow-md shrink-0">
                     {user?.profile?.avatarUrl ? (
-                      <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
+                      <img
+                        src={api.resolveMediaUrl(user.profile.avatarUrl)}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
                     ) : (
                       user?.profile?.displayName?.[0]?.toUpperCase() || 'U'
                     )}
@@ -325,25 +410,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             {/* SUB-PAGE: PROFILE */}
             {activePage === 'profile' && (
               <form onSubmit={handleSaveProfile} className="space-y-4">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleAvatarFileSelected}
+                  className="hidden"
+                />
+
                 <div className="flex items-center gap-4 p-4 rounded-xl bg-wa-bg-header border border-wa-border">
-                  <div className="w-16 h-16 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-2xl text-white overflow-hidden shadow-md shrink-0">
-                    {user?.profile?.avatarUrl ? (
-                      <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      user?.profile?.displayName?.[0]?.toUpperCase() || 'U'
-                    )}
+                  <div className="relative shrink-0">
+                    <div className="w-18 h-18 w-[72px] h-[72px] rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-2xl text-white overflow-hidden shadow-md">
+                      {user?.profile?.avatarUrl ? (
+                        <img
+                          src={api.resolveMediaUrl(user.profile.avatarUrl)}
+                          alt=""
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        user?.profile?.displayName?.[0]?.toUpperCase() || 'U'
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={avatarUploading}
+                      onClick={() => fileInputRef.current?.click()}
+                      title="Change profile photo"
+                      className="absolute -bottom-1 -right-1 w-7 h-7 rounded-full bg-wa-green hover:bg-wa-green-dark text-white flex items-center justify-center shadow-md border-2 border-wa-bg-header"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <div>
-                    <h4 className="font-medium text-wa-text-primary">{user?.profile?.displayName}</h4>
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-medium text-wa-text-primary truncate">{user?.profile?.displayName}</h4>
                     <p className="text-xs text-wa-text-secondary">@{user?.profile?.username}</p>
                     <p className="text-xs text-wa-green font-mono mt-0.5">{user?.phoneNumber}</p>
+                    <div className="flex items-center gap-3 mt-2">
+                      <button
+                        type="button"
+                        disabled={avatarUploading}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-[11px] font-medium text-wa-green hover:underline"
+                      >
+                        {avatarUploading ? 'Uploading...' : 'Change Photo'}
+                      </button>
+                      {user?.profile?.avatarUrl && (
+                        <button
+                          type="button"
+                          disabled={avatarUploading}
+                          onClick={handleRemoveAvatar}
+                          className="text-[11px] font-medium text-rose-500 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                {profileError && (
+                  <div className="p-3 bg-rose-500/15 border border-rose-500/30 rounded-lg text-xs text-rose-500">
+                    {profileError}
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-medium text-wa-text-secondary mb-1">Your Name</label>
                   <input
                     type="text"
+                    required
+                    maxLength={50}
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
@@ -351,9 +487,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 </div>
 
                 <div>
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-1">Username</label>
+                  <div className="flex items-center bg-wa-bg-header border border-wa-border rounded-lg overflow-hidden focus-within:border-wa-green">
+                    <span className="pl-3.5 pr-1 text-sm text-wa-text-secondary select-none">@</span>
+                    <input
+                      type="text"
+                      required
+                      maxLength={30}
+                      value={username}
+                      onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                      placeholder="username"
+                      className="w-full pr-3.5 py-2.5 bg-transparent text-sm text-wa-text-primary focus:outline-none"
+                    />
+                  </div>
+                  <p className="text-[10px] text-wa-text-secondary mt-1">
+                    3–30 lowercase letters, numbers, or underscores.
+                  </p>
+                </div>
+
+                <div>
                   <label className="block text-xs font-medium text-wa-text-secondary mb-1">About</label>
                   <input
                     type="text"
+                    maxLength={250}
                     value={bio}
                     onChange={(e) => setBio(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
@@ -690,6 +846,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           </div>
         </div>
       </div>
+
+      {/* AVATAR CROP & POSITION MODAL */}
+      {cropImageSrc && (
+        <AvatarCropModal
+          imageSrc={cropImageSrc}
+          onCancel={() => {
+            URL.revokeObjectURL(cropImageSrc);
+            setCropImageSrc(null);
+          }}
+          onSave={handleSaveCroppedAvatar}
+        />
+      )}
 
       {/* MASTER ACCOUNT DELETION CONFIRMATION MODAL */}
       {showDeleteModal && (

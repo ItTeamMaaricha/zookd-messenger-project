@@ -9,7 +9,10 @@ import {
   ScrollView,
   Switch,
   BackHandler,
+  Image,
+  Platform,
 } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import { apiClient } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
 import {
@@ -18,8 +21,11 @@ import {
   ThemePalette,
   UserDevice,
 } from '@messenger/shared';
+
+const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
 import { useMobileTheme } from '../../lib/theme';
 import { showAlert } from '../../lib/alert';
+import { AvatarCropModal } from '../../components/AvatarCropModal';
 import {
   Check,
   Moon,
@@ -34,6 +40,7 @@ import {
   ArrowLeft,
   AlertOctagon,
   LogOut,
+  Camera,
 } from 'lucide-react-native';
 
 type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'devices' | 'account';
@@ -71,9 +78,13 @@ export default function SettingsScreen() {
 
   // Profile, Privacy & Linked E2EE Devices state
   const [displayName, setDisplayName] = useState(user?.profile?.displayName || '');
+  const [username, setUsername] = useState(user?.profile?.username || '');
   const [bio, setBio] = useState(user?.profile?.bio || '');
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileSaved, setProfileSaved] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const [cropTarget, setCropTarget] = useState<{ uri: string; width: number; height: number } | null>(null);
 
   const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
     user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY'
@@ -88,6 +99,7 @@ export default function SettingsScreen() {
 
   useEffect(() => {
     setDisplayName(user?.profile?.displayName || '');
+    setUsername(user?.profile?.username || '');
     setBio(user?.profile?.bio || '');
     setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
     setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
@@ -117,17 +129,113 @@ export default function SettingsScreen() {
   }, []);
 
   const handleSaveProfile = async () => {
-    setSavingProfile(true);
+    setProfileError(null);
     setProfileSaved(false);
+    const trimmedName = displayName.trim();
+    const normalizedUsername = username.trim().toLowerCase();
+    if (!trimmedName) {
+      setProfileError('Display name is required.');
+      return;
+    }
+    if (!USERNAME_PATTERN.test(normalizedUsername)) {
+      setProfileError('Username must be 3-30 alphanumeric characters or underscores.');
+      return;
+    }
+
+    setSavingProfile(true);
     try {
-      await apiClient.updateProfile({ displayName: displayName.trim(), bio: bio.trim() });
+      await apiClient.updateProfile({
+        displayName: trimmedName,
+        username: normalizedUsername,
+        bio: bio.trim(),
+      });
+      await refreshUser();
+      setUsername(normalizedUsername);
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 1800);
+    } catch (err: any) {
+      setProfileError(err?.message || 'Failed to update profile');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const handlePickAvatar = async () => {
+    setProfileError(null);
+    try {
+      if (Platform.OS !== 'web') {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          showAlert('Permission Required', 'Please allow photo library access to choose a profile image.');
+          return;
+        }
+      }
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: false,
+        quality: 1,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      setCropTarget({
+        uri: asset.uri,
+        width: asset.width || 1000,
+        height: asset.height || 1000,
+      });
+    } catch (err: any) {
+      setProfileError(err?.message || 'Unable to open photo picker');
+    }
+  };
+
+  const handleSaveCroppedAvatar = async (croppedUri: string) => {
+    setAvatarUploading(true);
+    setProfileError(null);
+    try {
+      const formData = new FormData();
+      const fileName = `avatar_${Date.now()}.jpg`;
+      if (Platform.OS === 'web') {
+        const resp = await fetch(croppedUri);
+        const blob = await resp.blob();
+        formData.append('file', blob, fileName);
+      } else {
+        formData.append('file', {
+          uri: croppedUri,
+          name: fileName,
+          type: 'image/jpeg',
+        } as any);
+      }
+      formData.append('isEncrypted', 'false');
+      formData.append('originalName', fileName);
+      formData.append('mimeType', 'image/jpeg');
+
+      const uploadRes = await apiClient.uploadAvatar(formData);
+      if (!uploadRes.success || !uploadRes.data?.url) {
+        throw new Error(uploadRes.message || 'Avatar upload failed');
+      }
+      await apiClient.updateProfile({ avatarUrl: uploadRes.data.url });
+      await refreshUser();
+      setCropTarget(null);
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 1800);
+    } catch (err: any) {
+      setProfileError(err?.message || 'Failed to upload profile photo');
+    } finally {
+      setAvatarUploading(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarUploading(true);
+    setProfileError(null);
+    try {
+      await apiClient.updateProfile({ avatarUrl: null });
       await refreshUser();
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
-      showAlert('Profile Error', err?.message || 'Failed to update profile');
+      setProfileError(err?.message || 'Failed to remove profile photo');
     } finally {
-      setSavingProfile(false);
+      setAvatarUploading(false);
     }
   };
 
@@ -264,9 +372,16 @@ export default function SettingsScreen() {
               onPress={() => setActivePage('profile')}
             >
               <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}
-                </Text>
+                {user?.profile?.avatarUrl ? (
+                  <Image
+                    source={{ uri: apiClient.resolveMediaUrl(user.profile.avatarUrl) }}
+                    style={styles.avatarImg}
+                  />
+                ) : (
+                  <Text style={styles.avatarText}>
+                    {user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}
+                  </Text>
+                )}
               </View>
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{user?.profile?.displayName || 'User'}</Text>
@@ -318,15 +433,46 @@ export default function SettingsScreen() {
         {activePage === 'profile' && (
           <View style={styles.sectionCard}>
             <View style={styles.profileBanner}>
-              <View style={styles.avatar}>
-                <Text style={styles.avatarText}>
-                  {user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}
-                </Text>
-              </View>
+              <TouchableOpacity
+                style={styles.avatarWrap}
+                onPress={handlePickAvatar}
+                disabled={avatarUploading}
+              >
+                <View style={styles.avatarLarge}>
+                  {user?.profile?.avatarUrl ? (
+                    <Image
+                      source={{ uri: apiClient.resolveMediaUrl(user.profile.avatarUrl) }}
+                      style={styles.avatarLargeImg}
+                    />
+                  ) : (
+                    <Text style={styles.avatarText}>
+                      {user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}
+                    </Text>
+                  )}
+                </View>
+                <View
+                  style={[styles.cameraBadge, { backgroundColor: palette.primaryColor.primary, borderColor: palette.bgHeader }]}
+                >
+                  <Camera color="#ffffff" size={13} />
+                </View>
+              </TouchableOpacity>
+
               <View style={{ flex: 1 }}>
                 <Text style={styles.name}>{user?.profile?.displayName}</Text>
                 <Text style={styles.username}>@{user?.profile?.username}</Text>
                 <Text style={styles.phone}>{user?.phoneNumber}</Text>
+                <View style={styles.photoActionsRow}>
+                  <TouchableOpacity onPress={handlePickAvatar} disabled={avatarUploading}>
+                    <Text style={[styles.photoActionText, { color: palette.primaryColor.primary }]}>
+                      {avatarUploading ? 'Uploading...' : 'Change Photo'}
+                    </Text>
+                  </TouchableOpacity>
+                  {Boolean(user?.profile?.avatarUrl) && (
+                    <TouchableOpacity onPress={handleRemoveAvatar} disabled={avatarUploading}>
+                      <Text style={[styles.photoActionText, { color: '#ef4444' }]}>Remove</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
               </View>
               {profileSaved && (
                 <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>
@@ -335,19 +481,44 @@ export default function SettingsScreen() {
               )}
             </View>
 
+            {profileError && (
+              <View style={styles.errorBanner}>
+                <Text style={styles.errorBannerText}>{profileError}</Text>
+              </View>
+            )}
+
             <Text style={styles.subLabel}>Display Name</Text>
             <TextInput
               style={styles.modalInput}
               value={displayName}
               onChangeText={setDisplayName}
+              maxLength={50}
               placeholder="Display Name"
               placeholderTextColor={palette.textSecondary}
             />
+
+            <Text style={styles.subLabel}>Username</Text>
+            <View style={styles.usernameInputWrap}>
+              <Text style={styles.atPrefix}>@</Text>
+              <TextInput
+                style={styles.usernameInput}
+                value={username}
+                onChangeText={(txt) => setUsername(txt.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                maxLength={30}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="username"
+                placeholderTextColor={palette.textSecondary}
+              />
+            </View>
+            <Text style={styles.helperHint}>3–30 lowercase letters, numbers, or underscores.</Text>
+
             <Text style={styles.subLabel}>Bio</Text>
             <TextInput
               style={styles.modalInput}
               value={bio}
               onChangeText={setBio}
+              maxLength={250}
               placeholder="Hey there! I am using Zookd Messenger."
               placeholderTextColor={palette.textSecondary}
             />
@@ -593,6 +764,19 @@ export default function SettingsScreen() {
         )}
       </ScrollView>
 
+      {/* Avatar Crop & Position Modal */}
+      {cropTarget && (
+        <AvatarCropModal
+          visible={Boolean(cropTarget)}
+          imageUri={cropTarget.uri}
+          imageWidth={cropTarget.width}
+          imageHeight={cropTarget.height}
+          palette={palette}
+          onCancel={() => setCropTarget(null)}
+          onSave={handleSaveCroppedAvatar}
+        />
+      )}
+
       {/* Master Deletion Modal */}
       <Modal visible={showDeleteModal} transparent animationType="slide">
         <View style={styles.modalBg}>
@@ -796,6 +980,87 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: '#6b7c85',
       justifyContent: 'center',
       alignItems: 'center',
+      overflow: 'hidden',
+    },
+    avatarImg: {
+      width: 52,
+      height: 52,
+      borderRadius: 26,
+    },
+    avatarWrap: {
+      position: 'relative',
+    },
+    avatarLarge: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: '#6b7c85',
+      justifyContent: 'center',
+      alignItems: 'center',
+      overflow: 'hidden',
+    },
+    avatarLargeImg: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+    },
+    cameraBadge: {
+      position: 'absolute',
+      bottom: -2,
+      right: -2,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      borderWidth: 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    photoActionsRow: {
+      flexDirection: 'row',
+      gap: 14,
+      marginTop: 6,
+    },
+    photoActionText: {
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    errorBanner: {
+      backgroundColor: 'rgba(239, 68, 68, 0.14)',
+      borderColor: 'rgba(239, 68, 68, 0.35)',
+      borderWidth: 0.5,
+      borderRadius: 8,
+      padding: 10,
+      marginBottom: 12,
+    },
+    errorBannerText: {
+      color: '#ef4444',
+      fontSize: 12,
+    },
+    usernameInputWrap: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: palette.bgPanel,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      borderRadius: 8,
+      paddingHorizontal: 12,
+      marginBottom: 4,
+    },
+    atPrefix: {
+      color: palette.textSecondary,
+      fontSize: 14,
+      marginRight: 4,
+    },
+    usernameInput: {
+      flex: 1,
+      paddingVertical: 12,
+      color: palette.textPrimary,
+      fontSize: 14,
+    },
+    helperHint: {
+      color: palette.textSecondary,
+      fontSize: 11,
+      marginBottom: 12,
     },
     avatarText: {
       color: '#ffffff',

@@ -27,7 +27,7 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
   openSettingsModal,
   unreadCount,
 }) => {
-  const { user } = useAuth();
+  const { user, api } = useAuth();
   const friendCount = user?.friendCount || 0;
 
   return (
@@ -118,7 +118,7 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
         >
           {user?.profile?.avatarUrl ? (
             <img
-              src={user.profile.avatarUrl}
+              src={api.resolveMediaUrl(user.profile.avatarUrl)}
               alt={user.profile.displayName}
               className="w-full h-full object-cover"
             />

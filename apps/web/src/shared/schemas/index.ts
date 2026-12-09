@@ -157,7 +157,15 @@ export const updateProfileSchema = z.object({
     .max(250, 'Bio cannot exceed 250 characters')
     .optional()
     .nullable(),
-  avatarUrl: z.string().url().optional().nullable(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === '' || val.startsWith('/uploads/') || /^https?:\/\//i.test(val),
+      { message: 'Invalid avatar URL' }
+    )
+    .optional()
+    .nullable(),
   isOnlineVisible: z.boolean().optional(),
   lastSeenPrivacy: z.enum(['EVERYONE', 'FRIENDS_ONLY', 'NOBODY']).optional(),
   readReceiptsEnabled: z.boolean().optional(),
@@ -299,7 +307,15 @@ export const createGroupSchema = z.object({
     .max(300, 'Description cannot exceed 300 characters')
     .optional()
     .nullable(),
-  avatarUrl: z.string().url().optional().nullable(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === '' || val.startsWith('/uploads/') || /^https?:\/\//i.test(val),
+      { message: 'Invalid avatar URL' }
+    )
+    .optional()
+    .nullable(),
   memberIds: z
     .array(z.string().uuid())
     .min(1, 'At least 1 friend must be added to create a group')
@@ -313,7 +329,15 @@ export const addGroupMemberSchema = z.object({
 export const updateGroupSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   description: z.string().trim().max(300).optional().nullable(),
-  avatarUrl: z.string().url().optional().nullable(),
+  avatarUrl: z
+    .string()
+    .trim()
+    .refine(
+      (val) => val === '' || val.startsWith('/uploads/') || /^https?:\/\//i.test(val),
+      { message: 'Invalid avatar URL' }
+    )
+    .optional()
+    .nullable(),
 });
 
 export const callInitiateSchema = z.object({

@@ -250,6 +250,28 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  resolveMediaUrl(rawUrl?: string | null): string {
+    if (!rawUrl) return '';
+    if (/^(https?:|blob:|data:|file:)/i.test(rawUrl)) return rawUrl;
+    const normalizedPath = rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`;
+    if (!this.baseURL || this.baseURL.startsWith('/')) {
+      return normalizedPath;
+    }
+    try {
+      const origin = new URL(this.baseURL).origin;
+      return `${origin}${normalizedPath}`;
+    } catch {
+      return normalizedPath;
+    }
+  }
+
+  async uploadAvatar(formData: FormData): Promise<ApiResponse<{ url: string; storageKey: string }>> {
+    const res = await this.http.post('/media/upload', formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+    return res.data;
+  }
+
   async updateAppearance(appearance: {
     themeMode?: 'DARK' | 'LIGHT' | 'SYSTEM';
     primaryColor?: string;
