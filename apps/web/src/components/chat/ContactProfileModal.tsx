@@ -210,7 +210,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
 
   const [mediaTab, setMediaTab] = useState<'media' | 'docs' | 'links'>('media');
   const [confirmPermanentDelete, setConfirmPermanentDelete] = useState(false);
-  const [copiedField, setCopiedField] = useState<'id' | 'username' | 'phone' | null>(null);
+  const [copiedField, setCopiedField] = useState<'username' | 'phone' | null>(null);
 
   const [showSafetyCode, setShowSafetyCode] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
@@ -332,7 +332,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
     ? 'online'
     : formatLastSeen(resolvedProfile?.lastSeenAt);
 
-  const handleCopy = (value: string, field: 'id' | 'username' | 'phone') => {
+  const handleCopy = (value: string, field: 'username' | 'phone') => {
     navigator.clipboard.writeText(value);
     setCopiedField(field);
     setTimeout(() => setCopiedField(null), 1500);
@@ -569,27 +569,6 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                 </button>
               </div>
             )}
-
-            <div className="p-4 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] uppercase tracking-wider text-wa-text-secondary mb-0.5">
-                  User ID
-                </p>
-                <p className="text-xs font-mono text-wa-text-secondary truncate">{targetUserId}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => handleCopy(targetUserId, 'id')}
-                className="p-2 rounded-lg hover:bg-wa-bg-active text-wa-text-secondary hover:text-wa-text-primary shrink-0"
-                title="Copy User ID"
-              >
-                {copiedField === 'id' ? (
-                  <Check className="w-4 h-4 text-wa-green" />
-                ) : (
-                  <Copy className="w-4 h-4" />
-                )}
-              </button>
-            </div>
           </div>
 
           {/* 3. Shared Media, Docs & Links */}

@@ -578,21 +578,6 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                 </TouchableOpacity>
               </View>
             ) : null}
-
-            <View style={[styles.detailRow, styles.detailBorder, styles.detailSplit]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>USER ID</Text>
-                <Text style={styles.detailValueMonoSmall} numberOfLines={1} selectable>
-                  {targetUserId}
-                </Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => handleCopyOrShare(targetUserId, 'User ID')}
-                style={styles.iconActionBtn}
-              >
-                <Copy color={palette.textSecondary} size={16} />
-              </TouchableOpacity>
-            </View>
           </View>
 
           {/* 3. Shared Media, Docs & Links */}
