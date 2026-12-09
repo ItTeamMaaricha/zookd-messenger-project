@@ -1,27 +1,70 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Platform,
+  PermissionsAndroid,
+  Modal,
+  FlatList,
+  TextInput,
+  ActivityIndicator,
+} from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { PhoneOff, Mic, MicOff, Volume2 } from 'lucide-react-native';
+import { PhoneOff, Mic, MicOff, Volume2, UserPlus, Users, ShieldCheck, X } from 'lucide-react-native';
+import { Room, RoomEvent, Track } from 'livekit-client';
 import { apiClient, socketManager } from '../../lib/app-services';
-import { CallStatus, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
+import { CallMode, CallStatus, Friendship, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
 
+interface SfuParticipantItem {
+  userId: string;
+  name: string;
+  isMuted: boolean;
+  isSpeaking: boolean;
+}
+
+const getLiveKitNative = () => {
+  if (Platform.OS === 'web') return null;
+  try {
+    return require('@livekit/react-native') as typeof import('@livekit/react-native');
+  } catch {
+    return null;
+  }
+};
+
 export default function CallScreen() {
-  const { id, recipientId, name, isGroup, direction } = useLocalSearchParams<{
+  const { id, recipientId, name, isGroup, direction, e2eeKeySalt } = useLocalSearchParams<{
     id: string;
     recipientId?: string;
     name?: string;
     isGroup?: string;
     direction?: string;
+    e2eeKeySalt?: string;
   }>();
+
   const [muted, setMuted] = useState(false);
   const [peerMuted, setPeerMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
-  const [callStateLabel, setCallStateLabel] = useState(
-    direction === 'incoming' ? 'Connecting...' : 'Calling...'
+  const [callMode, setCallMode] = useState<CallMode>(
+    isGroup === 'true' ? CallMode.SFU_GROUP : CallMode.P2P
   );
+  const [callStateLabel, setCallStateLabel] = useState(
+    direction === 'incoming' || isGroup === 'true' ? 'Connecting...' : 'Calling...'
+  );
+  const [callNotice, setCallNotice] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
+  const [sfuParticipants, setSfuParticipants] = useState<SfuParticipantItem[]>([]);
+
+  // Add-person modal state
+  const [showAddModal, setShowAddModal] = useState(false);
+  const [friends, setFriends] = useState<Friendship[]>([]);
+  const [friendsLoading, setFriendsLoading] = useState(false);
+  const [friendSearch, setFriendSearch] = useState('');
+  const [invitingId, setInvitingId] = useState<string | null>(null);
+
   const router = useRouter();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
@@ -29,9 +72,14 @@ export default function CallScreen() {
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const livekitRoomRef = useRef<Room | null>(null);
+  const sfuWebAudioMapRef = useRef<Map<string, HTMLMediaElement>>(new Map());
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const endedRef = useRef(false);
   const connectedRef = useRef(false);
+  const audioSessionStartedRef = useRef(false);
+
+  const displayName = name || (callMode === CallMode.SFU_GROUP ? 'Group Audio Call' : 'Audio Call');
 
   const markConnected = () => {
     connectedRef.current = true;
@@ -39,11 +87,61 @@ export default function CallScreen() {
     setCallStateLabel('Connected');
   };
 
-  const displayName = name || (isGroup === 'true' ? 'Group Audio Call' : 'Audio Call');
+  const ensureNativeGlobalsAndPermission = async (): Promise<boolean> => {
+    const lkNative = getLiveKitNative();
+    if (lkNative && typeof RTCPeerConnection === 'undefined') {
+      try {
+        lkNative.registerGlobals();
+      } catch {}
+    }
 
-  const cleanupMedia = () => {
+    if (Platform.OS === 'android') {
+      try {
+        const already = await PermissionsAndroid.check(
+          PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
+        );
+        if (!already) {
+          const granted = await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
+            {
+              title: 'Microphone Permission',
+              message: 'Zookd Messenger needs access to your microphone for audio calls.',
+              buttonPositive: 'Allow',
+              buttonNegative: 'Deny',
+            }
+          );
+          if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+            setCallNotice('Microphone permission denied. Enable it in Settings to speak.');
+            return false;
+          }
+        }
+      } catch {}
+    }
+
+    if (lkNative && !audioSessionStartedRef.current) {
+      try {
+        await lkNative.AudioSession.configureAudio({
+          android: {
+            preferredOutputList: ['bluetooth', 'headset', 'earpiece', 'speaker'],
+            audioTypeOptions: lkNative.AndroidAudioTypePresets.communication,
+          },
+          ios: {
+            defaultOutput: 'earpiece',
+          },
+        });
+        await lkNative.AudioSession.startAudioSession();
+        audioSessionStartedRef.current = true;
+      } catch {}
+    }
+
+    return true;
+  };
+
+  const cleanupP2POnly = () => {
     if (pcRef.current) {
-      pcRef.current.close();
+      try {
+        pcRef.current.close();
+      } catch {}
       pcRef.current = null;
     }
     if (localStreamRef.current) {
@@ -51,11 +149,33 @@ export default function CallScreen() {
       localStreamRef.current = null;
     }
     if (remoteAudioRef.current) {
-      remoteAudioRef.current.pause();
-      remoteAudioRef.current.srcObject = null;
+      try {
+        remoteAudioRef.current.pause();
+        remoteAudioRef.current.srcObject = null;
+      } catch {}
       remoteAudioRef.current = null;
     }
     pendingIceRef.current = [];
+  };
+
+  const cleanupMedia = () => {
+    cleanupP2POnly();
+    if (livekitRoomRef.current) {
+      livekitRoomRef.current.disconnect().catch(() => {});
+      livekitRoomRef.current = null;
+    }
+    sfuWebAudioMapRef.current.forEach((el) => {
+      try {
+        el.remove();
+      } catch {}
+    });
+    sfuWebAudioMapRef.current.clear();
+
+    const lkNative = getLiveKitNative();
+    if (lkNative && audioSessionStartedRef.current) {
+      lkNative.AudioSession.stopAudioSession().catch(() => {});
+      audioSessionStartedRef.current = false;
+    }
   };
 
   const exitCallScreen = () => {
@@ -70,7 +190,9 @@ export default function CallScreen() {
   };
 
   const createPeerConnection = async (targetUserId: string): Promise<RTCPeerConnection | null> => {
+    await ensureNativeGlobalsAndPermission();
     if (typeof RTCPeerConnection === 'undefined') {
+      setCallNotice('WebRTC is unavailable on this runtime.');
       return null;
     }
     if (pcRef.current) return pcRef.current;
@@ -88,13 +210,20 @@ export default function CallScreen() {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         localStreamRef.current = stream;
-        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-      } catch {}
+        stream.getTracks().forEach((track) => {
+          track.enabled = !muted;
+          pc.addTrack(track, stream);
+        });
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Unable to capture microphone audio');
+      }
     }
 
     pc.onicecandidate = (evt) => {
       if (evt.candidate && targetUserId) {
-        socketManager.sendIceCandidate(id, targetUserId, evt.candidate.toJSON());
+        const payload =
+          typeof evt.candidate.toJSON === 'function' ? evt.candidate.toJSON() : evt.candidate;
+        socketManager.sendIceCandidate(id, targetUserId, payload);
       }
     };
 
@@ -121,8 +250,107 @@ export default function CallScreen() {
     return pc;
   };
 
+  const connectToLiveKitRoom = async (callId: string, saltOverride?: string | null) => {
+    if (livekitRoomRef.current) return;
+    await ensureNativeGlobalsAndPermission();
+
+    const tokenRes = await apiClient.getCallToken(callId);
+    if (!tokenRes.success || !tokenRes.data) {
+      throw new Error(tokenRes.message || 'Unable to obtain group call token');
+    }
+
+    const { token, livekitUrl } = tokenRes.data;
+
+    const room = new Room({
+      adaptiveStream: false,
+      dynacast: true,
+    });
+    livekitRoomRef.current = room;
+
+    const syncParticipants = () => {
+      const list: SfuParticipantItem[] = [
+        {
+          userId: room.localParticipant.identity,
+          name: room.localParticipant.name || 'You',
+          isMuted: !room.localParticipant.isMicrophoneEnabled,
+          isSpeaking: room.localParticipant.isSpeaking,
+        },
+      ];
+      room.remoteParticipants.forEach((p) => {
+        list.push({
+          userId: p.identity,
+          name: p.name || 'Participant',
+          isMuted: !p.isMicrophoneEnabled,
+          isSpeaking: p.isSpeaking,
+        });
+      });
+      setSfuParticipants(list);
+    };
+
+    room
+      .on(RoomEvent.ParticipantConnected, syncParticipants)
+      .on(RoomEvent.ParticipantDisconnected, syncParticipants)
+      .on(RoomEvent.ActiveSpeakersChanged, syncParticipants)
+      .on(RoomEvent.TrackMuted, syncParticipants)
+      .on(RoomEvent.TrackUnmuted, syncParticipants)
+      .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+        if (Platform.OS === 'web' && track.kind === Track.Kind.Audio && typeof document !== 'undefined') {
+          const el = track.attach();
+          el.autoplay = true;
+          sfuWebAudioMapRef.current.set(participant.identity, el);
+          document.body.appendChild(el);
+        }
+      })
+      .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
+        if (Platform.OS === 'web') {
+          track.detach();
+          const el = sfuWebAudioMapRef.current.get(participant.identity);
+          if (el) {
+            el.remove();
+            sfuWebAudioMapRef.current.delete(participant.identity);
+          }
+        }
+      })
+      .on(RoomEvent.Disconnected, () => {
+        exitCallScreen();
+      });
+
+    await room.connect(livekitUrl, token);
+    await room.localParticipant.setMicrophoneEnabled(!muted);
+    setCallMode(CallMode.SFU_GROUP);
+    markConnected();
+    syncParticipants();
+
+    // Seamlessly close legacy P2P connection once SFU audio room is active
+    cleanupP2POnly();
+  };
+
   useEffect(() => {
-    socketManager.connect().catch(() => {});
+    let active = true;
+    let missedTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const setup = async () => {
+      await ensureNativeGlobalsAndPermission();
+      await socketManager.connect().catch(() => {});
+      if (!active) return;
+
+      if (isGroup === 'true') {
+        try {
+          await connectToLiveKitRoom(id, e2eeKeySalt || null);
+        } catch (err: any) {
+          setCallNotice(err?.message || 'Unable to join group call');
+        }
+        return;
+      }
+
+      // Emit CALL_ACCEPT only after CallScreen listeners are registered below
+      if (direction === 'incoming' && recipientId) {
+        socketManager.emit(SOCKET_EVENTS.CALL_ACCEPT, {
+          callId: id,
+          targetUserId: recipientId,
+        });
+      }
+    };
 
     const unRinging = socketManager.on(SOCKET_EVENTS.CALL_RINGING, ({ callId }: any) => {
       if (callId === id && !connectedRef.current) {
@@ -133,8 +361,6 @@ export default function CallScreen() {
     const unAccept = socketManager.on(SOCKET_EVENTS.CALL_ACCEPT, async ({ callId, userId: responderId }: any) => {
       if (callId !== id) return;
       setCallStateLabel('Connecting...');
-      connectedRef.current = true;
-      setConnected(true);
       const targetId = responderId || recipientId;
       if (!targetId) return;
       try {
@@ -144,7 +370,9 @@ export default function CallScreen() {
           await pc.setLocalDescription(offer);
           socketManager.sendCallOffer(id, targetId, offer);
         }
-      } catch {}
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Failed to establish audio offer');
+      }
     });
 
     const unOffer = socketManager.on(SOCKET_EVENTS.CALL_OFFER, async ({ callId, callerId, payload }: any) => {
@@ -162,7 +390,9 @@ export default function CallScreen() {
           pendingIceRef.current = [];
         }
         markConnected();
-      } catch {}
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Failed to answer audio offer');
+      }
     });
 
     const unAnswer = socketManager.on(SOCKET_EVENTS.CALL_ANSWER, async ({ callId, payload }: any) => {
@@ -190,6 +420,16 @@ export default function CallScreen() {
       } catch {}
     });
 
+    const unEscalated = socketManager.on(SOCKET_EVENTS.CALL_ESCALATED, async (payload: any) => {
+      if (payload?.callId !== id) return;
+      try {
+        await connectToLiveKitRoom(payload.callId, payload.e2eeKeySalt);
+        setCallNotice('Upgraded to encrypted SFU group call');
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Could not upgrade to group call');
+      }
+    });
+
     const unMute = socketManager.on(SOCKET_EVENTS.CALL_MUTE, ({ callId, isMuted }: any) => {
       if (callId === id) setPeerMuted(Boolean(isMuted));
     });
@@ -204,8 +444,9 @@ export default function CallScreen() {
     const unBusy = socketManager.on(SOCKET_EVENTS.CALL_BUSY, handleRemoteEnd);
     const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, handleRemoteEnd);
 
-    let missedTimer: ReturnType<typeof setTimeout> | null = null;
-    if (direction !== 'incoming' && recipientId) {
+    setup();
+
+    if (direction !== 'incoming' && isGroup !== 'true' && recipientId) {
       missedTimer = setTimeout(() => {
         if (!connectedRef.current && !endedRef.current) {
           apiClient.updateCallState(id, CallStatus.MISSED).catch(() => {});
@@ -216,12 +457,14 @@ export default function CallScreen() {
     }
 
     return () => {
+      active = false;
       if (missedTimer) clearTimeout(missedTimer);
       unRinging();
       unAccept();
       unOffer();
       unAnswer();
       unIce();
+      unEscalated();
       unMute();
       unReject();
       unCancel();
@@ -229,7 +472,7 @@ export default function CallScreen() {
       unEnd();
       cleanupMedia();
     };
-  }, [id, recipientId]);
+  }, [id, recipientId, isGroup]);
 
   useEffect(() => {
     if (!connected) return;
@@ -239,21 +482,68 @@ export default function CallScreen() {
     return () => clearInterval(timer);
   }, [connected]);
 
-  const handleToggleMute = () => {
+  const handleToggleMute = async () => {
     const next = !muted;
     setMuted(next);
+    if (livekitRoomRef.current) {
+      await livekitRoomRef.current.localParticipant.setMicrophoneEnabled(!next).catch(() => {});
+    }
     if (localStreamRef.current) {
       localStreamRef.current.getAudioTracks().forEach((t) => {
         t.enabled = !next;
       });
     }
-    if (recipientId) {
+    if (recipientId && callMode === CallMode.P2P) {
       socketManager.toggleMute(id, recipientId, next);
     }
   };
 
+  const handleToggleSpeaker = async () => {
+    const next = !speaker;
+    setSpeaker(next);
+    const lkNative = getLiveKitNative();
+    if (lkNative) {
+      try {
+        await lkNative.AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
+      } catch {}
+    }
+  };
+
+  const openAddPersonModal = async () => {
+    setShowAddModal(true);
+    setFriendsLoading(true);
+    try {
+      const res = await apiClient.getFriends();
+      if (res.success && res.data?.friends) {
+        setFriends(res.data.friends);
+      }
+    } catch {
+      setCallNotice('Unable to load friends list');
+    } finally {
+      setFriendsLoading(false);
+    }
+  };
+
+  const handleInviteFriend = async (friendUserId: string) => {
+    setInvitingId(friendUserId);
+    try {
+      const res = await apiClient.escalateCallToGroup(id, [friendUserId]);
+      if (!res.success) {
+        throw new Error(res.message || 'Failed to invite friend');
+      }
+      setCallNotice('Invitation sent. Upgrading to group call...');
+      setShowAddModal(false);
+    } catch (err: any) {
+      setCallNotice(err?.message || 'Could not add person to call');
+    } finally {
+      setInvitingId(null);
+    }
+  };
+
   const handleEndCall = () => {
-    if (recipientId) {
+    if (callMode === CallMode.SFU_GROUP || livekitRoomRef.current) {
+      apiClient.updateCallState(id, CallStatus.ENDED, callDuration).catch(() => {});
+    } else if (recipientId) {
       if (!connected && direction !== 'incoming') {
         socketManager.cancelCall(id, recipientId);
       } else {
@@ -269,23 +559,76 @@ export default function CallScreen() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const activeUserIds = new Set(sfuParticipants.map((p) => p.userId));
+  if (recipientId) activeUserIds.add(recipientId);
+
+  const filteredFriends = friends.filter((f) => {
+    const fId = f.friend?.id || f.friendId;
+    if (activeUserIds.has(fId)) return false;
+    const label = (f.friend?.profile?.displayName || f.friend?.profile?.username || '').toLowerCase();
+    return label.includes(friendSearch.trim().toLowerCase());
+  });
+
   return (
     <View style={styles.container}>
-      <View style={styles.topInfo}>
-        <View style={styles.avatarContainer}>
-          <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
+      {callNotice && (
+        <View style={styles.noticeBanner}>
+          <Text style={styles.noticeText} numberOfLines={2}>
+            {callNotice}
+          </Text>
+          <TouchableOpacity onPress={() => setCallNotice(null)}>
+            <X color={palette.textSecondary} size={16} />
+          </TouchableOpacity>
         </View>
-        <Text style={styles.callingText}>{displayName}</Text>
+      )}
+
+      <View style={styles.topInfo}>
+        <View style={styles.modePill}>
+          <ShieldCheck color={palette.primaryColor.primary} size={14} />
+          <Text style={styles.modePillText}>
+            {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'End-to-End Encrypted Audio'}
+          </Text>
+        </View>
+
+        <View style={styles.avatarContainer}>
+          {callMode === CallMode.SFU_GROUP ? (
+            <Users color="#ffffff" size={42} />
+          ) : (
+            <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
+          )}
+        </View>
+
+        <Text style={styles.callingText}>
+          {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0
+            ? `${displayName} (${sfuParticipants.length})`
+            : displayName}
+        </Text>
         <Text style={styles.statusText}>
           {connected ? `${callStateLabel} • ${formatDuration(callDuration)}` : callStateLabel}
         </Text>
         <Text style={styles.subText}>
           {peerMuted
             ? 'Peer microphone muted'
-            : isGroup === 'true'
+            : callMode === CallMode.SFU_GROUP
             ? 'LiveKit SFU encrypted group audio'
-            : 'End-to-end encrypted WebRTC audio'}
+            : 'Zookd Messenger WebRTC audio'}
         </Text>
+
+        {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
+          <View style={styles.participantsWrap}>
+            {sfuParticipants.map((p) => (
+              <View
+                key={p.userId}
+                style={[styles.participantChip, p.isSpeaking && styles.participantChipSpeaking]}
+              >
+                <Text style={styles.participantChipText} numberOfLines={1}>
+                  {p.name}
+                  {p.isMuted ? ' (Muted)' : ''}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
       </View>
 
       <View style={styles.actions}>
@@ -293,20 +636,94 @@ export default function CallScreen() {
           style={[styles.actionBtn, muted && styles.actionBtnActive]}
           onPress={handleToggleMute}
         >
-          {muted ? <MicOff color={palette.textPrimary} size={24} /> : <Mic color={palette.textPrimary} size={24} />}
+          {muted ? (
+            <MicOff color={palette.textPrimary} size={24} />
+          ) : (
+            <Mic color={palette.textPrimary} size={24} />
+          )}
+          <Text style={styles.actionLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[styles.actionBtn, speaker && styles.actionBtnActive]}
-          onPress={() => setSpeaker(!speaker)}
+          onPress={handleToggleSpeaker}
         >
           <Volume2 color={palette.textPrimary} size={24} />
+          <Text style={styles.actionLabel}>{speaker ? 'Speaker' : 'Earpiece'}</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity style={styles.actionBtn} onPress={openAddPersonModal}>
+          <UserPlus color={palette.textPrimary} size={24} />
+          <Text style={styles.actionLabel}>Add</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.endBtn} onPress={handleEndCall}>
           <PhoneOff color="#ffffff" size={24} />
+          <Text style={styles.endLabel}>End</Text>
         </TouchableOpacity>
       </View>
+
+      <Modal visible={showAddModal} transparent animationType="slide" onRequestClose={() => setShowAddModal(false)}>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalCard}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Add Person to Call</Text>
+              <TouchableOpacity onPress={() => setShowAddModal(false)}>
+                <X color={palette.textSecondary} size={22} />
+              </TouchableOpacity>
+            </View>
+
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search friends..."
+              placeholderTextColor={palette.textSecondary}
+              value={friendSearch}
+              onChangeText={setFriendSearch}
+            />
+
+            {friendsLoading ? (
+              <ActivityIndicator color={palette.primaryColor.primary} style={{ marginVertical: 24 }} />
+            ) : (
+              <FlatList
+                data={filteredFriends}
+                keyExtractor={(item) => item.id}
+                style={{ maxHeight: 320 }}
+                ListEmptyComponent={
+                  <Text style={styles.emptyText}>No available friends to add.</Text>
+                }
+                renderItem={({ item }) => {
+                  const fUser = item.friend;
+                  const fId = fUser?.id || item.friendId;
+                  const fName = fUser?.profile?.displayName || fUser?.profile?.username || 'Friend';
+                  const isInviting = invitingId === fId;
+                  return (
+                    <View style={styles.friendRow}>
+                      <View style={styles.friendAvatar}>
+                        <Text style={styles.friendAvatarText}>{fName[0]?.toUpperCase() || 'F'}</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.friendName}>{fName}</Text>
+                        {fUser?.profile?.username && (
+                          <Text style={styles.friendSub}>@{fUser.profile.username}</Text>
+                        )}
+                      </View>
+                      <TouchableOpacity
+                        style={styles.inviteBtn}
+                        disabled={isInviting}
+                        onPress={() => handleInviteFriend(fId)}
+                      >
+                        <Text style={styles.inviteBtnText}>
+                          {isInviting ? 'Inviting...' : 'Invite'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  );
+                }}
+              />
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -318,16 +735,57 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: palette.bgPanel,
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingVertical: 80,
+      paddingVertical: 64,
       paddingHorizontal: 20,
+    },
+    noticeBanner: {
+      position: 'absolute',
+      top: 44,
+      left: 16,
+      right: 16,
+      backgroundColor: palette.bgHeader,
+      borderColor: palette.primaryColor.primary,
+      borderWidth: 1,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      zIndex: 20,
+    },
+    noticeText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      flex: 1,
     },
     topInfo: {
       alignItems: 'center',
+      marginTop: 24,
+      width: '100%',
+    },
+    modePill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: palette.bgHeader,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+      borderRadius: 999,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      marginBottom: 24,
+    },
+    modePillText: {
+      color: palette.primaryColor.primary,
+      fontSize: 12,
+      fontWeight: '600',
     },
     avatarContainer: {
-      width: 100,
-      height: 100,
-      borderRadius: 50,
+      width: 104,
+      height: 104,
+      borderRadius: 52,
       backgroundColor: '#6b7c85',
       justifyContent: 'center',
       alignItems: 'center',
@@ -343,8 +801,9 @@ const createStyles = (palette: ThemePalette) =>
     callingText: {
       color: palette.textPrimary,
       fontSize: 22,
-      fontWeight: '500',
+      fontWeight: '600',
       marginBottom: 8,
+      textAlign: 'center',
     },
     statusText: {
       color: palette.primaryColor.primary,
@@ -356,24 +815,57 @@ const createStyles = (palette: ThemePalette) =>
       fontSize: 12,
       marginTop: 6,
     },
+    participantsWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      justifyContent: 'center',
+      gap: 8,
+      marginTop: 20,
+      paddingHorizontal: 10,
+    },
+    participantChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: palette.bgHeader,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    participantChipSpeaking: {
+      borderColor: palette.primaryColor.primary,
+      backgroundColor: palette.bgActive,
+    },
+    participantChipText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: '500',
+    },
     actions: {
       flexDirection: 'row',
-      gap: 28,
+      gap: 18,
       alignItems: 'center',
+      justifyContent: 'center',
+      width: '100%',
     },
     actionBtn: {
-      width: 60,
-      height: 60,
-      borderRadius: 30,
+      width: 68,
+      height: 68,
+      borderRadius: 34,
       backgroundColor: palette.bgHeader,
       justifyContent: 'center',
       alignItems: 'center',
       borderWidth: 0.5,
       borderColor: palette.border,
+      gap: 2,
     },
     actionBtnActive: {
       backgroundColor: palette.bgActive,
       borderColor: palette.primaryColor.primary,
+    },
+    actionLabel: {
+      color: palette.textSecondary,
+      fontSize: 10,
+      fontWeight: '500',
     },
     endBtn: {
       width: 68,
@@ -382,5 +874,91 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: '#ef4444',
       justifyContent: 'center',
       alignItems: 'center',
+      gap: 2,
+    },
+    endLabel: {
+      color: '#ffffff',
+      fontSize: 10,
+      fontWeight: '600',
+    },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.65)',
+      justifyContent: 'flex-end',
+    },
+    modalCard: {
+      backgroundColor: palette.bgHeader,
+      borderTopLeftRadius: 24,
+      borderTopRightRadius: 24,
+      padding: 20,
+      borderTopWidth: 1,
+      borderColor: palette.border,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'center',
+      marginBottom: 14,
+    },
+    modalTitle: {
+      color: palette.textPrimary,
+      fontSize: 18,
+      fontWeight: '600',
+    },
+    searchInput: {
+      backgroundColor: palette.bgPanel,
+      color: palette.textPrimary,
+      borderRadius: 12,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      marginBottom: 12,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    emptyText: {
+      color: palette.textSecondary,
+      textAlign: 'center',
+      paddingVertical: 24,
+    },
+    friendRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 10,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    friendAvatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: '#00a884',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    friendAvatarText: {
+      color: '#ffffff',
+      fontSize: 16,
+      fontWeight: '700',
+    },
+    friendName: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: '500',
+    },
+    friendSub: {
+      color: palette.textSecondary,
+      fontSize: 12,
+    },
+    inviteBtn: {
+      backgroundColor: palette.primaryColor.primary,
+      paddingHorizontal: 14,
+      paddingVertical: 7,
+      borderRadius: 999,
+    },
+    inviteBtnText: {
+      color: '#ffffff',
+      fontSize: 12,
+      fontWeight: '600',
     },
   });

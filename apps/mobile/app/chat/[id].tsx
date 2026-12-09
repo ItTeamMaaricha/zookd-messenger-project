@@ -936,6 +936,7 @@ export default function ChatScreen() {
             id: res.data?.callSession?.id || res.data?.call?.id || id,
             name: title,
             isGroup: 'true',
+            e2eeKeySalt: res.data?.e2eeKeySalt || '',
             direction: 'outgoing',
           },
         });

@@ -7,7 +7,14 @@ import { mobileE2ee } from '../lib/e2eeMobile';
 import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 import { SubscriptionGate } from '../components/SubscriptionGate';
 import { AuthContext } from '../lib/app-context';
-import { apiClient, socketManager } from '../lib/app-services';
+import { apiClient, socketManager, getCachedUser, saveCachedUser } from '../lib/app-services';
+
+if (Platform.OS !== 'web') {
+  try {
+    const { registerGlobals } = require('@livekit/react-native');
+    registerGlobals();
+  } catch {}
+}
 
 export { AuthContext, useAuth } from '../lib/app-context';
 export { apiClient, socketManager } from '../lib/app-services';
@@ -42,6 +49,8 @@ export default function RootLayout() {
     callId: string;
     callerId: string;
     callerName: string;
+    isGroupInvite?: boolean;
+    e2eeKeySalt?: string;
   } | null>(null);
   const router = useRouter();
   const segments = useSegments();
@@ -52,21 +61,43 @@ export default function RootLayout() {
       const res = await apiClient.getMe();
       if (res.success && res.data) {
         setUser(res.data);
+        await saveCachedUser(res.data);
         if (res.data.subscriptionStatus === 'ACTIVE') {
           mobileE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch(() => {});
         }
       } else {
-        setUser(null);
+        const [access, refresh] = await Promise.all([
+          apiClient.getAccessToken(),
+          apiClient.getRefreshToken(),
+        ]);
+        if (!access && !refresh) {
+          setUser(null);
+          await saveCachedUser(null);
+        }
       }
     } catch {
-      setUser(null);
+      const [access, refresh] = await Promise.all([
+        apiClient.getAccessToken(),
+        apiClient.getRefreshToken(),
+      ]);
+      if (!access && !refresh) {
+        setUser(null);
+        await saveCachedUser(null);
+      }
     }
   };
 
   useEffect(() => {
     const init = async () => {
-      const token = await apiClient.getAccessToken();
-      if (token) {
+      const [token, refreshToken, cached] = await Promise.all([
+        apiClient.getAccessToken(),
+        apiClient.getRefreshToken(),
+        getCachedUser(),
+      ]);
+      if (token || refreshToken) {
+        if (cached) {
+          setUser(cached);
+        }
         await refreshUser();
       }
       setIsLoading(false);
@@ -101,6 +132,8 @@ export default function RootLayout() {
           callId: payload.callId,
           callerId: payload.inviterId,
           callerName: 'Group Audio Call',
+          isGroupInvite: true,
+          e2eeKeySalt: payload.e2eeKeySalt,
         };
       });
     });
@@ -108,6 +141,8 @@ export default function RootLayout() {
     const unCancel = socketManager.on(SOCKET_EVENTS.CALL_CANCEL, () => setIncomingCall(null));
     const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, () => setIncomingCall(null));
     const unDeleted = socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, () => {
+      apiClient.clearTokens().catch(() => {});
+      saveCachedUser(null).catch(() => {});
       setUser(null);
     });
     const unSubUpdated = socketManager.on(SOCKET_EVENTS.SUBSCRIPTION_UPDATED, () => {
@@ -195,6 +230,8 @@ export default function RootLayout() {
     try {
       await apiClient.logout();
     } catch {}
+    await apiClient.clearTokens();
+    await saveCachedUser(null);
     socketManager.disconnect();
     setIncomingCall(null);
     setUser(null);
@@ -229,22 +266,17 @@ export default function RootLayout() {
             </TouchableOpacity>
             <TouchableOpacity
               style={[incomingStyles.btn, { backgroundColor: '#00a884' }]}
-              onPress={async () => {
+              onPress={() => {
                 const call = incomingCall;
                 setIncomingCall(null);
-                try {
-                  const sock = await socketManager.connect();
-                  sock.emit(SOCKET_EVENTS.CALL_ACCEPT, {
-                    callId: call.callId,
-                    targetUserId: call.callerId,
-                  });
-                } catch {}
                 router.push({
                   pathname: '/call/[id]',
                   params: {
                     id: call.callId,
                     recipientId: call.callerId,
                     name: call.callerName,
+                    isGroup: call.isGroupInvite ? 'true' : 'false',
+                    e2eeKeySalt: call.e2eeKeySalt || '',
                     direction: 'incoming',
                   },
                 });

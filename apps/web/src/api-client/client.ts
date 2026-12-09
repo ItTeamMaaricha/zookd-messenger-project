@@ -123,8 +123,11 @@ export class MessengerApiClient {
               await this.clearTokens();
               return Promise.reject(this.extractError(error));
             }
-          } catch (refreshErr) {
-            await this.clearTokens();
+          } catch (refreshErr: any) {
+            const status = refreshErr?.response?.status;
+            if (status === 401 || status === 403) {
+              await this.clearTokens();
+            }
             return Promise.reject(this.extractError(refreshErr));
           } finally {
             this.isRefreshing = false;

@@ -31,7 +31,9 @@
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "RECORD_AUDIO",
-        "MODIFY_AUDIO_SETTINGS"
+        "MODIFY_AUDIO_SETTINGS",
+        "BLUETOOTH_CONNECT",
+        "WAKE_LOCK"
       ]
     },
     "web": {
@@ -40,7 +42,8 @@
       "favicon": "./assets/zookd-logo.svg"
     },
     "plugins": [
-      "expo-router"
+      "expo-router",
+      "@livekit/react-native-expo-plugin"
     ],
     "experiments": {
       "typedRoutes": true

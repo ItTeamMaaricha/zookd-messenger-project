@@ -37,4 +37,17 @@ config.resolver.nodeModulesPaths = [
 ];
 config.resolver.unstable_enableSymlinks = true;
 
+// @expo/metro-runtime@4.0.1 imports 'web-streams-polyfill/ponyfill/es6' (v3 path),
+// while @livekit/react-native pulls in web-streams-polyfill@4.x where '.' is the ponyfill.
+const defaultResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (moduleName === 'web-streams-polyfill/ponyfill/es6') {
+    return context.resolveRequest(context, 'web-streams-polyfill', platform);
+  }
+  if (defaultResolveRequest) {
+    return defaultResolveRequest(context, moduleName, platform);
+  }
+  return context.resolveRequest(context, moduleName, platform);
+};
+
 module.exports = config;
