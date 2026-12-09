@@ -102,20 +102,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   useEffect(() => {
     if (isOpen) {
       setActivePage('menu');
-      setDisplayName(user?.profile?.displayName || '');
-      setUsername(user?.profile?.username || '');
-      setBio(user?.profile?.bio || '');
       setProfileError(null);
-      setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
-      setPhoneNumberPrivacy(user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY');
-      setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
-      setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
       api
         .getMyDevices()
         .then((res) => {
           if (res.success && res.data) setDevices(res.data);
         })
         .catch(() => {});
+    }
+  }, [isOpen, api]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setDisplayName(user?.profile?.displayName || '');
+      setUsername(user?.profile?.username || '');
+      setBio(user?.profile?.bio || '');
+      setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
+      setPhoneNumberPrivacy(user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY');
+      setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
+      setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
     }
   }, [
     isOpen,
