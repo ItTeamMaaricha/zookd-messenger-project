@@ -7,6 +7,13 @@ import { seedDemoAccounts } from './services/seed.service.js';
 import { queueService } from './services/queue.service.js';
 
 const startServer = async () => {
+  // Ensure recently added profile privacy column exists even if tsx watch restarted without prisma db push
+  await prisma
+    .$executeRawUnsafe(
+      `ALTER TABLE "UserProfile" ADD COLUMN IF NOT EXISTS "phoneNumberPrivacy" TEXT NOT NULL DEFAULT 'FRIENDS_ONLY';`
+    )
+    .catch(() => {});
+
   // Automatically ensure demo accounts exist in database (local or hosted)
   await seedDemoAccounts().catch((err) => {
     console.warn('⚠️ Demo account auto-seed notice:', err.message);
