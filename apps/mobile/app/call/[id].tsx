@@ -1,3 +1,4 @@
+import '../../lib/webrtc-polyfills';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
@@ -5,6 +6,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Platform,
+  NativeModules,
   PermissionsAndroid,
   Modal,
   FlatList,
@@ -13,7 +15,7 @@ import {
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { PhoneOff, Mic, MicOff, Volume2, UserPlus, Users, ShieldCheck, X } from 'lucide-react-native';
-import { Room, RoomEvent, Track } from 'livekit-client';
+import type { Room } from 'livekit-client';
 import { apiClient, socketManager } from '../../lib/app-services';
 import { CallMode, CallStatus, Friendship, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
@@ -25,8 +27,13 @@ interface SfuParticipantItem {
   isSpeaking: boolean;
 }
 
+const hasNativeWebRtc = (): boolean => {
+  if (Platform.OS === 'web') return true;
+  return Boolean(NativeModules?.LKRNWebRTCModule || NativeModules?.WebRTCModule);
+};
+
 const getLiveKitNative = () => {
-  if (Platform.OS === 'web') return null;
+  if (Platform.OS === 'web' || !hasNativeWebRtc()) return null;
   try {
     return require('@livekit/react-native') as typeof import('@livekit/react-native');
   } catch {
@@ -88,6 +95,13 @@ export default function CallScreen() {
   };
 
   const ensureNativeGlobalsAndPermission = async (): Promise<boolean> => {
+    if (!hasNativeWebRtc()) {
+      setCallNotice(
+        'Native WebRTC audio calling is unavailable in Expo Go. Open the Zookd Messenger Android/iOS build (or Web app) for live voice calls.'
+      );
+      return false;
+    }
+
     const lkNative = getLiveKitNative();
     if (lkNative && typeof RTCPeerConnection === 'undefined') {
       try {
@@ -252,7 +266,10 @@ export default function CallScreen() {
 
   const connectToLiveKitRoom = async (callId: string, saltOverride?: string | null) => {
     if (livekitRoomRef.current) return;
-    await ensureNativeGlobalsAndPermission();
+    const ready = await ensureNativeGlobalsAndPermission();
+    if (!ready) {
+      throw new Error('Native WebRTC is unavailable on this runtime.');
+    }
 
     const tokenRes = await apiClient.getCallToken(callId);
     if (!tokenRes.success || !tokenRes.data) {
@@ -260,8 +277,9 @@ export default function CallScreen() {
     }
 
     const { token, livekitUrl } = tokenRes.data;
+    const { Room: LiveKitRoom, RoomEvent, Track } = require('livekit-client') as typeof import('livekit-client');
 
-    const room = new Room({
+    const room = new LiveKitRoom({
       adaptiveStream: false,
       dynacast: true,
     });

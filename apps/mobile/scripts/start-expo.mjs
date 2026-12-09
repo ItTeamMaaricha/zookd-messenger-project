@@ -169,11 +169,25 @@ function setupAdbReverse(adb) {
   }
 }
 
+function isDebugNativeAppInstalled(adb) {
+  const pkgCheck = spawnSync(adb, ['shell', 'pm', 'list', 'packages', 'com.zookd.messenger'], {
+    encoding: 'utf8',
+  });
+  if (pkgCheck.status !== 0 || !pkgCheck.stdout || !pkgCheck.stdout.includes('package:com.zookd.messenger')) {
+    return false;
+  }
+  const dump = spawnSync(adb, ['shell', 'dumpsys', 'package', 'com.zookd.messenger'], {
+    encoding: 'utf8',
+  });
+  return Boolean(dump.stdout && dump.stdout.includes('DEBUGGABLE'));
+}
+
 const adb = findAdb();
 const device = getOnlineAndroidDevice(adb);
+const useNativeDebugApp = Boolean(device && areAndroidServicesReady(adb) && isDebugNativeAppInstalled(adb));
 if (device) {
   setupAdbReverse(adb);
-  if (areAndroidServicesReady(adb)) {
+  if (areAndroidServicesReady(adb) && !useNativeDebugApp) {
     ensureExpoGoInstalled(adb);
   }
 }
@@ -230,14 +244,27 @@ if (wantAndroidOpen) {
             setupAdbReverse(adb);
             const ready = await waitForAndroidServicesReady(adb, 120);
             if (!ready) return;
-            ensureExpoGoInstalled(adb);
-            console.log(`Opening exp://127.0.0.1:${port} on ${online}...`);
+            const hasDebugNative = isDebugNativeAppInstalled(adb);
+            if (!hasDebugNative) {
+              ensureExpoGoInstalled(adb);
+            }
+            console.log(
+              hasDebugNative
+                ? `Opening native dev build com.zookd.messenger (Metro ${port}) on ${online}...`
+                : `Opening exp://127.0.0.1:${port} on ${online}...`
+            );
             for (let attempt = 1; attempt <= 5; attempt++) {
-              const openRes = spawnSync(
-                adb,
-                ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `exp://127.0.0.1:${port}`],
-                { encoding: 'utf8' }
-              );
+              const openRes = hasDebugNative
+                ? spawnSync(
+                    adb,
+                    ['shell', 'am', 'start', '-n', 'com.zookd.messenger/.MainActivity'],
+                    { encoding: 'utf8' }
+                  )
+                : spawnSync(
+                    adb,
+                    ['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `exp://127.0.0.1:${port}`],
+                    { encoding: 'utf8' }
+                  );
               const out = `${openRes.stdout || ''}\n${openRes.stderr || ''}`;
               if (
                 openRes.status === 0 &&

@@ -1,3 +1,4 @@
+import '../lib/webrtc-polyfills';
 import React, { useState, useEffect } from 'react';
 import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
@@ -8,13 +9,6 @@ import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 import { SubscriptionGate } from '../components/SubscriptionGate';
 import { AuthContext } from '../lib/app-context';
 import { apiClient, socketManager, getCachedUser, saveCachedUser } from '../lib/app-services';
-
-if (Platform.OS !== 'web') {
-  try {
-    const { registerGlobals } = require('@livekit/react-native');
-    registerGlobals();
-  } catch {}
-}
 
 export { AuthContext, useAuth } from '../lib/app-context';
 export { apiClient, socketManager } from '../lib/app-services';
