@@ -1,3 +1,4 @@
+import multer from 'multer';
 import { Router } from 'express';
 import { usersController } from './users.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
@@ -8,6 +9,10 @@ import {
   registerPushTokenSchema,
 } from '@messenger/shared';
 
+const avatarUpload = multer({
+  limits: { fileSize: 10 * 1024 * 1024 },
+});
+
 const router = Router();
 
 router.use(requireAuth);
@@ -16,8 +21,20 @@ router.get('/me', (req, res, next) => {
   usersController.getMe(req, res, next);
 });
 
+router.get('/username-available', (req, res) => {
+  usersController.checkUsernameAvailability(req, res);
+});
+
 router.patch('/me/profile', validateRequest(updateProfileSchema.partial()), (req, res, next) => {
   usersController.updateProfile(req, res, next);
+});
+
+router.post('/me/avatar', avatarUpload.single('file'), (req, res) => {
+  usersController.uploadAvatar(req, res);
+});
+
+router.delete('/me/avatar', (req, res) => {
+  usersController.removeAvatar(req, res);
 });
 
 router.patch('/me/appearance', validateRequest(updateAppearanceSchema), (req, res) => {

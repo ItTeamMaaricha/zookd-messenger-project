@@ -265,10 +265,22 @@ export class MessengerApiClient {
     }
   }
 
-  async uploadAvatar(formData: FormData): Promise<ApiResponse<{ url: string; storageKey: string }>> {
-    const res = await this.http.post('/media/upload', formData, {
+  async checkUsernameAvailability(
+    username: string
+  ): Promise<ApiResponse<{ available: boolean; username: string; message?: string }>> {
+    const res = await this.http.get('/users/username-available', { params: { username } });
+    return res.data;
+  }
+
+  async uploadAvatar(formData: FormData): Promise<ApiResponse<UserProfile>> {
+    const res = await this.http.post('/users/me/avatar', formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
+    return res.data;
+  }
+
+  async removeAvatar(): Promise<ApiResponse<UserProfile>> {
+    const res = await this.http.delete('/users/me/avatar');
     return res.data;
   }
 

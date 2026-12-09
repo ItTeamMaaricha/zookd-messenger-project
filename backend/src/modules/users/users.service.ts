@@ -1,4 +1,5 @@
 import { prisma } from '../../database/prisma.js';
+import { storageService } from '../../services/storage.service.js';
 import {
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_THEME_MODE,
@@ -8,6 +9,9 @@ import {
   User,
   UserProfile,
 } from '@messenger/shared';
+
+const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
+export const DUPLICATE_USERNAME_MESSAGE = 'This username is already taken. Please choose another one.';
 
 export class UsersService {
   private mapProfile(profile: any): UserProfile {
@@ -64,26 +68,70 @@ export class UsersService {
     };
   }
 
+  async checkUsernameAvailability(
+    userId: string,
+    rawUsername: string
+  ): Promise<{ available: boolean; username: string; message?: string }> {
+    const normalized = rawUsername.trim().toLowerCase();
+    if (!USERNAME_PATTERN.test(normalized)) {
+      return {
+        available: false,
+        username: normalized,
+        message: 'Username must be 3-30 lowercase letters, numbers, or underscores.',
+      };
+    }
+
+    const existing = await prisma.userProfile.findFirst({
+      where: {
+        username: { equals: normalized, mode: 'insensitive' },
+        NOT: { userId },
+      },
+      select: { id: true },
+    });
+
+    if (existing) {
+      return {
+        available: false,
+        username: normalized,
+        message: DUPLICATE_USERNAME_MESSAGE,
+      };
+    }
+
+    return { available: true, username: normalized };
+  }
+
   async updateProfile(userId: string, data: Partial<UserProfile>): Promise<UserProfile> {
-    // If updating username, ensure uniqueness
-    if (data.username) {
+    const normalizedUsername =
+      typeof data.username === 'string' ? data.username.trim().toLowerCase() : undefined;
+
+    // If updating username, enforce format & case-insensitive uniqueness
+    if (normalizedUsername !== undefined) {
+      if (!USERNAME_PATTERN.test(normalizedUsername)) {
+        const err: any = new Error('Username must be 3-30 lowercase letters, numbers, or underscores.');
+        err.statusCode = 400;
+        throw err;
+      }
       const existing = await prisma.userProfile.findFirst({
         where: {
-          username: data.username,
+          username: { equals: normalizedUsername, mode: 'insensitive' },
           NOT: { userId },
         },
       });
       if (existing) {
-        throw new Error('Username is already taken');
+        const err: any = new Error(DUPLICATE_USERNAME_MESSAGE);
+        err.statusCode = 409;
+        throw err;
       }
     }
+
+    const existingProfile = await prisma.userProfile.findUnique({ where: { userId } });
 
     const updated = await prisma.userProfile.upsert({
       where: { userId },
       create: {
         userId,
         displayName: data.displayName || 'User',
-        username: data.username || `user_${Date.now()}`,
+        username: normalizedUsername || `user_${Date.now()}`,
         bio: data.bio,
         avatarUrl: data.avatarUrl,
         isOnlineVisible: data.isOnlineVisible ?? true,
@@ -94,7 +142,7 @@ export class UsersService {
       },
       update: {
         displayName: data.displayName,
-        username: data.username,
+        username: normalizedUsername,
         bio: data.bio,
         avatarUrl: data.avatarUrl,
         isOnlineVisible: data.isOnlineVisible,
@@ -105,6 +153,64 @@ export class UsersService {
       },
     });
 
+    if (
+      data.avatarUrl === null &&
+      existingProfile?.avatarUrl &&
+      existingProfile.avatarUrl.startsWith('/uploads/')
+    ) {
+      storageService.deleteFile(existingProfile.avatarUrl).catch(() => {});
+    }
+
+    return this.mapProfile(updated);
+  }
+
+  async updateAvatar(
+    userId: string,
+    file: { originalname: string; buffer: Buffer; mimetype: string }
+  ): Promise<UserProfile> {
+    if (!file.mimetype.startsWith('image/')) {
+      const err: any = new Error('Only image files are allowed for profile photos.');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const existingProfile = await prisma.userProfile.findUnique({ where: { userId } });
+    const saved = await storageService.saveFile(file.originalname || 'avatar.jpg', file.buffer, file.mimetype, {
+      uploaderId: userId,
+      isEncrypted: false,
+    });
+
+    const updated = await prisma.userProfile.upsert({
+      where: { userId },
+      create: {
+        userId,
+        displayName: 'User',
+        username: `user_${Date.now()}`,
+        avatarUrl: saved.url,
+        themeMode: DEFAULT_THEME_MODE,
+        primaryColor: DEFAULT_PRIMARY_COLOR,
+      },
+      update: {
+        avatarUrl: saved.url,
+      },
+    });
+
+    if (existingProfile?.avatarUrl && existingProfile.avatarUrl !== saved.url) {
+      storageService.deleteFile(existingProfile.avatarUrl).catch(() => {});
+    }
+
+    return this.mapProfile(updated);
+  }
+
+  async removeAvatar(userId: string): Promise<UserProfile> {
+    const existingProfile = await prisma.userProfile.findUnique({ where: { userId } });
+    if (existingProfile?.avatarUrl) {
+      storageService.deleteFile(existingProfile.avatarUrl).catch(() => {});
+    }
+    const updated = await prisma.userProfile.update({
+      where: { userId },
+      data: { avatarUrl: null },
+    });
     return this.mapProfile(updated);
   }
 

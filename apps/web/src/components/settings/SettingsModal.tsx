@@ -46,7 +46,7 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
 };
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
-  const { user, api, logout, updateProfile } = useAuth();
+  const { user, api, logout, updateProfile, refreshUser } = useAuth();
   const {
     themeMode,
     resolvedThemeMode,
@@ -66,6 +66,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [profileError, setProfileError] = useState<string | null>(null);
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [usernameMessage, setUsernameMessage] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [appearanceSaved, setAppearanceSaved] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
@@ -119,6 +121,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     user?.profile?.readReceiptsEnabled,
   ]);
 
+  useEffect(() => {
+    const normalized = username.trim().toLowerCase();
+    const current = (user?.profile?.username || '').toLowerCase();
+    if (!normalized || normalized === current) {
+      setUsernameStatus('idle');
+      setUsernameMessage(null);
+      return;
+    }
+    if (!USERNAME_PATTERN.test(normalized)) {
+      setUsernameStatus('taken');
+      setUsernameMessage('Username must be 3-30 lowercase letters, numbers, or underscores.');
+      return;
+    }
+    setUsernameStatus('checking');
+    setUsernameMessage('Checking availability...');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await api.checkUsernameAvailability(normalized);
+        if (res.success && res.data) {
+          setUsernameStatus(res.data.available ? 'available' : 'taken');
+          setUsernameMessage(res.data.available ? 'Username is available' : res.data.message || 'Username is already taken.');
+        }
+      } catch {
+        setUsernameStatus('idle');
+        setUsernameMessage(null);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [username, user?.profile?.username]);
+
   const handleAppearanceChange = async (action: () => Promise<void>) => {
     setAppearanceError(null);
     setAppearanceSaved(false);
@@ -171,6 +203,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       setProfileError('Username must be 3-30 alphanumeric characters or underscores.');
       return;
     }
+    if (usernameStatus === 'taken') {
+      setProfileError(usernameMessage || 'This username is already taken. Please choose another one.');
+      return;
+    }
     setSaving(true);
     try {
       await updateProfile({
@@ -179,10 +215,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         bio: bio.trim(),
       });
       setUsername(normalizedUsername);
+      setUsernameStatus('idle');
+      setUsernameMessage(null);
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
-      setProfileError(err?.message || 'Failed to update profile');
+      const msg = err?.message || 'Failed to update profile';
+      setProfileError(msg);
+      if (msg.toLowerCase().includes('taken')) {
+        setUsernameStatus('taken');
+        setUsernameMessage(msg);
+      }
     } finally {
       setSaving(false);
     }
@@ -207,15 +250,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     try {
       const formData = new FormData();
       formData.append('file', blob, `avatar_${Date.now()}.jpg`);
-      formData.append('isEncrypted', 'false');
-      formData.append('originalName', `avatar_${Date.now()}.jpg`);
-      formData.append('mimeType', 'image/jpeg');
 
       const uploadRes = await api.uploadAvatar(formData);
-      if (!uploadRes.success || !uploadRes.data?.url) {
+      if (!uploadRes.success) {
         throw new Error(uploadRes.message || 'Avatar upload failed');
       }
-      await updateProfile({ avatarUrl: uploadRes.data.url });
+      await refreshUser();
       if (cropImageSrc) URL.revokeObjectURL(cropImageSrc);
       setCropImageSrc(null);
       setProfileSaved(true);
@@ -231,7 +271,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     setAvatarUploading(true);
     setProfileError(null);
     try {
-      await updateProfile({ avatarUrl: null });
+      const res = await api.removeAvatar();
+      if (!res.success) {
+        throw new Error(res.message || 'Failed to remove profile photo');
+      }
+      await refreshUser();
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
@@ -500,8 +544,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       className="w-full pr-3.5 py-2.5 bg-transparent text-sm text-wa-text-primary focus:outline-none"
                     />
                   </div>
-                  <p className="text-[10px] text-wa-text-secondary mt-1">
-                    3–30 lowercase letters, numbers, or underscores.
+                  <p
+                    className={`text-[10px] mt-1 ${
+                      usernameStatus === 'taken'
+                        ? 'text-rose-500'
+                        : usernameStatus === 'available'
+                        ? 'text-wa-green'
+                        : 'text-wa-text-secondary'
+                    }`}
+                  >
+                    {usernameMessage || '3–30 lowercase letters, numbers, or underscores.'}
                   </p>
                 </div>
 
@@ -519,8 +571,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <div className="flex items-center gap-3 pt-1">
                   <button
                     type="submit"
-                    disabled={saving}
-                    className="py-2.5 px-4 bg-wa-green hover:bg-wa-green-dark text-white rounded-lg text-xs font-medium transition-all"
+                    disabled={saving || usernameStatus === 'taken' || usernameStatus === 'checking'}
+                    className="py-2.5 px-4 bg-wa-green hover:bg-wa-green-dark text-white rounded-lg text-xs font-medium transition-all disabled:opacity-50"
                   >
                     {saving ? 'Saving...' : 'Save Profile Changes'}
                   </button>

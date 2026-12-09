@@ -84,6 +84,8 @@ export default function SettingsScreen() {
   const [profileSaved, setProfileSaved] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [avatarUploading, setAvatarUploading] = useState(false);
+  const [usernameStatus, setUsernameStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [usernameMessage, setUsernameMessage] = useState<string | null>(null);
   const [cropTarget, setCropTarget] = useState<{ uri: string; width: number; height: number } | null>(null);
 
   const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
@@ -105,6 +107,36 @@ export default function SettingsScreen() {
     setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
     setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
   }, [user]);
+
+  useEffect(() => {
+    const normalized = username.trim().toLowerCase();
+    const current = (user?.profile?.username || '').toLowerCase();
+    if (!normalized || normalized === current) {
+      setUsernameStatus('idle');
+      setUsernameMessage(null);
+      return;
+    }
+    if (!USERNAME_PATTERN.test(normalized)) {
+      setUsernameStatus('taken');
+      setUsernameMessage('Username must be 3-30 lowercase letters, numbers, or underscores.');
+      return;
+    }
+    setUsernameStatus('checking');
+    setUsernameMessage('Checking availability...');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.checkUsernameAvailability(normalized);
+        if (res.success && res.data) {
+          setUsernameStatus(res.data.available ? 'available' : 'taken');
+          setUsernameMessage(res.data.available ? 'Username is available' : res.data.message || 'Username is already taken.');
+        }
+      } catch {
+        setUsernameStatus('idle');
+        setUsernameMessage(null);
+      }
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [username, user?.profile?.username]);
 
   useEffect(() => {
     if (activePage === 'menu') return;
@@ -141,6 +173,10 @@ export default function SettingsScreen() {
       setProfileError('Username must be 3-30 alphanumeric characters or underscores.');
       return;
     }
+    if (usernameStatus === 'taken') {
+      setProfileError(usernameMessage || 'This username is already taken. Please choose another one.');
+      return;
+    }
 
     setSavingProfile(true);
     try {
@@ -151,10 +187,17 @@ export default function SettingsScreen() {
       });
       await refreshUser();
       setUsername(normalizedUsername);
+      setUsernameStatus('idle');
+      setUsernameMessage(null);
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
-      setProfileError(err?.message || 'Failed to update profile');
+      const msg = err?.message || 'Failed to update profile';
+      setProfileError(msg);
+      if (msg.toLowerCase().includes('taken')) {
+        setUsernameStatus('taken');
+        setUsernameMessage(msg);
+      }
     } finally {
       setSavingProfile(false);
     }
@@ -204,15 +247,11 @@ export default function SettingsScreen() {
           type: 'image/jpeg',
         } as any);
       }
-      formData.append('isEncrypted', 'false');
-      formData.append('originalName', fileName);
-      formData.append('mimeType', 'image/jpeg');
 
       const uploadRes = await apiClient.uploadAvatar(formData);
-      if (!uploadRes.success || !uploadRes.data?.url) {
+      if (!uploadRes.success) {
         throw new Error(uploadRes.message || 'Avatar upload failed');
       }
-      await apiClient.updateProfile({ avatarUrl: uploadRes.data.url });
       await refreshUser();
       setCropTarget(null);
       setProfileSaved(true);
@@ -228,7 +267,10 @@ export default function SettingsScreen() {
     setAvatarUploading(true);
     setProfileError(null);
     try {
-      await apiClient.updateProfile({ avatarUrl: null });
+      const res = await apiClient.removeAvatar();
+      if (!res.success) {
+        throw new Error(res.message || 'Failed to remove profile photo');
+      }
       await refreshUser();
       setProfileSaved(true);
       setTimeout(() => setProfileSaved(false), 1800);
@@ -511,7 +553,15 @@ export default function SettingsScreen() {
                 placeholderTextColor={palette.textSecondary}
               />
             </View>
-            <Text style={styles.helperHint}>3–30 lowercase letters, numbers, or underscores.</Text>
+            <Text
+              style={[
+                styles.helperHint,
+                usernameStatus === 'taken' && { color: '#ef4444' },
+                usernameStatus === 'available' && { color: palette.primaryColor.primary },
+              ]}
+            >
+              {usernameMessage || '3–30 lowercase letters, numbers, or underscores.'}
+            </Text>
 
             <Text style={styles.subLabel}>Bio</Text>
             <TextInput
@@ -523,9 +573,15 @@ export default function SettingsScreen() {
               placeholderTextColor={palette.textSecondary}
             />
             <TouchableOpacity
-              style={[styles.saveBtn, { backgroundColor: palette.primaryColor.primary }]}
+              style={[
+                styles.saveBtn,
+                { backgroundColor: palette.primaryColor.primary },
+                (savingProfile || usernameStatus === 'taken' || usernameStatus === 'checking') && {
+                  opacity: 0.5,
+                },
+              ]}
               onPress={handleSaveProfile}
-              disabled={savingProfile}
+              disabled={savingProfile || usernameStatus === 'taken' || usernameStatus === 'checking'}
             >
               <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Profile'}</Text>
             </TouchableOpacity>
