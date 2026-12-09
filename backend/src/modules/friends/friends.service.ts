@@ -1,5 +1,6 @@
 import { prisma } from '../../database/prisma.js';
 import { MAX_FRIENDS_LIMIT, FriendRequestStatus } from '@messenger/shared';
+import { canViewerSeePhoneNumber } from '../users/users.service.js';
 
 export class FriendsService {
   async getFriends(userId: string) {
@@ -16,22 +17,27 @@ export class FriendsService {
     });
 
     return {
-      friends: friendships.map((f) => ({
-        id: f.id,
-        userId: f.userId,
-        friendId: f.friendId,
-        createdAt: f.createdAt.toISOString(),
-        friend: {
-          id: f.friend.id,
-          profile: f.friend.profile
-            ? {
-                ...f.friend.profile,
-                lastSeenAt: f.friend.profile.lastSeenAt?.toISOString() || null,
-                lastSeenPrivacy: f.friend.profile.lastSeenPrivacy as any,
-              }
-            : null,
-        },
-      })),
+      friends: friendships.map((f) => {
+        const canSeePhone = canViewerSeePhoneNumber(f.friend.profile?.phoneNumberPrivacy, true);
+        return {
+          id: f.id,
+          userId: f.userId,
+          friendId: f.friendId,
+          createdAt: f.createdAt.toISOString(),
+          friend: {
+            id: f.friend.id,
+            phoneNumber: canSeePhone ? f.friend.phoneNumber : null,
+            profile: f.friend.profile
+              ? {
+                  ...f.friend.profile,
+                  lastSeenAt: f.friend.profile.lastSeenAt?.toISOString() || null,
+                  lastSeenPrivacy: f.friend.profile.lastSeenPrivacy as any,
+                  phoneNumberPrivacy: ((f.friend.profile.phoneNumberPrivacy as any) || 'FRIENDS_ONLY'),
+                }
+              : null,
+          },
+        };
+      }),
       count: friendships.length,
       maxLimit: MAX_FRIENDS_LIMIT,
     };

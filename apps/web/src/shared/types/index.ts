@@ -36,6 +36,7 @@ export interface UserProfile {
   lastSeenAt?: string | null;
   isOnlineVisible: boolean;
   lastSeenPrivacy: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
+  phoneNumberPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
   readReceiptsEnabled: boolean;
   themeMode?: ThemeMode;
   primaryColor?: PrimaryColorId;
@@ -47,6 +48,7 @@ export interface Friendship {
   friendId: string;
   friend: {
     id: string;
+    phoneNumber?: string | null;
     profile?: UserProfile | null;
   };
   createdAt: string;

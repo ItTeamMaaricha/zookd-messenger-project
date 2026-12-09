@@ -226,7 +226,9 @@ export class AdminService {
     if (params.status === 'ONLINE') where.profile = { isOnline: true };
     if (params.search?.trim()) {
       const q = params.search.trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q);
       where.OR = [
+        ...(isUuid ? [{ id: q }] : []),
         { phoneNumber: { contains: q, mode: 'insensitive' } },
         { profile: { displayName: { contains: q, mode: 'insensitive' } } },
         { profile: { username: { contains: q, mode: 'insensitive' } } },
@@ -254,6 +256,8 @@ export class AdminService {
               lastSeenAt: true,
               themeMode: true,
               primaryColor: true,
+              phoneNumberPrivacy: true,
+              lastSeenPrivacy: true,
             },
           },
           _count: {
@@ -789,7 +793,9 @@ export class AdminService {
     }
     if (params.search?.trim()) {
       const q = params.search.trim();
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q);
       where.OR = [
+        ...(isUuid ? [{ id: q }] : []),
         { phoneNumber: { contains: q, mode: 'insensitive' } },
         { profile: { displayName: { contains: q, mode: 'insensitive' } } },
         { profile: { username: { contains: q, mode: 'insensitive' } } },

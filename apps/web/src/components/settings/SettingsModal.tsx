@@ -27,6 +27,7 @@ import {
   ArrowLeft,
   UserCog,
   Camera,
+  Copy,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -76,6 +77,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
     user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY'
   );
+  const [phoneNumberPrivacy, setPhoneNumberPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
+    user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY'
+  );
+  const [userIdCopied, setUserIdCopied] = useState(false);
   const [isOnlineVisible, setIsOnlineVisible] = useState<boolean>(
     user?.profile?.isOnlineVisible ?? true
   );
@@ -102,6 +107,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       setBio(user?.profile?.bio || '');
       setProfileError(null);
       setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
+      setPhoneNumberPrivacy(user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY');
       setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
       setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
       api
@@ -117,6 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     user?.profile?.username,
     user?.profile?.bio,
     user?.profile?.lastSeenPrivacy,
+    user?.profile?.phoneNumberPrivacy,
     user?.profile?.isOnlineVisible,
     user?.profile?.readReceiptsEnabled,
   ]);
@@ -165,6 +172,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   const handlePrivacyChange = async (patch: {
     lastSeenPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
+    phoneNumberPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
     isOnlineVisible?: boolean;
     readReceiptsEnabled?: boolean;
   }) => {
@@ -489,6 +497,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     <h4 className="font-medium text-wa-text-primary truncate">{user?.profile?.displayName}</h4>
                     <p className="text-xs text-wa-text-secondary">@{user?.profile?.username}</p>
                     <p className="text-xs text-wa-green font-mono mt-0.5">{user?.phoneNumber}</p>
+                    <div className="flex items-center gap-1.5 mt-1">
+                      <span className="text-[10px] text-wa-text-secondary font-mono truncate max-w-[190px]">
+                        ID: {user?.id}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (user?.id) {
+                            navigator.clipboard?.writeText(user.id).catch(() => {});
+                            setUserIdCopied(true);
+                            setTimeout(() => setUserIdCopied(false), 1500);
+                          }
+                        }}
+                        className="text-[10px] text-wa-green hover:underline flex items-center gap-0.5 shrink-0"
+                        title="Copy User ID"
+                      >
+                        <Copy className="w-3 h-3" />
+                        {userIdCopied ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
                     <div className="flex items-center gap-3 mt-2">
                       <button
                         type="button"
@@ -718,6 +746,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       <Check className="w-3.5 h-3.5" /> Saved
                     </span>
                   )}
+                </div>
+
+                <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border space-y-2.5">
+                  <label className="block text-xs font-medium text-wa-text-secondary">
+                    Phone Number Visibility
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'EVERYONE', label: 'Everyone' },
+                        { id: 'FRIENDS_ONLY', label: 'Friends' },
+                        { id: 'NOBODY', label: 'Nobody' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = phoneNumberPrivacy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setPhoneNumberPrivacy(opt.id);
+                            handlePrivacyChange({ phoneNumberPrivacy: opt.id });
+                          }}
+                          className={`py-2 px-3 rounded-lg border text-xs font-medium transition-all ${
+                            active
+                              ? 'border-wa-green bg-wa-green/15 text-wa-green'
+                              : 'border-wa-border bg-wa-bg-panel text-wa-text-primary hover:bg-wa-bg-active'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[11px] text-wa-text-secondary">
+                    Controls who can see your phone number on your profile and search or add you using your phone number.
+                  </p>
                 </div>
 
                 <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border space-y-2.5">

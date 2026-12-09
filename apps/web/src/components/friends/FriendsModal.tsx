@@ -265,7 +265,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
               <form onSubmit={handleSearch} className="flex gap-2 mb-4">
                 <input
                   type="text"
-                  placeholder="Search by username or name..."
+                  placeholder="Search by name, @username, phone number, or user ID..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   className="flex-1 bg-wa-bg-header border border-wa-border rounded-lg px-4 py-2.5 text-sm text-wa-text-primary placeholder-wa-text-secondary focus:outline-none focus:border-wa-green"
@@ -295,7 +295,10 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                         <h4 className="text-sm font-medium text-wa-text-primary">
                           {u.profile?.displayName}
                         </h4>
-                        <span className="text-xs text-wa-text-secondary">@{u.profile?.username}</span>
+                        <span className="text-xs text-wa-text-secondary block">
+                          @{u.profile?.username}
+                          {u.phoneNumber ? ` • ${u.phoneNumber}` : ''}
+                        </span>
                       </div>
                     </div>
 

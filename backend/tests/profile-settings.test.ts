@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { updateProfileSchema } from '@messenger/shared';
-import { DUPLICATE_USERNAME_MESSAGE, UsersService } from '../src/modules/users/users.service.js';
+import {
+  DUPLICATE_USERNAME_MESSAGE,
+  UsersService,
+  canViewerSeePhoneNumber,
+} from '../src/modules/users/users.service.js';
 import { prisma } from '../src/database/prisma.js';
 import { storageService } from '../src/services/storage.service.js';
 
@@ -117,5 +121,84 @@ describe('Profile Settings, Username Uniqueness & Avatar APIs', () => {
     ).rejects.toMatchObject({
       statusCode: 400,
     });
+  });
+
+  it('enforces phoneNumberPrivacy on phone discovery, UUID search, and profile visibility', async () => {
+    expect(canViewerSeePhoneNumber('EVERYONE', false)).toBe(true);
+    expect(canViewerSeePhoneNumber('FRIENDS_ONLY', false)).toBe(false);
+    expect(canViewerSeePhoneNumber('FRIENDS_ONLY', true)).toBe(true);
+    expect(canViewerSeePhoneNumber('NOBODY', true)).toBe(false);
+
+    expect(updateProfileSchema.partial().safeParse({ phoneNumberPrivacy: 'NOBODY' }).success).toBe(true);
+    expect(updateProfileSchema.partial().safeParse({ phoneNumberPrivacy: 'INVALID' }).success).toBe(false);
+
+    const targetUuid = '11111111-1111-1111-1111-111111111111';
+    vi.spyOn(prisma.user, 'findMany').mockResolvedValueOnce([
+      {
+        id: targetUuid,
+        phoneNumber: '+10000000002',
+        createdAt: new Date(),
+        friendships: [], // not friends
+        recvFriendRequests: [],
+        sentFriendRequests: [],
+        profile: {
+          displayName: 'Bob Smith',
+          username: 'bob',
+          bio: null,
+          avatarUrl: null,
+          isOnline: true,
+          isOnlineVisible: true,
+          phoneNumberPrivacy: 'FRIENDS_ONLY',
+        },
+      },
+      {
+        id: '22222222-2222-2222-2222-222222222222',
+        phoneNumber: '+10000000003',
+        createdAt: new Date(),
+        friendships: [],
+        recvFriendRequests: [],
+        sentFriendRequests: [],
+        profile: {
+          displayName: 'Charlie Davis',
+          username: 'charlie',
+          bio: null,
+          avatarUrl: null,
+          isOnline: false,
+          isOnlineVisible: true,
+          phoneNumberPrivacy: 'EVERYONE',
+        },
+      },
+    ] as any);
+
+    // Search by phone prefix: Bob (FRIENDS_ONLY, stranger) must be excluded; Charlie (EVERYONE) included with phoneNumber
+    const phoneResults = await usersService.searchUsers('user-1', '+100000000');
+    expect(phoneResults).toHaveLength(1);
+    expect(phoneResults[0].profile?.username).toBe('charlie');
+    expect(phoneResults[0].phoneNumber).toBe('+10000000003');
+
+    // Search by UUID: Bob IS returned by User ID, but phoneNumber is masked (null)
+    vi.spyOn(prisma.user, 'findMany').mockResolvedValueOnce([
+      {
+        id: targetUuid,
+        phoneNumber: '+10000000002',
+        createdAt: new Date(),
+        friendships: [],
+        recvFriendRequests: [],
+        sentFriendRequests: [],
+        profile: {
+          displayName: 'Bob Smith',
+          username: 'bob',
+          bio: null,
+          avatarUrl: null,
+          isOnline: true,
+          isOnlineVisible: true,
+          phoneNumberPrivacy: 'FRIENDS_ONLY',
+        },
+      },
+    ] as any);
+    const uuidResults = await usersService.searchUsers('user-1', targetUuid);
+    expect(uuidResults).toHaveLength(1);
+    expect(uuidResults[0].id).toBe(targetUuid);
+    expect(uuidResults[0].phoneNumber).toBeNull();
   });
 });

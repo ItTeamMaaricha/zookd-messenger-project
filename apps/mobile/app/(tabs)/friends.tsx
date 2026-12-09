@@ -196,7 +196,7 @@ export default function FriendsScreen() {
       <View style={styles.searchBar}>
         <TextInput
           style={styles.searchInput}
-          placeholder="Search by username or phone..."
+          placeholder="Search by name, @username, phone, or user ID..."
           placeholderTextColor={palette.textSecondary}
           value={searchQuery}
           onChangeText={setSearchQuery}
@@ -213,9 +213,12 @@ export default function FriendsScreen() {
           <Text style={styles.sectionTitle}>SEARCH RESULTS</Text>
           {searchResults.map((u) => (
             <View key={u.id} style={styles.resultItem}>
-              <View>
+              <View style={{ flex: 1 }}>
                 <Text style={styles.friendName}>{u.profile?.displayName}</Text>
-                <Text style={styles.friendUsername}>@{u.profile?.username}</Text>
+                <Text style={styles.friendUsername}>
+                  @{u.profile?.username}
+                  {u.phoneNumber ? ` • ${u.phoneNumber}` : ''}
+                </Text>
               </View>
               {u.relationshipStatus === 'FRIENDS' ? (
                 <Text style={styles.badgeText}>Friends</Text>
@@ -294,7 +297,10 @@ export default function FriendsScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.friendName}>{item.friend.profile?.displayName}</Text>
-                  <Text style={styles.friendUsername}>@{item.friend.profile?.username}</Text>
+                  <Text style={styles.friendUsername}>
+                    @{item.friend.profile?.username}
+                    {item.friend.phoneNumber ? ` • ${item.friend.phoneNumber}` : ''}
+                  </Text>
                 </View>
               </View>
               <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>

@@ -91,6 +91,9 @@ export default function SettingsScreen() {
   const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
     user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY'
   );
+  const [phoneNumberPrivacy, setPhoneNumberPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
+    user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY'
+  );
   const [isOnlineVisible, setIsOnlineVisible] = useState<boolean>(
     user?.profile?.isOnlineVisible ?? true
   );
@@ -104,6 +107,7 @@ export default function SettingsScreen() {
     setUsername(user?.profile?.username || '');
     setBio(user?.profile?.bio || '');
     setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
+    setPhoneNumberPrivacy(user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY');
     setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
     setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
   }, [user]);
@@ -283,6 +287,7 @@ export default function SettingsScreen() {
 
   const handleUpdatePrivacy = async (patch: {
     lastSeenPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
+    phoneNumberPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
     isOnlineVisible?: boolean;
     readReceiptsEnabled?: boolean;
   }) => {
@@ -503,6 +508,9 @@ export default function SettingsScreen() {
                 <Text style={styles.name}>{user?.profile?.displayName}</Text>
                 <Text style={styles.username}>@{user?.profile?.username}</Text>
                 <Text style={styles.phone}>{user?.phoneNumber}</Text>
+                <Text style={[styles.helperHint, { marginBottom: 2, marginTop: 2 }]} selectable numberOfLines={1}>
+                  ID: {user?.id}
+                </Text>
                 <View style={styles.photoActionsRow}>
                   <TouchableOpacity onPress={handlePickAvatar} disabled={avatarUploading}>
                     <Text style={[styles.photoActionText, { color: palette.primaryColor.primary }]}>
@@ -695,6 +703,40 @@ export default function SettingsScreen() {
         {activePage === 'privacy' && (
           <>
             <View style={styles.sectionCard}>
+              <Text style={styles.subLabel}>Phone Number Visibility</Text>
+              <View style={styles.modeRow}>
+                {(
+                  [
+                    { id: 'EVERYONE', label: 'Everyone' },
+                    { id: 'FRIENDS_ONLY', label: 'Friends' },
+                    { id: 'NOBODY', label: 'Nobody' },
+                  ] as const
+                ).map((opt) => {
+                  const active = phoneNumberPrivacy === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      style={[
+                        styles.modeBtn,
+                        active && {
+                          borderColor: palette.primaryColor.primary,
+                          backgroundColor: `${palette.primaryColor.primary}1F`,
+                        },
+                      ]}
+                      onPress={() => {
+                        setPhoneNumberPrivacy(opt.id);
+                        handleUpdatePrivacy({ phoneNumberPrivacy: opt.id });
+                      }}
+                    >
+                      <Text style={styles.modeBtnText}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={[styles.helperHint, { marginTop: 6, marginBottom: 14 }]}>
+                Controls who can see your phone number and search or add you by phone number.
+              </Text>
+
               <Text style={styles.subLabel}>Last Seen Visibility</Text>
               <View style={styles.modeRow}>
                 {(

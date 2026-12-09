@@ -265,6 +265,25 @@ export default function UsersPage() {
               </div>
             </div>
 
+            <div className="rounded-lg bg-zookd-card p-3 text-xs flex flex-wrap gap-4">
+              <div>
+                <span className="text-zookd-muted">Phone Privacy: </span>
+                <span className="font-semibold">{selectedUser.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY'}</span>
+              </div>
+              <div>
+                <span className="text-zookd-muted">Last Seen: </span>
+                <span className="font-semibold">{selectedUser.profile?.lastSeenPrivacy || 'EVERYONE'}</span>
+              </div>
+              <div>
+                <span className="text-zookd-muted">Online Visible: </span>
+                <span className="font-semibold">{selectedUser.profile?.isOnlineVisible === false ? 'No' : 'Yes'}</span>
+              </div>
+              <div>
+                <span className="text-zookd-muted">Read Receipts: </span>
+                <span className="font-semibold">{selectedUser.profile?.readReceiptsEnabled === false ? 'Off' : 'On'}</span>
+              </div>
+            </div>
+
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-zookd-muted mb-2">
                 E2EE Devices ({selectedUser.devices?.length || 0})

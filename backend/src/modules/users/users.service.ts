@@ -11,7 +11,18 @@ import {
 } from '@messenger/shared';
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const DUPLICATE_USERNAME_MESSAGE = 'This username is already taken. Please choose another one.';
+
+export function canViewerSeePhoneNumber(
+  privacy: string | undefined | null,
+  isFriend: boolean
+): boolean {
+  if (privacy === 'EVERYONE') return true;
+  if (privacy === 'NOBODY') return false;
+  // FRIENDS_ONLY (default)
+  return isFriend;
+}
 
 export class UsersService {
   private mapProfile(profile: any): UserProfile {
@@ -19,6 +30,7 @@ export class UsersService {
       ...profile,
       lastSeenAt: profile.lastSeenAt?.toISOString() || null,
       lastSeenPrivacy: profile.lastSeenPrivacy as any,
+      phoneNumberPrivacy: ((profile.phoneNumberPrivacy as any) || 'FRIENDS_ONLY'),
       themeMode: ((profile.themeMode as ThemeMode) || DEFAULT_THEME_MODE),
       primaryColor: ((profile.primaryColor as PrimaryColorId) || DEFAULT_PRIMARY_COLOR),
     };
@@ -136,6 +148,7 @@ export class UsersService {
         avatarUrl: data.avatarUrl,
         isOnlineVisible: data.isOnlineVisible ?? true,
         lastSeenPrivacy: data.lastSeenPrivacy ?? 'EVERYONE',
+        phoneNumberPrivacy: data.phoneNumberPrivacy ?? 'FRIENDS_ONLY',
         readReceiptsEnabled: data.readReceiptsEnabled ?? true,
         themeMode: data.themeMode ?? DEFAULT_THEME_MODE,
         primaryColor: data.primaryColor ?? DEFAULT_PRIMARY_COLOR,
@@ -147,6 +160,7 @@ export class UsersService {
         avatarUrl: data.avatarUrl,
         isOnlineVisible: data.isOnlineVisible,
         lastSeenPrivacy: data.lastSeenPrivacy,
+        phoneNumberPrivacy: data.phoneNumberPrivacy,
         readReceiptsEnabled: data.readReceiptsEnabled,
         themeMode: data.themeMode,
         primaryColor: data.primaryColor,
@@ -248,21 +262,41 @@ export class UsersService {
       return [];
     }
 
-    const sanitized = query.trim().toLowerCase();
+    const trimmed = query.trim();
+    const sanitized = trimmed.toLowerCase();
+    const isUuid = UUID_PATTERN.test(trimmed);
+    const digitsOnly = trimmed.replace(/[^0-9]/g, '');
+    const isPhoneQuery = digitsOnly.length >= 4 || (trimmed.startsWith('+') && digitsOnly.length >= 2);
+    const compactPhone = trimmed.replace(/[\s()-]/g, '');
 
-    // Find users by username or display name, excluding self and blocked
+    const orConditions: any[] = [
+      {
+        profile: {
+          OR: [
+            { username: { contains: sanitized, mode: 'insensitive' } },
+            { displayName: { contains: sanitized, mode: 'insensitive' } },
+          ],
+        },
+      },
+    ];
+
+    if (isUuid) {
+      orConditions.push({ id: trimmed });
+    }
+
+    if (isPhoneQuery) {
+      orConditions.push({ phoneNumber: { contains: digitsOnly } });
+      if (compactPhone && compactPhone !== digitsOnly) {
+        orConditions.push({ phoneNumber: { contains: compactPhone } });
+      }
+    }
+
+    // Find users by username, display name, userId (UUID), or phone number, excluding self and blocked
     const users = await prisma.user.findMany({
       where: {
         id: { not: currentUserId },
         AND: [
-          {
-            profile: {
-              OR: [
-                { username: { contains: sanitized, mode: 'insensitive' } },
-                { displayName: { contains: sanitized, mode: 'insensitive' } },
-              ],
-            },
-          },
+          { OR: orConditions },
           // Exclude users who blocked me or I blocked
           {
             blockedByMe: { none: { blockedId: currentUserId } },
@@ -282,13 +316,32 @@ export class UsersService {
           where: { recipientId: currentUserId, status: 'PENDING' },
         },
       },
-      take: 20,
+      take: 25,
     });
 
-    // Strip private phone numbers and return friendship status
-    return users.map((u) => {
+    // Enforce phoneNumberPrivacy for discovery & profile phone visibility
+    const results: any[] = [];
+    for (const u of users) {
+      const isFriend = u.friendships.length > 0;
+      const canSeePhone = canViewerSeePhoneNumber(u.profile?.phoneNumberPrivacy, isFriend);
+
+      const matchedByNameOrId =
+        (isUuid && u.id.toLowerCase() === sanitized) ||
+        Boolean(u.profile?.username?.toLowerCase().includes(sanitized)) ||
+        Boolean(u.profile?.displayName?.toLowerCase().includes(sanitized));
+
+      const matchedByPhone =
+        isPhoneQuery &&
+        (u.phoneNumber.includes(digitsOnly) ||
+          (Boolean(compactPhone) && u.phoneNumber.includes(compactPhone)));
+
+      // If only matched via phone number and viewer is not allowed by phoneNumberPrivacy, do not expose
+      if (matchedByPhone && !matchedByNameOrId && !canSeePhone) {
+        continue;
+      }
+
       let relationshipStatus: 'NONE' | 'FRIENDS' | 'REQUEST_SENT' | 'REQUEST_RECEIVED' = 'NONE';
-      if (u.friendships.length > 0) {
+      if (isFriend) {
         relationshipStatus = 'FRIENDS';
       } else if (u.recvFriendRequests.length > 0) {
         relationshipStatus = 'REQUEST_SENT';
@@ -296,8 +349,9 @@ export class UsersService {
         relationshipStatus = 'REQUEST_RECEIVED';
       }
 
-      return {
+      results.push({
         id: u.id,
+        phoneNumber: canSeePhone ? u.phoneNumber : null,
         createdAt: u.createdAt.toISOString(),
         relationshipStatus,
         profile: u.profile
@@ -307,10 +361,13 @@ export class UsersService {
               bio: u.profile.bio,
               avatarUrl: u.profile.avatarUrl,
               isOnline: u.profile.isOnlineVisible ? u.profile.isOnline : false,
+              phoneNumberPrivacy: ((u.profile.phoneNumberPrivacy as any) || 'FRIENDS_ONLY'),
             }
           : null,
-      };
-    });
+      });
+    }
+
+    return results;
   }
 
   async registerPushToken(userId: string, token: string, platform: string): Promise<void> {
