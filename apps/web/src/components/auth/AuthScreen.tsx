@@ -261,7 +261,7 @@ export const AuthScreen: React.FC = () => {
   return (
     <div className="min-h-screen bg-wa-bg-panel flex flex-col items-center justify-center p-4 select-none relative overflow-hidden">
       {/* Background WhatsApp Accent Glow */}
-      <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl p-8 shadow-2xl relative z-10">
+      <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl p-8 relative z-10">
         <div className="text-center mb-6">
           <BrandLogo variant="stacked" size={56} showTagline={true} />
         </div>
@@ -284,7 +284,7 @@ export const AuthScreen: React.FC = () => {
         )}
 
         {devOtp && (
-          <div className="mb-5 p-3 bg-wa-green/20 border border-wa-green/40 rounded-xl flex items-center justify-between gap-3 shadow-lg">
+          <div className="mb-5 p-3 bg-wa-green/15 border border-wa-green/40 rounded-xl flex items-center justify-between gap-3">
             <div className="text-left">
               <span className="block text-[11px] text-wa-green font-semibold uppercase tracking-wider">
                 Demo Verification Code
@@ -393,7 +393,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4 || !password}
-              className="w-full py-3 mt-2 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 mt-2 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Signing in...'
@@ -484,7 +484,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4}
-              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Sending code...'
@@ -607,7 +607,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || otp.length !== 6 || password.length < 6 || !confirmPassword}
-              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Creating Account...'
@@ -689,7 +689,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4}
-              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Sending code...'
@@ -800,7 +800,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || otp.length !== 6 || password.length < 6 || !confirmPassword}
-              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-lg shadow-md transition-all flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Resetting...'
@@ -833,8 +833,8 @@ export const AuthScreen: React.FC = () => {
 
       {/* Country Selection Modal */}
       {isCountryModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl shadow-2xl flex flex-col max-h-[80vh] overflow-hidden">
+        <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
+          <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl flex flex-col max-h-[80vh] overflow-hidden">
             {/* Header */}
             <div className="p-4 border-b border-wa-border flex items-center justify-between">
               <h3 className="text-base font-semibold text-wa-text-primary">Choose a country</h3>

@@ -12,13 +12,20 @@ export default function TabLayout() {
         tabBarStyle: {
           backgroundColor: palette.bgHeader,
           borderTopColor: palette.border,
-          height: 60,
+          borderTopWidth: 1,
+          elevation: 0,
+          height: 62,
           paddingBottom: 8,
           paddingTop: 8,
         },
         tabBarActiveTintColor: palette.primaryColor.primary,
         tabBarInactiveTintColor: palette.textSecondary,
-        headerStyle: { backgroundColor: palette.bgHeader },
+        headerStyle: {
+          backgroundColor: palette.bgHeader,
+          borderBottomColor: palette.border,
+          borderBottomWidth: 1,
+        },
+        headerShadowVisible: false,
         headerTintColor: palette.textPrimary,
       }}
     >

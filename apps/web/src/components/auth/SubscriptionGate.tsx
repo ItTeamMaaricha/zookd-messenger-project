@@ -47,7 +47,7 @@ export const SubscriptionGate: React.FC = () => {
 
   return (
     <div className="min-h-screen w-screen bg-wa-bg-panel flex items-center justify-center p-4 text-wa-text-primary">
-      <div className="w-full max-w-md rounded-2xl border border-wa-border bg-wa-bg-header p-6 sm:p-8 shadow-2xl space-y-6">
+      <div className="w-full max-w-md rounded-2xl border border-wa-border bg-wa-bg-header p-6 sm:p-8 space-y-6">
         <div className="flex flex-col items-center text-center space-y-3">
           <BrandLogo size={48} />
           <div className="inline-flex items-center gap-1.5 rounded-full border border-wa-border bg-wa-bg-panel px-3 py-1 text-xs font-medium text-wa-text-secondary">

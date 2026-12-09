@@ -152,7 +152,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     zIndex: 1000,
-    elevation: 20,
     justifyContent: 'center',
     alignItems: 'center',
     padding: 20,

@@ -134,8 +134,8 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-[70] flex items-center justify-center p-4 select-none">
-      <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 bg-black/75 z-[70] flex items-center justify-center p-4 select-none">
+      <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm overflow-hidden">
         <div className="px-4 py-3 border-b border-wa-border flex items-center justify-between">
           <h3 className="text-sm font-semibold text-wa-text-primary">Adjust Profile Photo</h3>
           <button

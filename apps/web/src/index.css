@@ -21,30 +21,37 @@ html[data-theme='dark'] {
   --wa-text-primary-rgb: 233 237 239;
   --wa-text-secondary-rgb: 134 150 160;
   --wa-text-muted-rgb: 102 119 129;
-  --wa-border-rgb: 34 46 53;
+  --wa-border-rgb: 38 52 61;
 }
 
 html[data-theme='light'] {
   --wa-bubble-out-text-rgb: 17 27 33;
   --wa-bubble-out-muted: #54656f;
 
-  --wa-bg-chat-rgb: 239 234 226;
+  --wa-bg-chat-rgb: 244 246 248;
   --wa-bg-panel-rgb: 255 255 255;
-  --wa-bg-header-rgb: 240 242 245;
-  --wa-bg-active-rgb: 233 237 239;
-  --wa-bg-hover-rgb: 245 246 246;
+  --wa-bg-header-rgb: 248 250 252;
+  --wa-bg-active-rgb: 238 242 245;
+  --wa-bg-hover-rgb: 241 245 249;
   --wa-bg-input-rgb: 255 255 255;
   --wa-bubble-in-rgb: 255 255 255;
   --wa-text-primary-rgb: 17 27 33;
   --wa-text-secondary-rgb: 84 101 111;
   --wa-text-muted-rgb: 102 119 129;
-  --wa-border-rgb: 209 215 219;
+  --wa-border-rgb: 226 232 240;
 }
 
-/* WhatsApp Web Custom Scrollbar */
+html,
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Modern Flat Scrollbar */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 
 ::-webkit-scrollbar-track {
@@ -52,50 +59,15 @@ html[data-theme='light'] {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(134, 150, 160, 0.25);
+  background: rgba(134, 150, 160, 0.22);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(134, 150, 160, 0.4);
+  background: rgba(134, 150, 160, 0.38);
 }
 
-/* Authentic WhatsApp Chat Background Wallpaper Pattern */
+/* Modern Flat Chat Surface */
 .whatsapp-chat-bg {
   background-color: rgb(var(--wa-bg-chat-rgb));
-  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-                    radial-gradient(rgba(255, 255, 255, 0.03) 1px, rgb(var(--wa-bg-chat-rgb)) 1px);
-  background-size: 24px 24px;
-  background-position: 0 0, 12px 12px;
-}
-
-html[data-theme='light'] .whatsapp-chat-bg {
-  background-color: rgb(var(--wa-bg-chat-rgb));
-  background-image: radial-gradient(rgba(17, 27, 33, 0.06) 1px, transparent 1px),
-                    radial-gradient(rgba(17, 27, 33, 0.04) 1px, rgb(var(--wa-bg-chat-rgb)) 1px);
-}
-
-/* WhatsApp Message Bubble tail pseudo-elements */
-.wa-bubble-tail-out::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: -8px;
-  width: 0;
-  height: 0;
-  border-style: solid;
-  border-width: 0 0 10px 10px;
-  border-color: transparent transparent transparent rgb(var(--wa-bubble-out-rgb));
-}
-
-.wa-bubble-tail-in::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: -8px;
-  width: 0;
-  height: 0;
-  border-style: solid;
-  border-width: 0 10px 10px 0;
-  border-color: transparent rgb(var(--wa-bubble-in-rgb)) transparent transparent;
 }

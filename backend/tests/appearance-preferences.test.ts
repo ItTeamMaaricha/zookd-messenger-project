@@ -37,7 +37,7 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
     const lightOcean = getThemePalette('LIGHT', 'ocean');
     expect(lightOcean.isDark).toBe(false);
     expect(lightOcean.bgPanel).toBe('#ffffff');
-    expect(lightOcean.bgChat).toBe('#efeae2');
+    expect(lightOcean.bgChat).toBe('#f4f6f8');
     expect(lightOcean.primaryColor.primary).toBe(getPrimaryColorOption('ocean').primary);
     expect(lightOcean.bubbleOut).toBe('#dbeafe');
     expect(lightOcean.bubbleOutText).toBe('#111b21');

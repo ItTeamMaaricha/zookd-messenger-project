@@ -429,8 +429,8 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col shadow-2xl overflow-hidden text-left">
+    <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+      <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden text-left">
         {/* Top Modal Header */}
         <div className="px-5 py-3.5 border-b border-wa-border flex items-center justify-between shrink-0 bg-wa-bg-header">
           <h3 className="text-base font-semibold text-wa-text-primary">Contact Info</h3>

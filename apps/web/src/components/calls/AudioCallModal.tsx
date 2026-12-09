@@ -79,7 +79,7 @@ export const AudioCallModal: React.FC = () => {
   return (
     <>
       {callNotice && (
-        <div className="fixed top-4 right-4 z-50 bg-wa-bg-header border border-wa-green/40 text-wa-text-primary px-4 py-2.5 rounded-xl shadow-xl flex items-center gap-3 text-xs">
+        <div className="fixed top-4 right-4 z-50 bg-wa-bg-header border border-wa-green/40 text-wa-text-primary px-4 py-2.5 rounded-xl flex items-center gap-3 text-xs">
           <span>{callNotice}</span>
           <button onClick={clearCallNotice} className="text-wa-text-secondary hover:text-white">
             <X className="w-4 h-4" />
@@ -89,8 +89,8 @@ export const AudioCallModal: React.FC = () => {
 
       {/* 1. Incoming Call Prompt */}
       {incomingCall && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
-          <div className="bg-wa-bg-header border border-wa-border rounded-3xl p-8 max-w-sm w-full text-center shadow-2xl">
+        <div className="fixed inset-0 bg-black/75 z-50 flex items-center justify-center p-4">
+          <div className="bg-wa-bg-header border border-wa-border rounded-3xl p-8 max-w-sm w-full text-center">
             <div className="w-20 h-20 rounded-full bg-wa-green/20 text-wa-green flex items-center justify-center mx-auto mb-4 ring-4 ring-wa-green/30">
               {incomingCall.isGroupInvite ? (
                 <Users className="w-10 h-10 animate-pulse" />
@@ -131,7 +131,7 @@ export const AudioCallModal: React.FC = () => {
 
       {/* 2. Active Call Window */}
       {activeCall && (
-        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-border rounded-3xl p-5 shadow-2xl z-50 w-84 text-center ring-1 ring-wa-green/25">
+        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-green/40 rounded-2xl p-5 z-50 w-84 text-center">
           <div className="flex items-center justify-between text-[11px] text-wa-text-secondary mb-3">
             <span className="inline-flex items-center gap-1 text-wa-green">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -253,8 +253,8 @@ export const AudioCallModal: React.FC = () => {
 
       {/* 3. Add Participant Modal During Active Call */}
       {showAddParticipant && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm overflow-hidden">
             <div className="p-4 border-b border-wa-border flex items-center justify-between">
               <h3 className="text-sm font-medium text-wa-text-primary flex items-center gap-2">
                 <UserPlus className="w-4 h-4 text-wa-green" />

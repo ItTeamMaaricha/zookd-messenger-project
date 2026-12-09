@@ -241,7 +241,7 @@ export const getThemePalette = (
       textPrimary: '#e9edef',
       textSecondary: '#8696a0',
       textMuted: '#667781',
-      border: '#222e35',
+      border: '#26343d',
       blueCheck: '#53bdeb',
     };
   }
@@ -252,10 +252,10 @@ export const getThemePalette = (
     isDark: false,
     primaryColor: color,
     bgPanel: '#ffffff',
-    bgChat: '#efeae2',
-    bgHeader: '#f0f2f5',
-    bgActive: '#e9edef',
-    bgHover: '#f5f6f6',
+    bgChat: '#f4f6f8',
+    bgHeader: '#f8fafc',
+    bgActive: '#eef2f5',
+    bgHover: '#f1f5f9',
     bgInput: '#ffffff',
     bubbleIn: '#ffffff',
     bubbleOut: color.bubbleOutLight,
@@ -264,7 +264,7 @@ export const getThemePalette = (
     textPrimary: '#111b21',
     textSecondary: '#54656f',
     textMuted: '#667781',
-    border: '#d1d7db',
+    border: '#e2e8f0',
     blueCheck: '#53bdeb',
   };
 };

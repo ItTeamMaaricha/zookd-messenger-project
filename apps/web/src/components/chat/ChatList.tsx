@@ -133,10 +133,10 @@ export const ChatList: React.FC<ChatListProps> = ({
         </div>
       </div>
 
-      {/* 2. WhatsApp Search Bar */}
-      <div className="p-3 bg-wa-bg-panel border-b border-wa-border/60 flex items-center gap-2">
-        <div className="relative flex-1 bg-wa-bg-header rounded-lg flex items-center px-3 py-1.5">
-          <Search className="w-4 h-4 text-wa-text-secondary mr-2 shrink-0" />
+      {/* 2. Modern Flat Search Bar */}
+      <div className="px-3 pt-3 pb-2 bg-wa-bg-panel flex items-center gap-2">
+        <div className="relative flex-1 bg-wa-bg-header border border-wa-border focus-within:border-wa-green rounded-xl flex items-center px-3 py-2 transition-colors">
+          <Search className="w-4 h-4 text-wa-text-secondary mr-2.5 shrink-0" />
           <input
             type="text"
             placeholder="Search or start new chat"
@@ -147,19 +147,19 @@ export const ChatList: React.FC<ChatListProps> = ({
         </div>
         <button
           title="Filter chats"
-          className="p-2 text-wa-text-secondary hover:text-wa-text-primary rounded-lg hover:bg-wa-bg-header transition-colors shrink-0"
+          className="p-2.5 text-wa-text-secondary hover:text-wa-text-primary rounded-xl border border-wa-border bg-wa-bg-header hover:bg-wa-bg-active transition-colors shrink-0"
         >
           <Filter className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 3. Filter Chips (All, Unread, Groups) */}
-      <div className="px-3 py-2 flex items-center gap-2 border-b border-wa-border/40 overflow-x-auto text-xs">
+      {/* 3. Segmented Flat Filter Pills */}
+      <div className="px-3 pb-2.5 flex items-center gap-1.5 border-b border-wa-border overflow-x-auto text-xs">
         <button
           onClick={() => setActiveFilter('ALL')}
-          className={`px-3 py-1 rounded-full font-medium transition-colors ${
+          className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
             activeFilter === 'ALL'
-              ? 'bg-wa-green/20 text-wa-green'
+              ? 'bg-wa-green/15 text-wa-green'
               : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
@@ -167,9 +167,9 @@ export const ChatList: React.FC<ChatListProps> = ({
         </button>
         <button
           onClick={() => setActiveFilter('UNREAD')}
-          className={`px-3 py-1 rounded-full font-medium transition-colors ${
+          className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
             activeFilter === 'UNREAD'
-              ? 'bg-wa-green/20 text-wa-green'
+              ? 'bg-wa-green/15 text-wa-green'
               : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
@@ -177,9 +177,9 @@ export const ChatList: React.FC<ChatListProps> = ({
         </button>
         <button
           onClick={() => setActiveFilter('GROUPS')}
-          className={`px-3 py-1 rounded-full font-medium transition-colors ${
+          className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
             activeFilter === 'GROUPS'
-              ? 'bg-wa-green/20 text-wa-green'
+              ? 'bg-wa-green/15 text-wa-green'
               : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
@@ -222,8 +222,8 @@ export const ChatList: React.FC<ChatListProps> = ({
                   e.stopPropagation();
                   setMenuConvId(c.id);
                 }}
-                className={`group h-[72px] px-3.5 flex items-center gap-3.5 cursor-pointer transition-colors relative border-b border-wa-border/50 ${
-                  isSelected ? 'bg-wa-bg-active' : 'hover:bg-wa-bg-header'
+                className={`group h-[72px] px-3.5 flex items-center gap-3.5 cursor-pointer transition-colors relative border-b border-wa-border/60 ${
+                  isSelected ? 'bg-wa-bg-active/80' : 'hover:bg-wa-bg-header/80'
                 }`}
               >
                 {/* 48px Circular Avatar with WhatsApp green online ring */}
@@ -318,7 +318,7 @@ export const ChatList: React.FC<ChatListProps> = ({
                 {isMenuOpen && (
                   <div
                     onClick={(e) => e.stopPropagation()}
-                    className="absolute right-3 top-14 w-56 bg-wa-bg-header border border-wa-border rounded-xl shadow-2xl py-1.5 z-40 text-sm"
+                    className="absolute right-3 top-14 w-56 bg-wa-bg-header border border-wa-border rounded-xl py-1.5 z-40 text-sm"
                   >
                     <button
                       type="button"
@@ -400,11 +400,11 @@ export const ChatList: React.FC<ChatListProps> = ({
       {/* Permanent Chat Delete Confirmation Modal */}
       {confirmDeleteConv && (
         <div
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4"
           onClick={() => !deleting && setConfirmDeleteConv(null)}
         >
           <div
-            className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm p-6 shadow-2xl space-y-4"
+            className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm p-6 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center gap-3 text-rose-400">

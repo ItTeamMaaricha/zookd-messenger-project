@@ -1216,7 +1216,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           <button
             type="button"
             onClick={() => !isGroup && openSafetyVerification()}
-            className="bg-wa-bg-header border border-wa-border/70 text-amber-600 dark:text-[#ffd279] text-[12px] px-3.5 py-1.5 rounded-lg max-w-md text-center shadow-sm flex items-center gap-2 hover:border-wa-green/40"
+            className="bg-wa-bg-header border border-wa-border text-amber-600 dark:text-[#ffd279] text-[12px] px-4 py-1.5 rounded-full max-w-md text-center flex items-center gap-2 hover:border-wa-green/50 transition-colors"
           >
             <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-[#ffd279] shrink-0" />
             <span>
@@ -1227,7 +1227,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
         {filteredMessages.length === 0 ? (
           <div className="flex justify-center my-6 select-none">
-            <div className="bg-wa-bg-header text-wa-text-secondary text-xs px-4 py-2 rounded-lg border border-wa-border text-center shadow-sm">
+            <div className="bg-wa-bg-header text-wa-text-secondary text-xs px-4 py-2 rounded-full border border-wa-border text-center">
               {searchQuery ? 'No matching messages.' : 'No messages yet. Send an encrypted message to start!'}
             </div>
           </div>
@@ -1261,10 +1261,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             return (
               <div key={m.id} className={`flex flex-col ${isMe ? 'items-end' : 'items-start'} group my-1`}>
                 <div
-                  className={`relative max-w-[85%] md:max-w-[65%] px-3 py-1.5 rounded-lg shadow-sm text-[14.2px] leading-relaxed break-words select-text ${
+                  className={`relative max-w-[85%] md:max-w-[65%] px-3.5 py-2 rounded-2xl text-[14.2px] leading-relaxed break-words select-text ${
                     isMe
-                      ? 'bg-wa-bubble-out text-wa-bubble-out-text rounded-tr-none'
-                      : 'bg-wa-bubble-in text-wa-text-primary rounded-tl-none'
+                      ? 'bg-wa-bubble-out text-wa-bubble-out-text rounded-tr-[4px]'
+                      : 'bg-wa-bubble-in text-wa-text-primary rounded-tl-[4px] border border-wa-border/50'
                   }`}
                 >
                   {isGroup && !isMe && (
@@ -1361,7 +1361,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                   <div
                     className={`absolute -top-7 ${
                       isMe ? 'right-0' : 'left-0'
-                    } hidden group-hover:flex items-center gap-0.5 bg-wa-bg-header border border-wa-border rounded-lg p-1 text-wa-text-secondary shadow-xl z-20`}
+                    } hidden group-hover:flex items-center gap-0.5 bg-wa-bg-header border border-wa-border rounded-xl p-1 text-wa-text-secondary z-20`}
                   >
                     {!isDeleted && (
                       <>
@@ -1436,7 +1436,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
                   {/* Quick Reaction Selector */}
                   {reactingMessageId === m.id && (
-                    <div className="absolute -top-14 right-0 bg-wa-bg-header border border-wa-bg-active rounded-full px-2 py-1 flex items-center gap-1 shadow-xl z-30">
+                    <div className="absolute -top-14 right-0 bg-wa-bg-header border border-wa-border rounded-full px-2 py-1 flex items-center gap-1 z-30">
                       {QUICK_EMOJIS.map((emoji) => (
                         <button
                           key={emoji}
@@ -1666,7 +1666,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <Paperclip className="w-6 h-6 rotate-45" />
             </button>
 
-            <div className="flex-1 bg-wa-bg-active rounded-lg px-4 py-2 flex items-center">
+            <div className="flex-1 bg-wa-bg-active border border-wa-border/80 focus-within:border-wa-green/60 rounded-xl px-4 py-2 flex items-center transition-colors">
               <input
                 ref={inputRef}
                 type="text"
@@ -1690,7 +1690,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             {inputText.trim() ? (
               <button
                 type="submit"
-                className="p-2.5 bg-wa-green hover:bg-wa-green-dark text-white rounded-full transition-all shadow-md shrink-0 flex items-center justify-center"
+                className="p-2.5 bg-wa-green hover:bg-wa-green-dark text-white rounded-full transition-colors shrink-0 flex items-center justify-center"
                 title="Send"
               >
                 <Send className="w-5 h-5 ml-0.5" />
@@ -1711,8 +1711,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Forward Message Modal */}
       {forwardingPayload && (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden">
+        <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-sm overflow-hidden">
             <div className="p-4 border-b border-wa-border flex items-center justify-between">
               <h3 className="text-sm font-medium text-wa-text-primary">Forward Encrypted Message To</h3>
               <button onClick={() => setForwardingPayload(null)} className="text-wa-text-secondary hover:text-white">
@@ -1746,11 +1746,11 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       {/* Delete Message Confirmation Modal */}
       {deletingTarget && (
         <div
-          className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+          className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4"
           onClick={() => setDeletingTarget(null)}
         >
           <div
-            className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-xs p-5 shadow-2xl space-y-4"
+            className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-xs p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-base font-medium text-wa-text-primary">Delete message?</h3>
@@ -1827,8 +1827,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
       {/* Safety Number Verification Modal */}
       {showSafetyModal && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-md p-6 text-center shadow-2xl space-y-4">
+        <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4">
+          <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-md p-6 text-center space-y-4">
             <ShieldCheck className="w-12 h-12 text-wa-green mx-auto" />
             <h3 className="text-lg font-medium text-wa-text-primary">Verify Security Code</h3>
             <p className="text-xs text-wa-text-secondary">

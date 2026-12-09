@@ -300,7 +300,6 @@ const incomingStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#00a884',
     zIndex: 999,
-    elevation: 10,
   },
   title: { color: '#00a884', fontSize: 11, fontWeight: '700' },
   caller: { color: '#ffffff', fontSize: 15, fontWeight: '600' },

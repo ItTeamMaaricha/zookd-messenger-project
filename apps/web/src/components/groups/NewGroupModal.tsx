@@ -70,8 +70,8 @@ export const NewGroupModal: React.FC<NewGroupModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none">
-      <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+    <div className="fixed inset-0 bg-black/65 z-50 flex items-center justify-center p-4 select-none">
+      <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-md overflow-hidden flex flex-col max-h-[85vh]">
         <div className="p-4 border-b border-wa-border flex items-center justify-between bg-wa-bg-header">
           <h2 className="text-lg font-medium text-wa-text-primary flex items-center gap-2">
             <Users className="w-5 h-5 text-wa-green" />

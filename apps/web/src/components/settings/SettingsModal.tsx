@@ -373,8 +373,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   return (
     <>
-      <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none">
-        <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+      <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 select-none">
+        <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-lg overflow-hidden flex flex-col max-h-[85vh]">
           {/* Header with Back button when on a sub-page */}
           <div className="p-4 border-b border-wa-border flex items-center justify-between bg-wa-bg-header">
             <div className="flex items-center gap-2.5">
@@ -414,7 +414,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onClick={() => setActivePage('profile')}
                   className="w-full flex items-center gap-4 p-4 rounded-2xl bg-wa-bg-header border border-wa-border hover:bg-wa-bg-active transition-colors text-left"
                 >
-                  <div className="w-14 h-14 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-xl text-white overflow-hidden shadow-md shrink-0">
+                  <div className="w-14 h-14 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-xl text-white overflow-hidden border border-wa-border shrink-0">
                     {user?.profile?.avatarUrl ? (
                       <img
                         src={api.resolveMediaUrl(user.profile.avatarUrl)}
@@ -477,7 +477,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
                 <div className="flex items-center gap-4 p-4 rounded-xl bg-wa-bg-header border border-wa-border">
                   <div className="relative shrink-0">
-                    <div className="w-18 h-18 w-[72px] h-[72px] rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-2xl text-white overflow-hidden shadow-md">
+                    <div className="w-18 h-18 w-[72px] h-[72px] rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-2xl text-white overflow-hidden border border-wa-border">
                       {user?.profile?.avatarUrl ? (
                         <img
                           src={api.resolveMediaUrl(user.profile.avatarUrl)}
@@ -983,8 +983,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
       {/* MASTER ACCOUNT DELETION CONFIRMATION MODAL */}
       {showDeleteModal && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[60] flex items-center justify-center p-4 select-none">
-          <div className="bg-wa-bg-header border border-rose-500/40 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden p-6 text-center">
+        <div className="fixed inset-0 bg-black/75 z-[60] flex items-center justify-center p-4 select-none">
+          <div className="bg-wa-bg-header border border-rose-500/40 rounded-2xl w-full max-w-md overflow-hidden p-6 text-center">
             <div className="w-16 h-16 rounded-full bg-rose-600/20 text-rose-500 flex items-center justify-center mx-auto mb-4 ring-4 ring-rose-500/30">
               <AlertOctagon className="w-8 h-8" />
             </div>

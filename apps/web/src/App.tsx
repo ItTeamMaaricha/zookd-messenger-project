@@ -715,7 +715,7 @@ export const App: React.FC = () => {
       {toastNotice && (
         <div
           role="alert"
-          className={`fixed top-4 right-4 z-[60] max-w-sm rounded-xl px-4 py-3 shadow-2xl border flex items-center justify-between gap-3 text-sm ${
+          className={`fixed top-4 right-4 z-[60] max-w-sm rounded-xl px-4 py-3 border flex items-center justify-between gap-3 text-sm ${
             toastNotice.type === 'error'
               ? 'bg-rose-950/95 border-rose-500/60 text-rose-100'
               : 'bg-wa-bg-header border-wa-green/60 text-wa-text-primary'
