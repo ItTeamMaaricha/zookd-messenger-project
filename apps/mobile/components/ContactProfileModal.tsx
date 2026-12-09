@@ -95,10 +95,10 @@ const formatFileSize = (bytes?: number | null): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const formatLastSeen = (iso?: string | null): string => {
-  if (!iso) return 'Offline';
+const formatLastSeen = (iso?: string | null): string | null => {
+  if (!iso) return null;
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Offline';
+  if (Number.isNaN(date.getTime())) return null;
   return `Last seen ${date.toLocaleString([], {
     month: 'short',
     day: 'numeric',
@@ -498,9 +498,11 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                   @{username}
                 </Text>
               ) : null}
-              <Text style={styles.heroStatus}>
-                {loading ? 'Loading profile...' : statusText}
-              </Text>
+              {(loading || statusText) ? (
+                <Text style={styles.heroStatus}>
+                  {loading ? 'Loading profile...' : statusText}
+                </Text>
+              ) : null}
 
               <View style={styles.quickRow}>
                 <TouchableOpacity
@@ -541,26 +543,22 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
               </Text>
             </View>
 
-            <View style={[styles.detailRow, styles.detailBorder, styles.detailSplit]}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.detailLabel}>PHONE NUMBER</Text>
-                {phoneNumber ? (
+            {phoneNumber ? (
+              <View style={[styles.detailRow, styles.detailBorder, styles.detailSplit]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.detailLabel}>PHONE NUMBER</Text>
                   <Text style={styles.detailValueMono} selectable>
                     {phoneNumber}
                   </Text>
-                ) : (
-                  <Text style={styles.detailHidden}>Hidden by user&apos;s privacy settings</Text>
-                )}
-              </View>
-              {phoneNumber ? (
+                </View>
                 <TouchableOpacity
                   onPress={() => handleCopyOrShare(phoneNumber, 'Phone number')}
                   style={styles.iconActionBtn}
                 >
                   <Copy color={palette.textSecondary} size={16} />
                 </TouchableOpacity>
-              ) : null}
-            </View>
+              </View>
+            ) : null}
 
             {username ? (
               <View style={[styles.detailRow, styles.detailBorder, styles.detailSplit]}>
@@ -930,7 +928,6 @@ const createStyles = (palette: ThemePalette) =>
     detailValue: { color: palette.textPrimary, fontSize: 14 },
     detailValueMono: { color: palette.textPrimary, fontSize: 14, fontFamily: 'monospace' },
     detailValueMonoSmall: { color: palette.textSecondary, fontSize: 12, fontFamily: 'monospace' },
-    detailHidden: { color: palette.textSecondary, fontSize: 12, fontStyle: 'italic' },
     iconActionBtn: { padding: 8 },
     sectionPad: { padding: 14 },
     sectionHeader: {

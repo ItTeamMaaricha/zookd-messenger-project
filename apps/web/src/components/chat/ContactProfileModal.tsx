@@ -79,10 +79,10 @@ const formatFileSize = (bytes?: number | null): string => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const formatLastSeen = (iso?: string | null): string => {
-  if (!iso) return 'Offline';
+const formatLastSeen = (iso?: string | null): string | null => {
+  if (!iso) return null;
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'Offline';
+  if (Number.isNaN(date.getTime())) return null;
   return `Last seen ${date.toLocaleString([], {
     month: 'short',
     day: 'numeric',
@@ -475,9 +475,11 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
             {username && (
               <p className="text-sm text-wa-green font-medium mt-0.5">@{username}</p>
             )}
-            <p className="text-xs text-wa-text-secondary mt-1">
-              {loading ? 'Loading profile...' : statusText}
-            </p>
+            {(loading || statusText) && (
+              <p className="text-xs text-wa-text-secondary mt-1">
+                {loading ? 'Loading profile...' : statusText}
+              </p>
+            )}
 
             {/* Quick Action Buttons */}
             <div className="grid grid-cols-2 gap-3 w-full max-w-xs mt-4">
@@ -518,20 +520,14 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
               </p>
             </div>
 
-            <div className="p-4 flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] uppercase tracking-wider text-wa-text-secondary mb-0.5">
-                  Phone Number
-                </p>
-                {phoneNumber ? (
-                  <p className="text-sm font-mono text-wa-text-primary">{phoneNumber}</p>
-                ) : (
-                  <p className="text-xs text-wa-text-muted italic">
-                    Hidden by user&apos;s privacy settings
+            {phoneNumber && (
+              <div className="p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] uppercase tracking-wider text-wa-text-secondary mb-0.5">
+                    Phone Number
                   </p>
-                )}
-              </div>
-              {phoneNumber && (
+                  <p className="text-sm font-mono text-wa-text-primary">{phoneNumber}</p>
+                </div>
                 <button
                   type="button"
                   onClick={() => handleCopy(phoneNumber, 'phone')}
@@ -544,8 +540,8 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                     <Copy className="w-4 h-4" />
                   )}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
 
             {username && (
               <div className="p-4 flex items-center justify-between gap-3">
