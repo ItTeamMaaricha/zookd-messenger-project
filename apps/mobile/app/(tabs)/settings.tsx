@@ -8,6 +8,7 @@ import {
   Modal,
   ScrollView,
   Switch,
+  BackHandler,
 } from 'react-native';
 import { apiClient } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
@@ -19,7 +20,32 @@ import {
 } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
 import { showAlert } from '../../lib/alert';
-import { Check, Moon, Sun, Monitor, Palette, Shield, Smartphone, UserCheck, Trash2 } from 'lucide-react-native';
+import {
+  Check,
+  Moon,
+  Sun,
+  Monitor,
+  Palette,
+  Shield,
+  Smartphone,
+  UserCheck,
+  Trash2,
+  ChevronRight,
+  ArrowLeft,
+  AlertOctagon,
+  LogOut,
+} from 'lucide-react-native';
+
+type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'devices' | 'account';
+
+const PAGE_TITLES: Record<SettingsPage, string> = {
+  menu: 'Settings',
+  profile: 'Profile',
+  appearance: 'Appearance',
+  privacy: 'Privacy',
+  devices: 'Linked E2EE Devices',
+  account: 'Account & Security',
+};
 
 export default function SettingsScreen() {
   const { user, logout, refreshUser } = useAuth();
@@ -35,6 +61,7 @@ export default function SettingsScreen() {
   } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
 
+  const [activePage, setActivePage] = useState<SettingsPage>('menu');
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionOtp, setDeletionOtp] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
@@ -66,6 +93,15 @@ export default function SettingsScreen() {
     setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
     setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
   }, [user]);
+
+  useEffect(() => {
+    if (activePage === 'menu') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      setActivePage('menu');
+      return true;
+    });
+    return () => sub.remove();
+  }, [activePage]);
 
   const loadDevices = async () => {
     try {
@@ -159,274 +195,403 @@ export default function SettingsScreen() {
     }
   };
 
+  const activeDevices = devices.filter((d) => !d.isRevoked);
+  const activeColorLabel = colorOptions.find((c) => c.id === primaryColor)?.label || primaryColor;
+
+  const menuItems: Array<{
+    id: Exclude<SettingsPage, 'menu'>;
+    title: string;
+    subtitle: string;
+    icon: React.ReactNode;
+    danger?: boolean;
+  }> = [
+    {
+      id: 'profile',
+      title: 'Profile',
+      subtitle: 'Display name, bio, username & phone number',
+      icon: <UserCheck color={palette.primaryColor.primary} size={19} />,
+    },
+    {
+      id: 'appearance',
+      title: 'Appearance',
+      subtitle: `Theme (${themeMode.toLowerCase()}) • ${activeColorLabel}`,
+      icon: <Palette color={palette.primaryColor.primary} size={19} />,
+    },
+    {
+      id: 'privacy',
+      title: 'Privacy',
+      subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${MAX_FRIENDS_LIMIT} friends`,
+      icon: <Shield color={palette.primaryColor.primary} size={19} />,
+    },
+    {
+      id: 'devices',
+      title: 'Linked E2EE Devices',
+      subtitle: `${activeDevices.length} active encrypted device${activeDevices.length === 1 ? '' : 's'}`,
+      icon: <Smartphone color={palette.primaryColor.primary} size={19} />,
+    },
+    {
+      id: 'account',
+      title: 'Account & Security',
+      subtitle: 'Log out or permanently delete your account',
+      icon: <AlertOctagon color="#ef4444" size={19} />,
+      danger: true,
+    },
+  ];
+
   return (
-    <ScrollView style={styles.container}>
-      {/* Profile Card */}
-      <View style={styles.card}>
-        <View style={styles.avatar}>
-          <Text style={styles.avatarText}>{user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}</Text>
-        </View>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.name}>{user?.profile?.displayName}</Text>
-          <Text style={styles.username}>@{user?.profile?.username}</Text>
-          <Text style={styles.phone}>{user?.phoneNumber}</Text>
-        </View>
-      </View>
-
-      {/* Appearance & Theme Settings */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <View style={styles.rowCenter}>
-            <Palette color={palette.primaryColor.primary} size={16} />
-            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>APPEARANCE</Text>
-          </View>
-          {(savingAppearance || appearanceSaved) && (
-            <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>
-              {savingAppearance ? 'Saving...' : 'Saved ✓'}
-            </Text>
-          )}
-        </View>
-
-        <Text style={styles.subLabel}>Theme Mode</Text>
-        <View style={styles.modeRow}>
+    <View style={styles.screen}>
+      {/* Sub-page navigation header */}
+      {activePage !== 'menu' && (
+        <View style={styles.subHeader}>
           <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              themeMode === 'SYSTEM' && {
-                borderColor: palette.primaryColor.primary,
-                backgroundColor: `${palette.primaryColor.primary}1F`,
-              },
-            ]}
-            onPress={() => handleAppearance(() => setThemeMode('SYSTEM'))}
+            onPress={() => setActivePage('menu')}
+            style={styles.backBtn}
+            accessibilityLabel="Back to Settings"
           >
-            <Monitor color={themeMode === 'SYSTEM' ? palette.primaryColor.primary : palette.textSecondary} size={15} />
-            <Text style={styles.modeBtnText}>System</Text>
+            <ArrowLeft color={palette.textPrimary} size={22} />
           </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              themeMode === 'DARK' && {
-                borderColor: palette.primaryColor.primary,
-                backgroundColor: `${palette.primaryColor.primary}1F`,
-              },
-            ]}
-            onPress={() => handleAppearance(() => setThemeMode('DARK'))}
-          >
-            <Moon color={themeMode === 'DARK' ? palette.primaryColor.primary : palette.textSecondary} size={15} />
-            <Text style={styles.modeBtnText}>Dark</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={[
-              styles.modeBtn,
-              themeMode === 'LIGHT' && {
-                borderColor: palette.primaryColor.primary,
-                backgroundColor: `${palette.primaryColor.primary}1F`,
-              },
-            ]}
-            onPress={() => handleAppearance(() => setThemeMode('LIGHT'))}
-          >
-            <Sun color={themeMode === 'LIGHT' ? palette.primaryColor.primary : palette.textSecondary} size={15} />
-            <Text style={styles.modeBtnText}>Light</Text>
-          </TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>{PAGE_TITLES[activePage]}</Text>
         </View>
-        {themeMode === 'SYSTEM' && (
-          <Text style={[styles.subLabel, { marginTop: 6, marginBottom: 0, fontSize: 11 }]}>
-            Following device appearance ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
-          </Text>
+      )}
+
+      <ScrollView style={styles.container} contentContainerStyle={styles.scrollContent}>
+        {/* MAIN SETTINGS MENU */}
+        {activePage === 'menu' && (
+          <>
+            <TouchableOpacity
+              style={styles.card}
+              activeOpacity={0.75}
+              onPress={() => setActivePage('profile')}
+            >
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>
+                  {user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}
+                </Text>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.name}>{user?.profile?.displayName || 'User'}</Text>
+                <Text style={styles.username} numberOfLines={1}>
+                  {user?.profile?.bio || `@${user?.profile?.username || ''}`}
+                </Text>
+                <Text style={styles.phone}>{user?.phoneNumber}</Text>
+              </View>
+              <ChevronRight color={palette.textSecondary} size={20} />
+            </TouchableOpacity>
+
+            <View style={styles.menuList}>
+              {menuItems.map((item, idx) => (
+                <TouchableOpacity
+                  key={item.id}
+                  activeOpacity={0.7}
+                  onPress={() => setActivePage(item.id)}
+                  style={[
+                    styles.menuRow,
+                    idx < menuItems.length - 1 && styles.menuRowBorder,
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.menuIconWrap,
+                      {
+                        backgroundColor: item.danger
+                          ? 'rgba(239, 68, 68, 0.14)'
+                          : `${palette.primaryColor.primary}20`,
+                      },
+                    ]}
+                  >
+                    {item.icon}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.menuTitle}>{item.title}</Text>
+                    <Text style={styles.menuSubtitle} numberOfLines={1}>
+                      {item.subtitle}
+                    </Text>
+                  </View>
+                  <ChevronRight color={palette.textSecondary} size={18} />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </>
         )}
 
-        <Text style={[styles.subLabel, { marginTop: 12 }]}>Primary Color</Text>
-        <View style={styles.swatchGrid}>
-          {colorOptions.map((opt) => {
-            const selected = primaryColor === opt.id;
-            return (
-              <TouchableOpacity
-                key={opt.id}
-                style={[
-                  styles.swatchChip,
-                  selected && {
-                    borderColor: palette.primaryColor.primary,
-                    backgroundColor: `${palette.primaryColor.primary}1A`,
-                  },
-                ]}
-                onPress={() => handleAppearance(() => setPrimaryColor(opt.id))}
-              >
-                <View style={[styles.swatchDot, { backgroundColor: opt.primary }]}>
-                  {selected && <Check color="#ffffff" size={12} />}
-                </View>
-                <Text style={styles.swatchLabel} numberOfLines={1}>
-                  {opt.label}
+        {/* SUB-PAGE: PROFILE */}
+        {activePage === 'profile' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.profileBanner}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>
+                  {user?.profile?.displayName?.[0]?.toUpperCase() || 'U'}
                 </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </View>
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.name}>{user?.profile?.displayName}</Text>
+                <Text style={styles.username}>@{user?.profile?.username}</Text>
+                <Text style={styles.phone}>{user?.phoneNumber}</Text>
+              </View>
+              {profileSaved && (
+                <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>
+                  Saved ✓
+                </Text>
+              )}
+            </View>
 
-      {/* Profile Editor */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <View style={styles.rowCenter}>
-            <UserCheck color={palette.primaryColor.primary} size={16} />
-            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>PROFILE</Text>
+            <Text style={styles.subLabel}>Display Name</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={displayName}
+              onChangeText={setDisplayName}
+              placeholder="Display Name"
+              placeholderTextColor={palette.textSecondary}
+            />
+            <Text style={styles.subLabel}>Bio</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={bio}
+              onChangeText={setBio}
+              placeholder="Hey there! I am using Zookd Messenger."
+              placeholderTextColor={palette.textSecondary}
+            />
+            <TouchableOpacity
+              style={[styles.saveBtn, { backgroundColor: palette.primaryColor.primary }]}
+              onPress={handleSaveProfile}
+              disabled={savingProfile}
+            >
+              <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Profile'}</Text>
+            </TouchableOpacity>
           </View>
-          {profileSaved && (
-            <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>Saved ✓</Text>
-          )}
-        </View>
-        <Text style={styles.subLabel}>Display Name</Text>
-        <TextInput
-          style={styles.modalInput}
-          value={displayName}
-          onChangeText={setDisplayName}
-          placeholder="Display Name"
-          placeholderTextColor={palette.textSecondary}
-        />
-        <Text style={styles.subLabel}>Bio</Text>
-        <TextInput
-          style={styles.modalInput}
-          value={bio}
-          onChangeText={setBio}
-          placeholder="Hey there! I am using Zookd Messenger."
-          placeholderTextColor={palette.textSecondary}
-        />
-        <TouchableOpacity
-          style={[styles.saveBtn, { backgroundColor: palette.primaryColor.primary }]}
-          onPress={handleSaveProfile}
-          disabled={savingProfile}
-        >
-          <Text style={styles.saveBtnText}>{savingProfile ? 'Saving...' : 'Save Profile'}</Text>
-        </TouchableOpacity>
-      </View>
+        )}
 
-      {/* Privacy Controls */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <View style={styles.rowCenter}>
-            <Shield color={palette.primaryColor.primary} size={16} />
-            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>PRIVACY</Text>
-          </View>
-        </View>
-        <Text style={styles.subLabel}>Last Seen Visibility</Text>
-        <View style={styles.modeRow}>
-          {(
-            [
-              { id: 'EVERYONE', label: 'Everyone' },
-              { id: 'FRIENDS_ONLY', label: 'Friends' },
-              { id: 'NOBODY', label: 'Nobody' },
-            ] as const
-          ).map((opt) => {
-            const active = lastSeenPrivacy === opt.id;
-            return (
+        {/* SUB-PAGE: APPEARANCE */}
+        {activePage === 'appearance' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.rowCenter}>
+                <Palette color={palette.primaryColor.primary} size={16} />
+                <Text style={[styles.cardTitle, { marginLeft: 8 }]}>THEME & ACCENT</Text>
+              </View>
+              {(savingAppearance || appearanceSaved) && (
+                <Text style={[styles.savedBadge, { color: palette.primaryColor.primary }]}>
+                  {savingAppearance ? 'Saving...' : 'Saved ✓'}
+                </Text>
+              )}
+            </View>
+
+            <Text style={styles.subLabel}>Theme Mode</Text>
+            <View style={styles.modeRow}>
               <TouchableOpacity
-                key={opt.id}
                 style={[
                   styles.modeBtn,
-                  active && {
+                  themeMode === 'SYSTEM' && {
                     borderColor: palette.primaryColor.primary,
                     backgroundColor: `${palette.primaryColor.primary}1F`,
                   },
                 ]}
-                onPress={() => {
-                  setLastSeenPrivacy(opt.id);
-                  handleUpdatePrivacy({ lastSeenPrivacy: opt.id });
-                }}
+                onPress={() => handleAppearance(() => setThemeMode('SYSTEM'))}
               >
-                <Text style={styles.modeBtnText}>{opt.label}</Text>
+                <Monitor
+                  color={themeMode === 'SYSTEM' ? palette.primaryColor.primary : palette.textSecondary}
+                  size={15}
+                />
+                <Text style={styles.modeBtnText}>System</Text>
               </TouchableOpacity>
-            );
-          })}
-        </View>
 
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Show Online Status</Text>
-          <Switch
-            value={isOnlineVisible}
-            trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
-            onValueChange={(val) => {
-              setIsOnlineVisible(val);
-              handleUpdatePrivacy({ isOnlineVisible: val });
-            }}
-          />
-        </View>
-        <View style={styles.switchRow}>
-          <Text style={styles.switchLabel}>Read Receipts (Blue Ticks)</Text>
-          <Switch
-            value={readReceiptsEnabled}
-            trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
-            onValueChange={(val) => {
-              setReadReceiptsEnabled(val);
-              handleUpdatePrivacy({ readReceiptsEnabled: val });
-            }}
-          />
-        </View>
-      </View>
+              <TouchableOpacity
+                style={[
+                  styles.modeBtn,
+                  themeMode === 'DARK' && {
+                    borderColor: palette.primaryColor.primary,
+                    backgroundColor: `${palette.primaryColor.primary}1F`,
+                  },
+                ]}
+                onPress={() => handleAppearance(() => setThemeMode('DARK'))}
+              >
+                <Moon
+                  color={themeMode === 'DARK' ? palette.primaryColor.primary : palette.textSecondary}
+                  size={15}
+                />
+                <Text style={styles.modeBtnText}>Dark</Text>
+              </TouchableOpacity>
 
-      {/* Linked E2EE Devices */}
-      <View style={styles.sectionCard}>
-        <View style={styles.sectionHeader}>
-          <View style={styles.rowCenter}>
-            <Smartphone color={palette.primaryColor.primary} size={16} />
-            <Text style={[styles.cardTitle, { marginLeft: 8 }]}>
-              LINKED E2EE DEVICES ({devices.filter((d) => !d.isRevoked).length})
-            </Text>
+              <TouchableOpacity
+                style={[
+                  styles.modeBtn,
+                  themeMode === 'LIGHT' && {
+                    borderColor: palette.primaryColor.primary,
+                    backgroundColor: `${palette.primaryColor.primary}1F`,
+                  },
+                ]}
+                onPress={() => handleAppearance(() => setThemeMode('LIGHT'))}
+              >
+                <Sun
+                  color={themeMode === 'LIGHT' ? palette.primaryColor.primary : palette.textSecondary}
+                  size={15}
+                />
+                <Text style={styles.modeBtnText}>Light</Text>
+              </TouchableOpacity>
+            </View>
+            {themeMode === 'SYSTEM' && (
+              <Text style={[styles.subLabel, { marginTop: 6, marginBottom: 0, fontSize: 11 }]}>
+                Following device appearance ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
+              </Text>
+            )}
+
+            <Text style={[styles.subLabel, { marginTop: 14 }]}>Primary Color</Text>
+            <View style={styles.swatchGrid}>
+              {colorOptions.map((opt) => {
+                const selected = primaryColor === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[
+                      styles.swatchChip,
+                      selected && {
+                        borderColor: palette.primaryColor.primary,
+                        backgroundColor: `${palette.primaryColor.primary}1A`,
+                      },
+                    ]}
+                    onPress={() => handleAppearance(() => setPrimaryColor(opt.id))}
+                  >
+                    <View style={[styles.swatchDot, { backgroundColor: opt.primary }]}>
+                      {selected && <Check color="#ffffff" size={12} />}
+                    </View>
+                    <Text style={styles.swatchLabel} numberOfLines={1}>
+                      {opt.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
-        </View>
-        {devices.filter((d) => !d.isRevoked).length === 0 ? (
-          <Text style={styles.subLabel}>No active devices registered.</Text>
-        ) : (
-          devices
-            .filter((d) => !d.isRevoked)
-            .map((d) => (
-              <View key={d.deviceId} style={styles.deviceRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '600' }}>
-                    {d.deviceName || d.platform || 'Device'}
-                  </Text>
-                  <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
-                    {d.platform} • {d.deviceId.slice(0, 14)}...
-                  </Text>
-                </View>
-                <TouchableOpacity
-                  style={styles.revokeBtn}
-                  onPress={() => handleRevokeDevice(d.deviceId)}
-                >
-                  <Trash2 color="#f87171" size={14} />
-                  <Text style={{ color: '#f87171', fontSize: 12, fontWeight: '600' }}>Revoke</Text>
-                </TouchableOpacity>
-              </View>
-            ))
         )}
-      </View>
 
-      {/* Friends Limit */}
-      <View style={styles.card}>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.cardTitle}>CONTACTS LIMIT</Text>
-          <Text style={styles.cardValue}>
-            {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT} Friends
-          </Text>
-        </View>
-      </View>
+        {/* SUB-PAGE: PRIVACY */}
+        {activePage === 'privacy' && (
+          <>
+            <View style={styles.sectionCard}>
+              <Text style={styles.subLabel}>Last Seen Visibility</Text>
+              <View style={styles.modeRow}>
+                {(
+                  [
+                    { id: 'EVERYONE', label: 'Everyone' },
+                    { id: 'FRIENDS_ONLY', label: 'Friends' },
+                    { id: 'NOBODY', label: 'Nobody' },
+                  ] as const
+                ).map((opt) => {
+                  const active = lastSeenPrivacy === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      style={[
+                        styles.modeBtn,
+                        active && {
+                          borderColor: palette.primaryColor.primary,
+                          backgroundColor: `${palette.primaryColor.primary}1F`,
+                        },
+                      ]}
+                      onPress={() => {
+                        setLastSeenPrivacy(opt.id);
+                        handleUpdatePrivacy({ lastSeenPrivacy: opt.id });
+                      }}
+                    >
+                      <Text style={styles.modeBtnText}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
 
-      {/* Logout */}
-      <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
-        <Text style={styles.logoutBtnText}>Log out</Text>
-      </TouchableOpacity>
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>Show Online Status</Text>
+                <Switch
+                  value={isOnlineVisible}
+                  trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                  onValueChange={(val) => {
+                    setIsOnlineVisible(val);
+                    handleUpdatePrivacy({ isOnlineVisible: val });
+                  }}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>Read Receipts (Blue Ticks)</Text>
+                <Switch
+                  value={readReceiptsEnabled}
+                  trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                  onValueChange={(val) => {
+                    setReadReceiptsEnabled(val);
+                    handleUpdatePrivacy({ readReceiptsEnabled: val });
+                  }}
+                />
+              </View>
+            </View>
 
-      {/* MASTER ACCOUNT DELETION BUTTON */}
-      <View style={styles.dangerZone}>
-        <Text style={styles.dangerTitle}>DELETE ACCOUNT</Text>
-        <Text style={styles.dangerDesc}>
-          Permanently erase all messages, friendships, sessions, media, and records. Data cannot be
-          recovered.
-        </Text>
-        <TouchableOpacity style={styles.deleteBtn} onPress={handleRequestDeletion}>
-          <Text style={styles.deleteBtnText}>Delete My Account</Text>
-        </TouchableOpacity>
-      </View>
+            <View style={styles.card}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardTitle}>CONTACTS LIMIT</Text>
+                <Text style={styles.cardValue}>
+                  {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT} Friends
+                </Text>
+              </View>
+            </View>
+          </>
+        )}
+
+        {/* SUB-PAGE: LINKED E2EE DEVICES */}
+        {activePage === 'devices' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.rowCenter}>
+                <Smartphone color={palette.primaryColor.primary} size={16} />
+                <Text style={[styles.cardTitle, { marginLeft: 8 }]}>
+                  ACTIVE DEVICES ({activeDevices.length})
+                </Text>
+              </View>
+            </View>
+            {activeDevices.length === 0 ? (
+              <Text style={styles.subLabel}>No active devices registered.</Text>
+            ) : (
+              activeDevices.map((d) => (
+                <View key={d.deviceId} style={styles.deviceRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '600' }}>
+                      {d.deviceName || d.platform || 'Device'}
+                    </Text>
+                    <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                      {d.platform} • {d.deviceId.slice(0, 14)}...
+                    </Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.revokeBtn}
+                    onPress={() => handleRevokeDevice(d.deviceId)}
+                  >
+                    <Trash2 color="#f87171" size={14} />
+                    <Text style={{ color: '#f87171', fontSize: 12, fontWeight: '600' }}>Revoke</Text>
+                  </TouchableOpacity>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {/* SUB-PAGE: ACCOUNT & SECURITY */}
+        {activePage === 'account' && (
+          <>
+            <TouchableOpacity style={styles.logoutBtn} onPress={logout}>
+              <LogOut color="#ef4444" size={18} />
+              <Text style={styles.logoutBtnText}>Log out</Text>
+            </TouchableOpacity>
+
+            <View style={styles.dangerZone}>
+              <Text style={styles.dangerTitle}>DELETE ACCOUNT</Text>
+              <Text style={styles.dangerDesc}>
+                Permanently erase all messages, friendships, sessions, media, and records. Data cannot be
+                recovered.
+              </Text>
+              <TouchableOpacity style={styles.deleteBtn} onPress={handleRequestDeletion}>
+                <Text style={styles.deleteBtnText}>Delete My Account</Text>
+              </TouchableOpacity>
+            </View>
+          </>
+        )}
+      </ScrollView>
 
       {/* Master Deletion Modal */}
       <Modal visible={showDeleteModal} transparent animationType="slide">
@@ -481,13 +646,33 @@ export default function SettingsScreen() {
           </View>
         </View>
       </Modal>
-    </ScrollView>
+    </View>
   );
 }
 
 const createStyles = (palette: ThemePalette) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: palette.bgPanel, padding: 16 },
+    screen: { flex: 1, backgroundColor: palette.bgPanel },
+    subHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      backgroundColor: palette.bgHeader,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    backBtn: {
+      padding: 4,
+    },
+    subHeaderTitle: {
+      color: palette.textPrimary,
+      fontSize: 17,
+      fontWeight: '600',
+    },
+    container: { flex: 1, backgroundColor: palette.bgPanel },
+    scrollContent: { padding: 16, paddingBottom: 40 },
     card: {
       backgroundColor: palette.bgHeader,
       padding: 16,
@@ -498,6 +683,50 @@ const createStyles = (palette: ThemePalette) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 14,
+    },
+    menuList: {
+      backgroundColor: palette.bgHeader,
+      borderRadius: 14,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+      overflow: 'hidden',
+    },
+    menuRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      paddingHorizontal: 14,
+      paddingVertical: 14,
+    },
+    menuRowBorder: {
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    menuIconWrap: {
+      width: 38,
+      height: 38,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    menuTitle: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: '600',
+    },
+    menuSubtitle: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      marginTop: 2,
+    },
+    profileBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 14,
+      paddingBottom: 14,
+      marginBottom: 14,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
     },
     sectionCard: {
       backgroundColor: palette.bgHeader,
@@ -582,8 +811,11 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: palette.bgHeader,
       paddingVertical: 14,
       borderRadius: 12,
+      flexDirection: 'row',
+      gap: 8,
       alignItems: 'center',
-      marginBottom: 24,
+      justifyContent: 'center',
+      marginBottom: 20,
       borderWidth: 0.5,
       borderColor: palette.border,
     },

@@ -20,12 +20,26 @@ import {
   Moon,
   Sun,
   Monitor,
+  ChevronRight,
+  ArrowLeft,
+  UserCog,
 } from 'lucide-react';
 
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'devices' | 'account';
+
+const PAGE_TITLES: Record<SettingsPage, string> = {
+  menu: 'Settings',
+  profile: 'Profile',
+  appearance: 'Appearance',
+  privacy: 'Privacy',
+  devices: 'Linked E2EE Devices',
+  account: 'Account & Security',
+};
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const { user, api, logout, updateProfile } = useAuth();
@@ -38,11 +52,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     setThemeMode,
     setPrimaryColor,
   } = useTheme();
+
+  const [activePage, setActivePage] = useState<SettingsPage>('menu');
   const [displayName, setDisplayName] = useState(user?.profile?.displayName || '');
   const [bio, setBio] = useState(user?.profile?.bio || '');
   const [saving, setSaving] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
   const [appearanceSaved, setAppearanceSaved] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
+
+  // Privacy state
+  const [lastSeenPrivacy, setLastSeenPrivacy] = useState<'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY'>(
+    user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY'
+  );
+  const [isOnlineVisible, setIsOnlineVisible] = useState<boolean>(
+    user?.profile?.isOnlineVisible ?? true
+  );
+  const [readReceiptsEnabled, setReadReceiptsEnabled] = useState<boolean>(
+    user?.profile?.readReceiptsEnabled ?? true
+  );
+  const [privacySaved, setPrivacySaved] = useState(false);
 
   // Master Account Deletion State
   const [showDeleteModal, setShowDeleteModal] = useState(false);
@@ -56,13 +85,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   useEffect(() => {
     if (isOpen) {
+      setActivePage('menu');
       setDisplayName(user?.profile?.displayName || '');
       setBio(user?.profile?.bio || '');
-      api.getMyDevices().then((res) => {
-        if (res.success && res.data) setDevices(res.data);
-      }).catch(() => {});
+      setLastSeenPrivacy(user?.profile?.lastSeenPrivacy || 'FRIENDS_ONLY');
+      setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
+      setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
+      api
+        .getMyDevices()
+        .then((res) => {
+          if (res.success && res.data) setDevices(res.data);
+        })
+        .catch(() => {});
     }
-  }, [isOpen, user?.profile?.displayName, user?.profile?.bio]);
+  }, [
+    isOpen,
+    user?.profile?.displayName,
+    user?.profile?.bio,
+    user?.profile?.lastSeenPrivacy,
+    user?.profile?.isOnlineVisible,
+    user?.profile?.readReceiptsEnabled,
+  ]);
 
   const handleAppearanceChange = async (action: () => Promise<void>) => {
     setAppearanceError(null);
@@ -73,6 +116,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       setTimeout(() => setAppearanceSaved(false), 1800);
     } catch (err: any) {
       setAppearanceError(err?.message || 'Failed to save appearance preference');
+    }
+  };
+
+  const handlePrivacyChange = async (patch: {
+    lastSeenPrivacy?: 'EVERYONE' | 'FRIENDS_ONLY' | 'NOBODY';
+    isOnlineVisible?: boolean;
+    readReceiptsEnabled?: boolean;
+  }) => {
+    setPrivacySaved(false);
+    try {
+      await updateProfile(patch);
+      setPrivacySaved(true);
+      setTimeout(() => setPrivacySaved(false), 1800);
+    } catch (err: any) {
+      alert(err?.message || 'Failed to update privacy setting');
     }
   };
 
@@ -90,9 +148,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setProfileSaved(false);
     try {
       await updateProfile({ displayName, bio });
-      alert('Profile updated successfully');
+      setProfileSaved(true);
+      setTimeout(() => setProfileSaved(false), 1800);
     } catch (err: any) {
       alert(err.message || 'Failed to update profile');
     } finally {
@@ -130,290 +190,503 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     }
   };
 
+  const activeDevicesCount = devices.filter((d) => !d.isRevoked).length;
+  const activeColorLabel = colorOptions.find((c) => c.id === primaryColor)?.label || primaryColor;
+
+  const menuItems: Array<{
+    id: Exclude<SettingsPage, 'menu'>;
+    title: string;
+    subtitle: string;
+    icon: React.ReactNode;
+    danger?: boolean;
+  }> = [
+    {
+      id: 'profile',
+      title: 'Profile',
+      subtitle: 'Display name, about, username & phone number',
+      icon: <User className="w-5 h-5 text-wa-green" />,
+    },
+    {
+      id: 'appearance',
+      title: 'Appearance',
+      subtitle: `Theme (${themeMode.toLowerCase()}) • ${activeColorLabel}`,
+      icon: <Palette className="w-5 h-5 text-wa-green" />,
+    },
+    {
+      id: 'privacy',
+      title: 'Privacy',
+      subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${MAX_FRIENDS_LIMIT} friends`,
+      icon: <Shield className="w-5 h-5 text-wa-green" />,
+    },
+    {
+      id: 'devices',
+      title: 'Linked E2EE Devices',
+      subtitle: `${activeDevicesCount} active encrypted device${activeDevicesCount === 1 ? '' : 's'}`,
+      icon: <Laptop className="w-5 h-5 text-wa-green" />,
+    },
+    {
+      id: 'account',
+      title: 'Account & Security',
+      subtitle: 'Log out or permanently delete your account',
+      icon: <UserCog className="w-5 h-5 text-rose-500" />,
+      danger: true,
+    },
+  ];
+
   return (
     <>
       <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 select-none">
         <div className="bg-wa-bg-header border border-wa-border rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
-          {/* WhatsApp Settings Header */}
+          {/* Header with Back button when on a sub-page */}
           <div className="p-4 border-b border-wa-border flex items-center justify-between bg-wa-bg-header">
-            <h2 className="text-lg font-medium text-wa-text-primary flex items-center gap-2">
-              <Settings className="w-5 h-5 text-wa-green" />
-              Settings
-            </h2>
-            <button onClick={onClose} className="p-1.5 text-wa-text-secondary hover:text-wa-text-primary rounded-lg transition-colors">
+            <div className="flex items-center gap-2.5">
+              {activePage !== 'menu' ? (
+                <button
+                  type="button"
+                  onClick={() => setActivePage('menu')}
+                  aria-label="Back to Settings"
+                  className="p-1.5 -ml-1 text-wa-text-secondary hover:text-wa-text-primary hover:bg-wa-bg-active rounded-lg transition-colors"
+                >
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              ) : (
+                <Settings className="w-5 h-5 text-wa-green" />
+              )}
+              <h2 className="text-lg font-medium text-wa-text-primary">
+                {PAGE_TITLES[activePage]}
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close Settings"
+              className="p-1.5 text-wa-text-secondary hover:text-wa-text-primary rounded-lg transition-colors"
+            >
               <X className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-6 space-y-6 bg-wa-bg-panel">
-            {/* Appearance / Theme & Primary Color */}
-            <div className="space-y-4 pb-5 border-b border-wa-border">
-              <div className="flex items-center justify-between">
-                <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
-                  <Palette className="w-4 h-4 text-wa-green" />
-                  Appearance
-                </h3>
-                {(savingAppearance || appearanceSaved) && (
-                  <span className="text-[11px] font-medium text-wa-green flex items-center gap-1">
-                    {savingAppearance ? (
-                      'Saving...'
+          <div className="flex-1 overflow-y-auto p-6 bg-wa-bg-panel">
+            {/* MAIN SETTINGS MENU */}
+            {activePage === 'menu' && (
+              <div className="space-y-4">
+                {/* Profile summary card -> Profile sub-page */}
+                <button
+                  type="button"
+                  onClick={() => setActivePage('profile')}
+                  className="w-full flex items-center gap-4 p-4 rounded-2xl bg-wa-bg-header border border-wa-border hover:bg-wa-bg-active transition-colors text-left"
+                >
+                  <div className="w-14 h-14 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-xl text-white overflow-hidden shadow-md shrink-0">
+                    {user?.profile?.avatarUrl ? (
+                      <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
                     ) : (
-                      <>
-                        <Check className="w-3.5 h-3.5" /> Saved
-                      </>
+                      user?.profile?.displayName?.[0]?.toUpperCase() || 'U'
                     )}
-                  </span>
-                )}
-              </div>
-
-              {appearanceError && (
-                <p className="text-xs text-rose-500">{appearanceError}</p>
-              )}
-
-              {/* Theme Mode Toggle (System / Dark / Light) */}
-              <div className="grid grid-cols-3 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleAppearanceChange(() => setThemeMode('SYSTEM'))}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                    themeMode === 'SYSTEM'
-                      ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
-                      : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
-                  }`}
-                >
-                  <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#111b21] via-[#111b21] to-[#efeae2] border border-wa-border flex items-center justify-center text-white shrink-0">
-                    <Monitor className="w-4 h-4 drop-shadow" />
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-wa-text-primary">System</p>
-                    <p className="text-[10px] text-wa-text-secondary truncate">
-                      Auto ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
+                  <div className="flex-1 min-w-0">
+                    <h4 className="font-medium text-wa-text-primary truncate">
+                      {user?.profile?.displayName || 'User'}
+                    </h4>
+                    <p className="text-xs text-wa-text-secondary truncate">
+                      {user?.profile?.bio || `@${user?.profile?.username || ''}`}
                     </p>
+                    <p className="text-xs text-wa-green font-mono mt-0.5">{user?.phoneNumber}</p>
                   </div>
-                  {themeMode === 'SYSTEM' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
+                  <ChevronRight className="w-5 h-5 text-wa-text-secondary shrink-0" />
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleAppearanceChange(() => setThemeMode('DARK'))}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                    themeMode === 'DARK'
-                      ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
-                      : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
-                  }`}
-                >
-                  <div className="w-8 h-8 rounded-lg bg-[#111b21] border border-[#222e35] flex items-center justify-center text-[#e9edef] shrink-0">
-                    <Moon className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-wa-text-primary">Dark</p>
-                    <p className="text-[10px] text-wa-text-secondary truncate">Night theme</p>
-                  </div>
-                  {themeMode === 'DARK' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleAppearanceChange(() => setThemeMode('LIGHT'))}
-                  className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
-                    themeMode === 'LIGHT'
-                      ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
-                      : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
-                  }`}
-                >
-                  <div className="w-8 h-8 rounded-lg bg-[#efeae2] border border-[#d1d7db] flex items-center justify-center text-[#111b21] shrink-0">
-                    <Sun className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-wa-text-primary">Light</p>
-                    <p className="text-[10px] text-wa-text-secondary truncate">Daylight theme</p>
-                  </div>
-                  {themeMode === 'LIGHT' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
-                </button>
-              </div>
-
-              {/* Primary Accent Color Picker */}
-              <div>
-                <label className="block text-xs font-medium text-wa-text-secondary mb-2">
-                  Primary Accent Color
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {colorOptions.map((opt) => {
-                    const selected = primaryColor === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => handleAppearanceChange(() => setPrimaryColor(opt.id))}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-all ${
-                          selected
-                            ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
-                            : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                {/* Navigation Menu Buttons */}
+                <div className="rounded-2xl bg-wa-bg-header border border-wa-border divide-y divide-wa-border overflow-hidden">
+                  {menuItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setActivePage(item.id)}
+                      className="w-full flex items-center gap-3.5 px-4 py-3.5 hover:bg-wa-bg-active transition-colors text-left"
+                    >
+                      <div
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+                          item.danger ? 'bg-rose-500/15' : 'bg-wa-green/15'
                         }`}
                       >
-                        <span
-                          className="w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-white shadow-sm"
-                          style={{ backgroundColor: opt.primary }}
-                        >
-                          {selected && <Check className="w-3 h-3 stroke-[3]" />}
-                        </span>
-                        <span className="text-[11px] font-medium text-wa-text-primary truncate">
-                          {opt.label}
-                        </span>
-                      </button>
-                    );
-                  })}
+                        {item.icon}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium text-wa-text-primary">{item.title}</p>
+                        <p className="text-xs text-wa-text-secondary truncate">{item.subtitle}</p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-wa-text-secondary shrink-0" />
+                    </button>
+                  ))}
                 </div>
               </div>
-            </div>
+            )}
 
-            {/* Profile Info */}
-            <form onSubmit={handleSaveProfile} className="space-y-4">
-              <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
-                <User className="w-4 h-4 text-wa-green" />
-                Profile
-              </h3>
+            {/* SUB-PAGE: PROFILE */}
+            {activePage === 'profile' && (
+              <form onSubmit={handleSaveProfile} className="space-y-4">
+                <div className="flex items-center gap-4 p-4 rounded-xl bg-wa-bg-header border border-wa-border">
+                  <div className="w-16 h-16 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-2xl text-white overflow-hidden shadow-md shrink-0">
+                    {user?.profile?.avatarUrl ? (
+                      <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
+                    ) : (
+                      user?.profile?.displayName?.[0]?.toUpperCase() || 'U'
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="font-medium text-wa-text-primary">{user?.profile?.displayName}</h4>
+                    <p className="text-xs text-wa-text-secondary">@{user?.profile?.username}</p>
+                    <p className="text-xs text-wa-green font-mono mt-0.5">{user?.phoneNumber}</p>
+                  </div>
+                </div>
 
-              <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-full bg-[#6b7c85] flex items-center justify-center font-medium text-2xl text-white overflow-hidden shadow-md">
-                  {user?.profile?.avatarUrl ? (
-                    <img src={user.profile.avatarUrl} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    user?.profile?.displayName?.[0]?.toUpperCase() || 'U'
+                <div>
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-1">Your Name</label>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-1">About</label>
+                  <input
+                    type="text"
+                    value={bio}
+                    onChange={(e) => setBio(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3 pt-1">
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="py-2.5 px-4 bg-wa-green hover:bg-wa-green-dark text-white rounded-lg text-xs font-medium transition-all"
+                  >
+                    {saving ? 'Saving...' : 'Save Profile Changes'}
+                  </button>
+                  {profileSaved && (
+                    <span className="text-xs font-medium text-wa-green flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" /> Saved
+                    </span>
                   )}
                 </div>
-                <div>
-                  <h4 className="font-medium text-wa-text-primary">{user?.profile?.displayName}</h4>
-                  <p className="text-xs text-wa-text-secondary">@{user?.profile?.username}</p>
-                  <p className="text-xs text-wa-green font-mono mt-0.5">{user?.phoneNumber}</p>
+              </form>
+            )}
+
+            {/* SUB-PAGE: APPEARANCE */}
+            {activePage === 'appearance' && (
+              <div className="space-y-5">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-wa-text-secondary">
+                    Customize theme mode and accent color across your account.
+                  </p>
+                  {(savingAppearance || appearanceSaved) && (
+                    <span className="text-[11px] font-medium text-wa-green flex items-center gap-1 shrink-0">
+                      {savingAppearance ? (
+                        'Saving...'
+                      ) : (
+                        <>
+                          <Check className="w-3.5 h-3.5" /> Saved
+                        </>
+                      )}
+                    </span>
+                  )}
                 </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-medium text-wa-text-secondary mb-1">Your Name</label>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
-                />
-              </div>
+                {appearanceError && <p className="text-xs text-rose-500">{appearanceError}</p>}
 
-              <div>
-                <label className="block text-xs font-medium text-wa-text-secondary mb-1">About</label>
-                <input
-                  type="text"
-                  value={bio}
-                  onChange={(e) => setBio(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-wa-bg-header border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="py-2.5 px-4 bg-wa-green hover:bg-wa-green-dark text-white rounded-lg text-xs font-medium transition-all"
-              >
-                {saving ? 'Saving...' : 'Save Profile Changes'}
-              </button>
-            </form>
-
-            {/* Privacy & Limits */}
-            <div className="pt-4 border-t border-wa-border space-y-3">
-              <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
-                <Shield className="w-4 h-4 text-wa-green" />
-                Privacy & Friends Capacity
-              </h3>
-              <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border flex justify-between items-center">
                 <div>
-                  <span className="text-sm font-medium text-wa-text-primary block">Maximum Friends Limit</span>
-                  <span className="text-xs text-wa-text-secondary">
-                    Capacity: {user?.friendCount || 0} of {MAX_FRIENDS_LIMIT} allowed friends.
-                  </span>
-                </div>
-                <span className="text-xs font-semibold text-wa-green px-2.5 py-1 bg-wa-green/15 rounded-lg">
-                  {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT}
-                </span>
-              </div>
-            </div>
-
-            {/* Linked E2EE Devices */}
-            <div className="pt-4 border-t border-wa-border space-y-3">
-              <h3 className="text-xs font-semibold text-wa-text-secondary uppercase tracking-wider flex items-center gap-2">
-                <Laptop className="w-4 h-4 text-wa-green" />
-                E2EE Linked Devices
-              </h3>
-              <div className="space-y-2">
-                {devices.length === 0 ? (
-                  <p className="text-xs text-wa-text-secondary">No E2EE devices registered yet.</p>
-                ) : (
-                  devices.map((dev) => (
-                    <div
-                      key={dev.id}
-                      className="bg-wa-bg-header px-3.5 py-2.5 rounded-xl border border-wa-border flex items-center justify-between text-xs"
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-2">Theme Mode</label>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleAppearanceChange(() => setThemeMode('SYSTEM'))}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
+                        themeMode === 'SYSTEM'
+                          ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                          : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                      }`}
                     >
-                      <div>
-                        <p className="text-wa-text-primary font-medium">
-                          {dev.deviceName} ({dev.platform})
-                        </p>
-                        <p className="text-wa-text-secondary font-mono text-[10px]">
-                          {dev.deviceId} • {dev.availablePreKeysCount ?? 0} OTKs
+                      <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#111b21] via-[#111b21] to-[#efeae2] border border-wa-border flex items-center justify-center text-white shrink-0">
+                        <Monitor className="w-4 h-4 drop-shadow" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-wa-text-primary">System</p>
+                        <p className="text-[10px] text-wa-text-secondary truncate">
+                          Auto ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
                         </p>
                       </div>
-                      {dev.isRevoked ? (
-                        <span className="text-[10px] text-rose-400 font-medium">Revoked</span>
-                      ) : (
+                      {themeMode === 'SYSTEM' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAppearanceChange(() => setThemeMode('DARK'))}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
+                        themeMode === 'DARK'
+                          ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                          : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                      }`}
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-[#111b21] border border-[#222e35] flex items-center justify-center text-[#e9edef] shrink-0">
+                        <Moon className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-wa-text-primary">Dark</p>
+                        <p className="text-[10px] text-wa-text-secondary truncate">Night theme</p>
+                      </div>
+                      {themeMode === 'DARK' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAppearanceChange(() => setThemeMode('LIGHT'))}
+                      className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-left transition-all ${
+                        themeMode === 'LIGHT'
+                          ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                          : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                      }`}
+                    >
+                      <div className="w-8 h-8 rounded-lg bg-[#efeae2] border border-[#d1d7db] flex items-center justify-center text-[#111b21] shrink-0">
+                        <Sun className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-xs font-semibold text-wa-text-primary">Light</p>
+                        <p className="text-[10px] text-wa-text-secondary truncate">Daylight theme</p>
+                      </div>
+                      {themeMode === 'LIGHT' && <Check className="w-3.5 h-3.5 text-wa-green shrink-0" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-wa-text-secondary mb-2">
+                    Primary Accent Color
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {colorOptions.map((opt) => {
+                      const selected = primaryColor === opt.id;
+                      return (
                         <button
+                          key={opt.id}
                           type="button"
-                          onClick={() => handleRevokeDevice(dev.deviceId)}
-                          className="px-2.5 py-1 rounded bg-rose-600/20 text-rose-500 hover:bg-rose-600/30 text-[11px]"
+                          onClick={() => handleAppearanceChange(() => setPrimaryColor(opt.id))}
+                          className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-left transition-all ${
+                            selected
+                              ? 'border-wa-green bg-wa-green/10 ring-1 ring-wa-green'
+                              : 'border-wa-border bg-wa-bg-header hover:bg-wa-bg-active'
+                          }`}
                         >
-                          Revoke
+                          <span
+                            className="w-5 h-5 rounded-full shrink-0 flex items-center justify-center text-white shadow-sm"
+                            style={{ backgroundColor: opt.primary }}
+                          >
+                            {selected && <Check className="w-3 h-3 stroke-[3]" />}
+                          </span>
+                          <span className="text-[11px] font-medium text-wa-text-primary truncate">
+                            {opt.label}
+                          </span>
                         </button>
-                      )}
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-PAGE: PRIVACY */}
+            {activePage === 'privacy' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs text-wa-text-secondary">
+                    Control who sees your activity and read receipts.
+                  </p>
+                  {privacySaved && (
+                    <span className="text-[11px] font-medium text-wa-green flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5" /> Saved
+                    </span>
+                  )}
+                </div>
+
+                <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border space-y-2.5">
+                  <label className="block text-xs font-medium text-wa-text-secondary">
+                    Last Seen Visibility
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'EVERYONE', label: 'Everyone' },
+                        { id: 'FRIENDS_ONLY', label: 'Friends' },
+                        { id: 'NOBODY', label: 'Nobody' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = lastSeenPrivacy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setLastSeenPrivacy(opt.id);
+                            handlePrivacyChange({ lastSeenPrivacy: opt.id });
+                          }}
+                          className={`py-2 px-3 rounded-lg border text-xs font-medium transition-all ${
+                            active
+                              ? 'border-wa-green bg-wa-green/15 text-wa-green'
+                              : 'border-wa-border bg-wa-bg-panel text-wa-text-primary hover:bg-wa-bg-active'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="bg-wa-bg-header rounded-xl border border-wa-border divide-y divide-wa-border">
+                  <label className="flex items-center justify-between p-4 cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">Show Online Status</span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Let friends see when you are actively online
+                      </span>
                     </div>
-                  ))
+                    <input
+                      type="checkbox"
+                      checked={isOnlineVisible}
+                      onChange={(e) => {
+                        const val = e.target.checked;
+                        setIsOnlineVisible(val);
+                        handlePrivacyChange({ isOnlineVisible: val });
+                      }}
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between p-4 cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">
+                        Read Receipts (Blue Ticks)
+                      </span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Send and view blue read receipts in 1-on-1 chats
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={readReceiptsEnabled}
+                      onChange={(e) => {
+                        const val = e.target.checked;
+                        setReadReceiptsEnabled(val);
+                        handlePrivacyChange({ readReceiptsEnabled: val });
+                      }}
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+                </div>
+
+                <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border flex justify-between items-center">
+                  <div>
+                    <span className="text-sm font-medium text-wa-text-primary block">Maximum Friends Limit</span>
+                    <span className="text-xs text-wa-text-secondary">
+                      Capacity: {user?.friendCount || 0} of {MAX_FRIENDS_LIMIT} allowed friends.
+                    </span>
+                  </div>
+                  <span className="text-xs font-semibold text-wa-green px-2.5 py-1 bg-wa-green/15 rounded-lg">
+                    {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-PAGE: LINKED E2EE DEVICES */}
+            {activePage === 'devices' && (
+              <div className="space-y-3">
+                <p className="text-xs text-wa-text-secondary">
+                  Devices holding end-to-end encryption identity keys for your account.
+                </p>
+                {devices.length === 0 ? (
+                  <div className="bg-wa-bg-header p-5 rounded-xl border border-wa-border text-center text-xs text-wa-text-secondary">
+                    No E2EE devices registered yet.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {devices.map((dev) => (
+                      <div
+                        key={dev.id}
+                        className="bg-wa-bg-header px-3.5 py-3 rounded-xl border border-wa-border flex items-center justify-between text-xs"
+                      >
+                        <div>
+                          <p className="text-wa-text-primary font-medium">
+                            {dev.deviceName} ({dev.platform})
+                          </p>
+                          <p className="text-wa-text-secondary font-mono text-[10px]">
+                            {dev.deviceId} • {dev.availablePreKeysCount ?? 0} OTKs
+                          </p>
+                        </div>
+                        {dev.isRevoked ? (
+                          <span className="text-[10px] text-rose-400 font-medium">Revoked</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeDevice(dev.deviceId)}
+                            className="px-2.5 py-1 rounded bg-rose-600/20 text-rose-500 hover:bg-rose-600/30 text-[11px]"
+                          >
+                            Revoke
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
-            </div>
+            )}
 
-            {/* Logout */}
-            <div className="pt-4 border-t border-wa-border flex justify-between items-center">
-              <div>
-                <span className="text-sm font-medium text-wa-text-primary block">Log out</span>
-                <span className="text-xs text-wa-text-secondary">End your session on this browser</span>
-              </div>
-              <button
-                onClick={logout}
-                className="px-4 py-2 bg-wa-bg-header hover:bg-wa-bg-active text-wa-text-primary border border-wa-border rounded-lg text-xs font-medium flex items-center gap-2 transition-colors"
-              >
-                <LogOut className="w-4 h-4" />
-                Log out
-              </button>
-            </div>
-
-            {/* MASTER PERMANENT ACCOUNT DELETION BUTTON */}
-            <div className="pt-6 border-t border-rose-500/20 bg-rose-500/10 -mx-6 -mb-6 p-6">
-              <div className="flex items-start gap-3">
-                <div className="p-2.5 bg-rose-600/20 text-rose-500 rounded-lg shrink-0 mt-0.5">
-                  <AlertOctagon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-medium text-wa-text-primary">Delete account</h4>
-                  <p className="text-xs text-wa-text-secondary mt-1 leading-relaxed">
-                    Completely and irreversibly erases all personal data, chats, friendships, call history,
-                    media files, and sessions.
-                  </p>
+            {/* SUB-PAGE: ACCOUNT & SECURITY */}
+            {activePage === 'account' && (
+              <div className="space-y-5">
+                <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border flex justify-between items-center">
+                  <div>
+                    <span className="text-sm font-medium text-wa-text-primary block">Log out</span>
+                    <span className="text-xs text-wa-text-secondary">End your session on this browser</span>
+                  </div>
                   <button
-                    onClick={() => setShowDeleteModal(true)}
-                    className="mt-4 px-4 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-medium flex items-center gap-2 transition-all shadow-lg shadow-rose-600/30"
+                    type="button"
+                    onClick={logout}
+                    className="px-4 py-2 bg-wa-bg-panel hover:bg-wa-bg-active text-wa-text-primary border border-wa-border rounded-lg text-xs font-medium flex items-center gap-2 transition-colors"
                   >
-                    <Trash2 className="w-4 h-4" />
-                    Permanently Delete My Account
+                    <LogOut className="w-4 h-4" />
+                    Log out
                   </button>
                 </div>
+
+                <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 p-5">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2.5 bg-rose-600/20 text-rose-500 rounded-lg shrink-0 mt-0.5">
+                      <AlertOctagon className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-medium text-wa-text-primary">Delete account</h4>
+                      <p className="text-xs text-wa-text-secondary mt-1 leading-relaxed">
+                        Completely and irreversibly erases all personal data, chats, friendships, call history,
+                        media files, and sessions.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowDeleteModal(true)}
+                        className="mt-4 px-4 py-2.5 bg-rose-600 hover:bg-rose-500 text-white rounded-lg text-xs font-medium flex items-center gap-2 transition-all shadow-lg shadow-rose-600/30"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Permanently Delete My Account
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>
