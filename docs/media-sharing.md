@@ -9,12 +9,19 @@
    - **Encrypted path (`canEncrypt === true`)**: `webE2ee.encryptAndUploadMedia()` encrypts bytes client-side with **AES-256-GCM** (random 32-byte `mediaKey` + 12-byte `iv`), computes `ciphertextSha256B64`, uploads the `.enc` blob via `POST /api/v1/media/upload` (or S3/MinIO/R2 presigned URL), and embeds the decryption pointer in the E2EE envelope.
    - **Plain fallback path (`canEncrypt === false`)**: When a recipient has not registered an active E2EE device yet (e.g., all remote devices are revoked/unregistered), `webE2ee.uploadPlainMedia()` uploads the unencrypted file (`mediaEncrypted: false`) so both sender and recipient can still preview and download it directly.
 
-## Client-Side Rendering, Decryption & Download
-- **Web (`ChatWindow.tsx`)**:
+## Client-Side Rendering, Decryption & WhatsApp/Telegram Modal Dialog Viewer
+- **Web ([ChatWindow.tsx](file:///home/moon/Documents/Dev-Projects/zookd/messenger/apps/web/src/components/chat/ChatWindow.tsx) & [MediaViewerModal.tsx](file:///home/moon/Documents/Dev-Projects/zookd/messenger/apps/web/src/components/chat/MediaViewerModal.tsx))**:
   - `EncryptedMediaCard` fetches and verifies SHA-256 integrity, decrypts AES-256-GCM payloads into an in-memory Object URL cached by `url:sha256`, and renders inline image previews (with open/download buttons), `<video>`/`<audio>` players, or document cards with file size and save button.
   - `PlainAttachmentCard` renders unencrypted attachments as clickable/downloadable inline images (`<img>`), media players, or structured document cards (extension badge, formatted size, Download link), suppressing duplicate raw filename text when the card already displays `fileName`. Any legacy `.enc` attachment lacking an available key envelope displays an `Encrypted key unavailable` card cleanly.
+  - Clicking/tapping any image, video, audio file/voice note, or document (or Shared Media/Docs items inside `ContactProfileModal.tsx`) opens the **WhatsApp/Telegram-style Modal Dialog Media Viewer** featuring:
+    - Blurred-backdrop dialog chrome with sender avatar, name, timestamp, E2EE lock badge, caption footer, and a horizontal **gallery thumbnail strip**.
+    - **Images**: mouse-wheel zoom (`0.5x–4x`), double-click zoom toggle, drag-to-pan, and `90°` rotation.
+    - **Videos**: custom video dialog player with center Play/Pause overlay, scrubbable timeline, mute, `1x / 1.5x / 2x` speed, and fullscreen.
+    - **Audio & Voice Notes**: custom player dialog card with an interactive **32-bar waveform scrubber**, `-10s`/`+10s` skip controls, and `1x / 1.5x / 2x` playback speed.
+    - **Files & Documents**: embedded **PDF** reader (`<iframe>`), interactive **CSV/TSV spreadsheet table grid** (with Raw toggle), pretty-printed **JSON** & **line-numbered text/code/Markdown** reader (with Wrap & Copy), and color-coded **DOCX / XLSX / PPTX / ZIP** download cards.
   - `apps/web/vite.config.ts` proxies `/uploads` alongside `/api`, `/socket.io`, and `/metrics` to the local backend (`http://localhost:4000`).
-- **Mobile (`apps/mobile/app/chat/[id].tsx`)**: Resolves relative `/uploads/...` paths against the API origin (supporting `10.0.2.2` on Android emulators) and renders inline `Image` previews or interactive document cards (`Linking.openURL`) without duplicating filename text.
+- **Mobile ([chat/[id].tsx](file:///home/moon/Documents/Dev-Projects/zookd/messenger/apps/mobile/app/chat/[id].tsx) & [MediaViewerModal.tsx](file:///home/moon/Documents/Dev-Projects/zookd/messenger/apps/mobile/components/MediaViewerModal.tsx))**: Resolves relative `/uploads/...` paths against the API origin (supporting `10.0.2.2` on Android emulators) and opens a matching custom WhatsApp/Telegram modal dialog on tap across images (pinch/tap zoom + `90°` rotate), custom touch-scrubbable video player, interactive 28-bar waveform audio modal, CSV table & line-numbered text/JSON viewer, pure-JS PDF inspector + native Share/Open (`expo-av` + `Linking`/`Share`), and color-coded Office/Archive cards with bottom thumbnail gallery strip.
+- **Admin Console ([apps/admin/src/app/media/page.tsx](file:///home/moon/Documents/Dev-Projects/zookd/messenger/apps/admin/src/app/media/page.tsx))**: Provides an `Eye` preview modal for unencrypted media objects while enforcing zero-knowledge encryption notices for `.enc` E2EE objects.
 
 ## Storage Drivers (`StorageService`)
 - `STORAGE_DRIVER=local`: Saves `.enc` files in `STORAGE_LOCAL_DIR` (`./uploads`), served over `/uploads`.

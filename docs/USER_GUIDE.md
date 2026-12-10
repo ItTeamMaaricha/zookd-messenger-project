@@ -68,7 +68,7 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 - **Forward & In-Chat Search**: Forward messages to other friend/group chats, and filter conversation messages instantaneously using in-chat search.
 
 ### 3.4 Encrypted Media, Documents & Voice Messages
-- **Media & Document Sharing**: Send images (`.png`, `.jpg`, `.webp`, etc.), videos (`.mp4`, `.mov`, `.webm`, `.mkv`, etc.), audio files (`.mp3`, `.wav`, `.m4a`, `.aac`, `.flac`, etc.), and documents (`.pdf`, `.xlsx`, `.docx`, etc., up to **50 MB**) via the attachment picker (or drag-and-drop on Web) with live upload/download progress bars and upload cancellation. Images and videos render inline with direct playback and download controls, audio files include filename + download + interactive scrubbable waveform playback, and documents render as structured cards showing file type badge, file size, and download button on both Web and Mobile. When both participants have active E2EE device keys, payloads are encrypted client-side with **AES-256-GCM** before uploading (automatically falling back to standard secure media upload when a peer has not yet linked an E2EE device).
+- **Media & Document Sharing + Custom Modal Viewer**: Send images (`.png`, `.jpg`, `.webp`, etc.), videos (`.mp4`, `.mov`, `.webm`, `.mkv`, etc.), audio files (`.mp3`, `.wav`, `.m4a`, `.aac`, `.flac`, etc.), and documents (`.pdf`, `.csv`, `.json`, `.xlsx`, `.docx`, `.zip`, etc., up to **50 MB**) via the attachment picker (or drag-and-drop on Web) with live upload/download progress bars. Tapping/clicking any image, video, audio file, or document opens our **WhatsApp/Telegram-style in-app Modal Dialog Viewer**, providing image zoom/pan/90° rotation, custom scrubbable video controls, interactive audio waveform seekbars (`1x`/`1.5x`/`2x`), CSV data tables, line-numbered JSON/text readers, inline PDF viewer/inspector, message captions, and a bottom thumbnail gallery strip. When both participants have active E2EE device keys, payloads are encrypted client-side with **AES-256-GCM** before uploading (automatically falling back to standard secure media upload when a peer has not yet linked an E2EE device).
 - **Voice Messages**: Record voice notes directly inside the chat composer using your microphone, lock hands-free recording or preview before sending, and play received voice notes inline with **`1x` / `1.5x` / `2x`** speed controls.
 
 ---
@@ -103,15 +103,18 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 ## 7. Account, Linked Devices, Privacy Settings & Master Account Deletion
 
-### 7.1 Profile, Appearance (Dark/Light & Colors) & Linked E2EE Devices
-- Update your **Display Name**, profile avatar, and personalized **Bio**.
-- Customize your **Appearance** in Settings: choose **System** (automatically follows your device/OS light or dark setting), **Dark Mode**, or **Light Mode**, and pick your preferred **Primary Accent Color** (`WhatsApp Emerald`, `Ocean Blue`, `Royal Indigo`, `Electric Violet`, `Crimson Rose`, or `Warm Amber`). Your appearance preference is saved to your account so it persists across sessions and devices.
-- View your registered **E2EE Linked Devices** (`Settings` → `Security / Devices`), check key status, and revoke compromised or unused devices immediately (`DELETE /api/v1/devices/:deviceId`).
+### 7.1 Profile Photo Cropper, Username Editing, Appearance & Linked E2EE Devices
+- Navigate through dedicated **Settings sub-pages** (`Profile`, `Appearance`, `Privacy`, `Linked E2EE Devices`, `Account & Security`) on both Web and Mobile.
+- Update your **Display Name**, unique **`@username`** (with real-time availability validation), **Bio**, and **Profile Photo** using the interactive drag-and-zoom circular crop editor.
+- Customize your **Appearance** in Settings: choose **System** (automatically follows your device/OS light or dark setting), **Dark Mode**, or **Light Mode**, and pick your preferred **Primary Accent Color** (`WhatsApp Emerald`, `Ocean Blue`, `Royal Indigo`, `Electric Violet`, `Crimson Rose`, or `Warm Amber`).
+- View your registered **E2EE Linked Devices** (`Settings` → `Linked E2EE Devices`), check key status, and revoke unused or compromised devices immediately (`DELETE /api/v1/devices/:deviceId`).
 
-### 7.2 Privacy Controls
+### 7.2 Privacy Controls, Phone Visibility & Permanent Chat Deletion
+- **Phone Number Visibility**: Choose **Everyone**, **Friends Only**, or **Nobody** — controls both who sees your phone number in Contact Info and whether strangers can find or add you by phone number (you can always share your **User ID**).
 - **Last Seen Privacy**: Choose **Everyone**, **Friends Only**, or **Nobody**.
 - **Online Presence**: Toggle visibility of active online status.
 - **Read Receipts**: Toggle whether read blue checkmarks are sent/shown.
+- **Chat List & Contact Info Actions**: Pin, Mute, Mark Unread/Read, Archive, Block, view Shared Media/Docs/Links, verify 60-digit E2EE Safety Numbers, or **Permanently Delete Conversation** (which wipes messages and shared media files from all participants and the server).
 
 ### 7.3 Master Permanent Account Deletion (Irreversible)
 If you wish to completely erase your account from Zookd Messenger:

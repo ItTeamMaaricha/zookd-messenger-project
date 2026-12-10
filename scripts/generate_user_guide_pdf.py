@@ -248,7 +248,7 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
     story.append(Paragraph("<b>Rich Message Controls, Media & Voice Notes:</b>", h2_style))
     story.append(Paragraph("• <b>Edit & Delete</b>: Edit sent <b>text-only</b> messages within <b>15 minutes</b> (expired edits auto-hide), or click the <b>Delete</b> icon to choose <b>Delete for me</b> or <b>Delete for everyone</b> (within <b>24 hours</b>).", bullet_style))
     story.append(Paragraph("• <b>Reactions, Pin, Star & Search</b>: React with emojis, pin key messages, star favorites, forward messages, and search chat history.", bullet_style))
-    story.append(Paragraph("• <b>Encrypted Media & Voice Notes</b>: Share images, videos, and documents up to <b>50 MB</b> with inline image previews, structured document download cards, and live progress/cancel (AES-256-GCM encrypted client-side when peer E2EE device keys exist, with seamless standard upload fallback), or record voice messages with <b>1x / 1.5x / 2x</b> playback speed.", bullet_style))
+    story.append(Paragraph("• <b>Encrypted Media, Modal Viewer & Voice Notes</b>: Share images, videos, audio, and documents up to <b>50 MB</b> (AES-256-GCM encrypted client-side when peer E2EE device keys exist, with seamless standard upload fallback). Tap any item to open our <b>WhatsApp/Telegram-style Modal Dialog Viewer</b> with zoom/rotation, scrubbable video &amp; audio waveform players, CSV tables, JSON/text readers, PDF inspector/viewer, captions, and thumbnail gallery strip, or record voice notes with <b>1x / 1.5x / 2x</b> playback speed.", bullet_style))
     story.append(Spacer(1, 10))
 
     # Section 5: Voice Calling (P2P + LiveKit SFU)
@@ -267,8 +267,8 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
     story.append(Paragraph("<b>6.1 Group Conversations:</b>", h2_style))
     story.append(Paragraph("Create groups with up to <b>200 friends</b>. Membership changes automatically rotate Group Sender Keys for forward secrecy.", body_style))
 
-    story.append(Paragraph("<b>6.2 Appearance Preferences, Archiving & Linked Devices:</b>", h2_style))
-    story.append(Paragraph("Choose <b>System (Auto)</b>, <b>Dark</b>, or <b>Light</b> theme mode alongside 6 selectable primary accent colors synced to your account, archive chats independently without affecting other participants, and review or revoke linked E2EE devices in Settings.", body_style))
+    story.append(Paragraph("<b>6.2 Settings Sub-Pages, Privacy, Appearance & Linked Devices:</b>", h2_style))
+    story.append(Paragraph("Customize your <b>Profile</b> (crop/position avatar, unique @username, bio), <b>Appearance</b> (System/Dark/Light mode + 6 accent colors), and <b>Privacy</b> (Phone Number Visibility, Last Seen, Online Status, Read Receipts). Pin, mute, archive, or permanently delete conversations across all participants and the server, and review or revoke linked E2EE devices.", body_style))
 
     story.append(Paragraph("<b>6.3 Master Irreversible Account Deletion:</b>", h2_style))
     story.append(Paragraph(
