@@ -15,6 +15,7 @@ import { useSocket } from '../../context/SocketContext';
 import { webE2ee } from '../../lib/e2eeClient';
 import { BrandLogo, BRAND_CONFIG } from '../brand/BrandLogo';
 import { ContactProfileModal } from './ContactProfileModal';
+import { MediaViewerModal, WebViewerMediaItem } from './MediaViewerModal';
 import {
   Phone,
   Archive,
@@ -40,6 +41,7 @@ import {
   FileText,
   Square,
   Users,
+  Maximize2,
 } from 'lucide-react';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
@@ -82,7 +84,8 @@ const EncryptedVoicePlayer: React.FC<{
   isAudioFile?: boolean;
   apiBaseUrl: string;
   isMe?: boolean;
-}> = ({ pointer, plainUrl, fileName, isAudioFile = false, apiBaseUrl, isMe = false }) => {
+  onOpenViewer?: () => void;
+}> = ({ pointer, plainUrl, fileName, isAudioFile = false, apiBaseUrl, isMe = false, onOpenViewer }) => {
   const [audioUrl, setAudioUrl] = useState<string | null>(plainUrl || null);
   const [loading, setLoading] = useState(false);
   const [playing, setPlaying] = useState(false);
@@ -270,14 +273,26 @@ const EncryptedVoicePlayer: React.FC<{
               ? formatVoiceDuration(currentTime)
               : formatVoiceDuration(duration)}
           </span>
-          <button
-            type="button"
-            onClick={cycleSpeed}
-            className="px-1.5 py-0.5 rounded-md bg-black/20 hover:bg-black/30 text-[10px] font-semibold"
-            title="Playback speed"
-          >
-            {speed}x
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={cycleSpeed}
+              className="px-1.5 py-0.5 rounded-md bg-black/20 hover:bg-black/30 text-[10px] font-semibold"
+              title="Playback speed"
+            >
+              {speed}x
+            </button>
+            {onOpenViewer && (
+              <button
+                type="button"
+                onClick={onOpenViewer}
+                className="p-0.5 rounded bg-black/20 hover:bg-black/30"
+                title="Open in media viewer"
+              >
+                <Maximize2 className="w-3 h-3" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
       </div>
@@ -359,7 +374,8 @@ const PlainAttachmentCard: React.FC<{
   messageType?: MessageType;
   apiBaseUrl: string;
   isMe: boolean;
-}> = ({ attachment, messageType, apiBaseUrl, isMe }) => {
+  onOpenViewer?: () => void;
+}> = ({ attachment, messageType, apiBaseUrl, isMe, onOpenViewer }) => {
   const fileName = attachment.fileName || 'Attachment';
   const effectiveMime = inferMimeType(fileName, attachment.mimeType);
   const resolvedUrl = resolveMediaUrl(apiBaseUrl, attachment.url);
@@ -392,16 +408,22 @@ const PlainAttachmentCard: React.FC<{
   if (isImage) {
     return (
       <div className="relative group rounded-lg overflow-hidden my-1 max-w-xs">
-        <a href={resolvedUrl} target="_blank" rel="noopener noreferrer" title={`Open ${fileName}`}>
+        <button
+          type="button"
+          onClick={() => onOpenViewer?.()}
+          title={`View ${fileName}`}
+          className="block w-full text-left"
+        >
           <img
             src={resolvedUrl}
             alt={fileName}
-            className="max-h-64 w-full rounded-lg object-cover bg-black/20"
+            className="max-h-64 w-full rounded-lg object-cover bg-black/20 cursor-pointer"
           />
-        </a>
+        </button>
         <a
           href={resolvedUrl}
           download={fileName}
+          onClick={(e) => e.stopPropagation()}
           className="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/60 text-white opacity-90 hover:opacity-100 transition-opacity"
           title={`Download ${fileName}`}
         >
@@ -419,14 +441,26 @@ const PlainAttachmentCard: React.FC<{
           <span className={`text-[11px] truncate ${primaryTextClass}`} title={fileName}>
             🎬 {fileName}
           </span>
-          <a
-            href={resolvedUrl}
-            download={fileName}
-            className="p-1 rounded bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
-            title={`Download ${fileName}`}
-          >
-            <Download className="w-3.5 h-3.5" />
-          </a>
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenViewer && (
+              <button
+                type="button"
+                onClick={onOpenViewer}
+                className="p-1 rounded bg-wa-green/20 text-wa-green hover:bg-wa-green/30"
+                title="Open in media viewer"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
+            )}
+            <a
+              href={resolvedUrl}
+              download={fileName}
+              className="p-1 rounded bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
+              title={`Download ${fileName}`}
+            >
+              <Download className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </div>
       </div>
     );
@@ -440,12 +474,21 @@ const PlainAttachmentCard: React.FC<{
         isAudioFile={messageType !== MessageType.VOICE}
         apiBaseUrl={apiBaseUrl}
         isMe={isMe}
+        onOpenViewer={onOpenViewer}
       />
     );
   }
 
   return (
-    <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2.5 my-1 min-w-[230px]">
+    <div
+      onClick={() => onOpenViewer?.()}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') onOpenViewer?.();
+      }}
+      className="flex items-center gap-3 bg-black/15 border border-wa-border/40 hover:border-wa-green/60 rounded-xl px-3 py-2.5 my-1 min-w-[230px] cursor-pointer transition-colors"
+    >
       <div className="w-9 h-9 rounded-lg bg-wa-green/20 flex flex-col items-center justify-center shrink-0">
         <FileText className="w-4 h-4 text-wa-green" />
         <span className="text-[8px] font-bold text-wa-green leading-none mt-0.5">{extBadge}</span>
@@ -463,6 +506,7 @@ const PlainAttachmentCard: React.FC<{
         download={fileName}
         target="_blank"
         rel="noopener noreferrer"
+        onClick={(e) => e.stopPropagation()}
         className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
         title={`Download ${fileName}`}
       >
@@ -476,7 +520,8 @@ const EncryptedMediaCard: React.FC<{
   pointer: DecryptedMediaPointer;
   apiBaseUrl: string;
   isMe: boolean;
-}> = ({ pointer, apiBaseUrl, isMe }) => {
+  onOpenViewer?: () => void;
+}> = ({ pointer, apiBaseUrl, isMe, onOpenViewer }) => {
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
   const [progress, setProgress] = useState<number>(0);
   const [loading, setLoading] = useState(false);
@@ -530,6 +575,7 @@ const EncryptedMediaCard: React.FC<{
         isAudioFile={!pointer.durationSeconds}
         apiBaseUrl={apiBaseUrl}
         isMe={isMe}
+        onOpenViewer={onOpenViewer}
       />
     );
   }
@@ -537,12 +583,18 @@ const EncryptedMediaCard: React.FC<{
   if (isImage && objectUrl) {
     return (
       <div className="relative group rounded-lg overflow-hidden my-1 max-w-xs">
-        <a href={objectUrl} target="_blank" rel="noopener noreferrer" title={`Open ${pointer.fileName}`}>
-          <img src={objectUrl} alt={pointer.fileName} className="max-h-64 rounded-lg object-cover" />
-        </a>
+        <button
+          type="button"
+          onClick={() => onOpenViewer?.()}
+          title={`View ${pointer.fileName}`}
+          className="block w-full text-left"
+        >
+          <img src={objectUrl} alt={pointer.fileName} className="max-h-64 rounded-lg object-cover cursor-pointer" />
+        </button>
         <a
           href={objectUrl}
           download={pointer.fileName}
+          onClick={(e) => e.stopPropagation()}
           className="absolute bottom-2 right-2 p-1.5 rounded-full bg-black/60 text-white opacity-90 hover:opacity-100 transition-opacity"
           title={`Save ${pointer.fileName}`}
         >
@@ -554,14 +606,35 @@ const EncryptedMediaCard: React.FC<{
 
   if (isVideo && objectUrl) {
     return (
-      <div className="rounded-lg overflow-hidden my-1 max-w-xs">
+      <div className="relative rounded-lg overflow-hidden my-1 max-w-xs bg-black/30">
         <video src={objectUrl} controls className="max-h-64 rounded-lg w-full" />
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-black/40">
+          <span className={`text-[11px] truncate ${primaryTextClass}`}>{pointer.fileName}</span>
+          {onOpenViewer && (
+            <button
+              type="button"
+              onClick={onOpenViewer}
+              className="p-1 rounded bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
+              title="Open in media viewer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
       </div>
     );
   }
 
   return (
-    <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2.5 my-1 min-w-[230px]">
+    <div
+      onClick={() => onOpenViewer?.()}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') onOpenViewer?.();
+      }}
+      className="flex items-center gap-3 bg-black/15 border border-wa-border/40 hover:border-wa-green/60 rounded-xl px-3 py-2.5 my-1 min-w-[230px] cursor-pointer transition-colors"
+    >
       <FileText className="w-6 h-6 text-wa-green shrink-0" />
       <div className="flex-1 min-w-0">
         <p className={`text-xs font-medium truncate ${primaryTextClass}`} title={pointer.fileName}>
@@ -575,7 +648,10 @@ const EncryptedMediaCard: React.FC<{
       {loading ? (
         <button
           type="button"
-          onClick={() => abortRef.current?.abort()}
+          onClick={(e) => {
+            e.stopPropagation();
+            abortRef.current?.abort();
+          }}
           className="text-xs text-rose-400 hover:text-rose-300"
           title="Cancel download"
         >
@@ -585,6 +661,7 @@ const EncryptedMediaCard: React.FC<{
         <a
           href={objectUrl}
           download={pointer.fileName}
+          onClick={(e) => e.stopPropagation()}
           className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
           title="Save decrypted file"
         >
@@ -593,7 +670,10 @@ const EncryptedMediaCard: React.FC<{
       ) : (
         <button
           type="button"
-          onClick={startDecryptDownload}
+          onClick={(e) => {
+            e.stopPropagation();
+            startDecryptDownload();
+          }}
           className="p-1.5 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 shrink-0"
           title="Decrypt & download"
         >
@@ -639,6 +719,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [showSafetyModal, setShowSafetyModal] = useState(false);
   const [showContactProfile, setShowContactProfile] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   // Encrypted upload state
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
@@ -732,6 +813,49 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       return text.toLowerCase().includes(q) || mediaName.toLowerCase().includes(q);
     });
   }, [messages, decryptedMap, searchQuery]);
+
+  const viewerGallery = useMemo<WebViewerMediaItem[]>(() => {
+    const items: WebViewerMediaItem[] = [];
+    for (const m of messages) {
+      if (m.isDeletedForEveryone) continue;
+      const dec = decryptedMap.get(m.id);
+      const senderName =
+        m.senderId === user?.id
+          ? 'You'
+          : m.sender?.profile?.displayName || otherParticipant?.user?.profile?.displayName || 'Contact';
+
+      if (dec?.media) {
+        items.push({
+          id: `${m.id}_enc`,
+          fileName: dec.media.fileName || 'Encrypted file',
+          mimeType: dec.media.mimeType || 'application/octet-stream',
+          fileSize: dec.media.fileSize || 0,
+          createdAt: m.createdAt,
+          senderName,
+          pointer: dec.media,
+        });
+      } else if (m.attachments && m.attachments.length > 0) {
+        for (const att of m.attachments) {
+          if (att.isEncrypted || att.url.endsWith('.enc')) continue;
+          items.push({
+            id: att.id || `${m.id}_att`,
+            fileName: att.fileName || 'Attachment',
+            mimeType: att.mimeType || 'application/octet-stream',
+            fileSize: att.fileSize || 0,
+            createdAt: m.createdAt,
+            senderName,
+            plainUrl: att.url,
+          });
+        }
+      }
+    }
+    return items;
+  }, [messages, decryptedMap, user?.id, otherParticipant?.user?.profile?.displayName]);
+
+  const openMediaViewerById = (itemId: string) => {
+    const idx = viewerGallery.findIndex((item) => item.id === itemId);
+    if (idx !== -1) setViewerIndex(idx);
+  };
 
   // Typing listener
   useEffect(() => {
@@ -1296,7 +1420,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
                   {/* Encrypted Attachment / Voice Note */}
                   {mediaPointer && (
-                    <EncryptedMediaCard pointer={mediaPointer} apiBaseUrl={apiBaseUrl} isMe={isMe} />
+                    <EncryptedMediaCard
+                      pointer={mediaPointer}
+                      apiBaseUrl={apiBaseUrl}
+                      isMe={isMe}
+                      onOpenViewer={() => openMediaViewerById(`${m.id}_enc`)}
+                    />
                   )}
 
                   {/* Unencrypted attachment card fallback */}
@@ -1309,6 +1438,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           messageType={m.type}
                           apiBaseUrl={apiBaseUrl}
                           isMe={isMe}
+                          onOpenViewer={() => openMediaViewerById(att.id || `${m.id}_att`)}
                         />
                       ))}
                     </div>
@@ -1803,6 +1933,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           </div>
         </div>
       )}
+
+      {/* Full-Screen Media & Document Viewer */}
+      <MediaViewerModal
+        isOpen={viewerIndex !== null}
+        items={viewerGallery}
+        initialIndex={viewerIndex ?? 0}
+        onClose={() => setViewerIndex(null)}
+      />
 
       {/* Contact Profile Modal */}
       {!isGroup && otherParticipant && (

@@ -48,6 +48,7 @@ import { apiClient } from '../lib/app-services';
 import { useAuth } from '../lib/app-context';
 import { mobileE2ee } from '../lib/e2eeMobile';
 import { useMobileTheme } from '../lib/theme';
+import { MediaViewerModal, MobileViewerMediaItem } from './MediaViewerModal';
 
 interface ContactProfileData {
   id: string;
@@ -110,7 +111,8 @@ const formatLastSeen = (iso?: string | null): string | null => {
 const MobileMediaTile: React.FC<{
   item: SharedMediaItem;
   palette: ThemePalette;
-}> = ({ item, palette }) => {
+  onOpen: () => void;
+}> = ({ item, palette, onOpen }) => {
   const [resolvedUri, setResolvedUri] = useState<string | null>(
     item.plainUrl ? apiClient.resolveMediaUrl(item.plainUrl) : null
   );
@@ -155,7 +157,7 @@ const MobileMediaTile: React.FC<{
 
   return (
     <TouchableOpacity
-      onPress={handleOpen}
+      onPress={onOpen}
       activeOpacity={0.8}
       style={{
         width: '31.5%',
@@ -225,6 +227,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
   const [showSafetyCode, setShowSafetyCode] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [loadingSafety, setLoadingSafety] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const fallbackParticipant = useMemo(
     () => conversation?.participants.find((p) => p.userId === targetUserId),
@@ -326,6 +329,25 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
       allMediaUrls: Array.from(urlsToDelete),
     };
   }, [messages, decryptedMap]);
+
+  const viewerItems = useMemo<MobileViewerMediaItem[]>(
+    () =>
+      [...mediaItems, ...docItems].map((item) => ({
+        id: item.id,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        fileSize: item.fileSize,
+        createdAt: item.createdAt,
+        pointer: item.pointer,
+        plainUrl: item.plainUrl,
+      })),
+    [mediaItems, docItems]
+  );
+
+  const openViewerForId = (id: string) => {
+    const idx = viewerItems.findIndex((i) => i.id === id);
+    if (idx !== -1) setViewerIndex(idx);
+  };
 
   if (!conversation) return null;
 
@@ -628,7 +650,12 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                 ) : (
                   <View style={styles.mediaGrid}>
                     {mediaItems.map((item) => (
-                      <MobileMediaTile key={item.id} item={item} palette={palette} />
+                      <MobileMediaTile
+                        key={item.id}
+                        item={item}
+                        palette={palette}
+                        onOpen={() => openViewerForId(item.id)}
+                      />
                     ))}
                   </View>
                 )
@@ -642,7 +669,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                     {docItems.map((item) => (
                       <TouchableOpacity
                         key={item.id}
-                        onPress={() => handleDownloadDoc(item)}
+                        onPress={() => openViewerForId(item.id)}
                         style={styles.listRowItem}
                       >
                         <FileText color={palette.primaryColor.primary} size={18} />
@@ -654,7 +681,12 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                             {formatFileSize(item.fileSize)}
                           </Text>
                         </View>
-                        <Download color={palette.primaryColor.primary} size={16} />
+                        <TouchableOpacity
+                          onPress={() => handleDownloadDoc(item)}
+                          hitSlop={8}
+                        >
+                          <Download color={palette.primaryColor.primary} size={16} />
+                        </TouchableOpacity>
                       </TouchableOpacity>
                     ))}
                   </View>
@@ -836,6 +868,13 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
             ) : null}
           </View>
         </ScrollView>
+
+        <MediaViewerModal
+          visible={viewerIndex !== null}
+          items={viewerItems}
+          initialIndex={viewerIndex ?? 0}
+          onClose={() => setViewerIndex(null)}
+        />
       </View>
     </Modal>
   );

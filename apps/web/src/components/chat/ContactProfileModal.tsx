@@ -9,6 +9,7 @@ import {
 } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { webE2ee } from '../../lib/e2eeClient';
+import { MediaViewerModal, WebViewerMediaItem } from './MediaViewerModal';
 import {
   Archive,
   Ban,
@@ -91,9 +92,11 @@ const formatLastSeen = (iso?: string | null): string | null => {
   })}`;
 };
 
-const SharedMediaPreview: React.FC<{ item: SharedMediaItem; apiBaseUrl: string }> = ({
-  item,
-}) => {
+const SharedMediaPreview: React.FC<{
+  item: SharedMediaItem;
+  apiBaseUrl: string;
+  onOpen: () => void;
+}> = ({ item, onOpen }) => {
   const { api } = useAuth();
   const apiBaseUrl = (api.http.defaults.baseURL as string) || '';
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(
@@ -148,7 +151,7 @@ const SharedMediaPreview: React.FC<{ item: SharedMediaItem; apiBaseUrl: string }
     return (
       <button
         type="button"
-        onClick={handleOpenOrDownload}
+        onClick={onOpen}
         title={item.fileName}
         className="relative aspect-square rounded-lg overflow-hidden bg-wa-bg-panel border border-wa-border group"
       >
@@ -171,7 +174,7 @@ const SharedMediaPreview: React.FC<{ item: SharedMediaItem; apiBaseUrl: string }
   return (
     <button
       type="button"
-      onClick={handleOpenOrDownload}
+      onClick={onOpen}
       title={item.fileName}
       className="relative aspect-square rounded-lg overflow-hidden bg-wa-bg-panel border border-wa-border p-2 flex flex-col items-center justify-center gap-1 hover:border-wa-green/60 transition-colors"
     >
@@ -215,6 +218,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
   const [showSafetyCode, setShowSafetyCode] = useState(false);
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [loadingSafety, setLoadingSafety] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   const fallbackParticipant = useMemo(
     () => conversation.participants.find((p) => p.userId === targetUserId),
@@ -316,6 +320,25 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
       allMediaUrls: Array.from(urlsToDelete),
     };
   }, [messages, decryptedMap]);
+
+  const viewerItems = useMemo<WebViewerMediaItem[]>(
+    () =>
+      [...mediaItems, ...docItems].map((item) => ({
+        id: item.id,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        fileSize: item.fileSize,
+        createdAt: item.createdAt,
+        pointer: item.pointer,
+        plainUrl: item.plainUrl,
+      })),
+    [mediaItems, docItems]
+  );
+
+  const openViewerForId = (id: string) => {
+    const idx = viewerItems.findIndex((i) => i.id === id);
+    if (idx !== -1) setViewerIndex(idx);
+  };
 
   if (!isOpen) return null;
 
@@ -619,7 +642,12 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
               ) : (
                 <div className="grid grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
                   {mediaItems.map((item) => (
-                    <SharedMediaPreview key={item.id} item={item} apiBaseUrl="" />
+                    <SharedMediaPreview
+                      key={item.id}
+                      item={item}
+                      apiBaseUrl=""
+                      onOpen={() => openViewerForId(item.id)}
+                    />
                   ))}
                 </div>
               )
@@ -635,7 +663,13 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                   {docItems.map((item) => (
                     <div
                       key={item.id}
-                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-wa-bg-header border border-wa-border"
+                      onClick={() => openViewerForId(item.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') openViewerForId(item.id);
+                      }}
+                      className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 cursor-pointer transition-colors"
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <FileText className="w-4 h-4 text-wa-green shrink-0" />
@@ -650,7 +684,10 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                       </div>
                       <button
                         type="button"
-                        onClick={() => handleDownloadDoc(item)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDownloadDoc(item);
+                        }}
                         className="p-1.5 rounded-lg hover:bg-wa-bg-active text-wa-green shrink-0"
                         title="Download file"
                       >
@@ -821,6 +858,13 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
           </div>
         </div>
       </div>
+
+      <MediaViewerModal
+        isOpen={viewerIndex !== null}
+        items={viewerItems}
+        initialIndex={viewerIndex ?? 0}
+        onClose={() => setViewerIndex(null)}
+      />
     </div>
   );
 };

@@ -64,9 +64,11 @@ import {
   Film,
   Music,
   Image as ImageIcon,
+  Maximize2,
 } from 'lucide-react-native';
 import { mobileE2ee, MobilePickedFile } from '../../lib/e2eeMobile';
 import { useMobileTheme } from '../../lib/theme';
+import { MediaViewerModal, MobileViewerMediaItem } from '../../components/MediaViewerModal';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
@@ -146,7 +148,8 @@ const MobileVoicePlayer: React.FC<{
   durationSeconds?: number;
   palette: ThemePalette;
   isMe: boolean;
-}> = ({ uri, pointer, fileName, isAudioFile = false, apiBaseUrl, durationSeconds, palette, isMe }) => {
+  onOpenViewer?: () => void;
+}> = ({ uri, pointer, fileName, isAudioFile = false, apiBaseUrl, durationSeconds, palette, isMe, onOpenViewer }) => {
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [rate, setRate] = useState<1 | 1.5 | 2>(1);
@@ -475,17 +478,32 @@ const MobileVoicePlayer: React.FC<{
               ? formatAudioDuration(currentSec)
               : formatAudioDuration(totalSec)}
           </Text>
-          <TouchableOpacity
-            onPress={cycleRate}
-            style={{
-              paddingHorizontal: 7,
-              paddingVertical: 2,
-              borderRadius: 10,
-              backgroundColor: 'rgba(0,0,0,0.2)',
-            }}
-          >
-            <Text style={{ color: textColor, fontSize: 10, fontWeight: '700' }}>{rate}x</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity
+              onPress={cycleRate}
+              style={{
+                paddingHorizontal: 7,
+                paddingVertical: 2,
+                borderRadius: 10,
+                backgroundColor: 'rgba(0,0,0,0.2)',
+              }}
+            >
+              <Text style={{ color: textColor, fontSize: 10, fontWeight: '700' }}>{rate}x</Text>
+            </TouchableOpacity>
+            {onOpenViewer ? (
+              <TouchableOpacity
+                onPress={onOpenViewer}
+                style={{
+                  padding: 3,
+                  borderRadius: 6,
+                  backgroundColor: 'rgba(0,0,0,0.2)',
+                }}
+                hitSlop={6}
+              >
+                <Maximize2 color={textColor} size={11} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
         </View>
       </View>
       </View>
@@ -498,7 +516,8 @@ const MobileVideoCard: React.FC<{
   fileName: string;
   palette: ThemePalette;
   isMe: boolean;
-}> = ({ uri, fileName, palette, isMe }) => {
+  onOpenViewer?: () => void;
+}> = ({ uri, fileName, palette, isMe, onOpenViewer }) => {
   const textColor = isMe ? palette.bubbleOutText : palette.textPrimary;
   return (
     <View
@@ -539,9 +558,16 @@ const MobileVideoCard: React.FC<{
         <Text style={{ color: textColor, fontSize: 11, flex: 1 }} numberOfLines={1}>
           🎬 {fileName}
         </Text>
-        <TouchableOpacity onPress={() => Linking.openURL(uri).catch(() => {})} hitSlop={6}>
-          <Download color={palette.primaryColor.primaryLight} size={15} />
-        </TouchableOpacity>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          {onOpenViewer ? (
+            <TouchableOpacity onPress={onOpenViewer} hitSlop={6}>
+              <Maximize2 color={palette.primaryColor.primaryLight} size={15} />
+            </TouchableOpacity>
+          ) : null}
+          <TouchableOpacity onPress={() => Linking.openURL(uri).catch(() => {})} hitSlop={6}>
+            <Download color={palette.primaryColor.primaryLight} size={15} />
+          </TouchableOpacity>
+        </View>
       </View>
     </View>
   );
@@ -552,7 +578,8 @@ const MobileEncryptedMediaCard: React.FC<{
   apiBaseUrl: string;
   palette: ThemePalette;
   isMe: boolean;
-}> = ({ pointer, apiBaseUrl, palette, isMe }) => {
+  onOpenViewer?: () => void;
+}> = ({ pointer, apiBaseUrl, palette, isMe, onOpenViewer }) => {
   const [uri, setUri] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -592,17 +619,29 @@ const MobileEncryptedMediaCard: React.FC<{
         durationSeconds={pointer.durationSeconds}
         palette={palette}
         isMe={isMe}
+        onOpenViewer={onOpenViewer}
       />
     );
   }
 
   if (isVideo && uri) {
-    return <MobileVideoCard uri={uri} fileName={pointer.fileName} palette={palette} isMe={isMe} />;
+    return (
+      <MobileVideoCard
+        uri={uri}
+        fileName={pointer.fileName}
+        palette={palette}
+        isMe={isMe}
+        onOpenViewer={onOpenViewer}
+      />
+    );
   }
 
   if (isImage && uri) {
     return (
-      <TouchableOpacity onPress={() => Linking.openURL(uri).catch(() => {})} activeOpacity={0.85}>
+      <TouchableOpacity
+        onPress={() => (onOpenViewer ? onOpenViewer() : Linking.openURL(uri).catch(() => {}))}
+        activeOpacity={0.85}
+      >
         <Image
           source={{ uri }}
           style={{ width: 220, height: 180, borderRadius: 8, marginBottom: 4, backgroundColor: 'rgba(0,0,0,0.15)' }}
@@ -614,7 +653,7 @@ const MobileEncryptedMediaCard: React.FC<{
 
   return (
     <TouchableOpacity
-      onPress={() => (uri ? Linking.openURL(uri).catch(() => {}) : loadDecrypted())}
+      onPress={() => (onOpenViewer ? onOpenViewer() : uri ? Linking.openURL(uri).catch(() => {}) : loadDecrypted())}
       activeOpacity={0.75}
       style={{
         flexDirection: 'row',
@@ -686,6 +725,7 @@ export default function ChatScreen() {
   const [safetyNumber, setSafetyNumber] = useState<string | null>(null);
   const [showContactProfile, setShowContactProfile] = useState(false);
   const [showAttachSheet, setShowAttachSheet] = useState(false);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
   // Voice recording states (Native expo-av + Web MediaRecorder)
   const [isRecording, setIsRecording] = useState(false);
@@ -703,6 +743,47 @@ export default function ChatScreen() {
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
   const apiBaseUrl = (apiClient.http.defaults.baseURL as string) || '';
+
+  const viewerGallery = useMemo<MobileViewerMediaItem[]>(() => {
+    const items: MobileViewerMediaItem[] = [];
+    for (const m of [...messages].reverse()) {
+      if (m.isDeletedForEveryone) continue;
+      const dec = decryptedMap[m.id];
+      const senderName =
+        m.senderId === user?.id ? 'You' : m.sender?.profile?.displayName || 'Contact';
+
+      if (dec?.media) {
+        items.push({
+          id: `${m.id}_enc`,
+          fileName: dec.media.fileName || 'Encrypted file',
+          mimeType: dec.media.mimeType || 'application/octet-stream',
+          fileSize: dec.media.fileSize || 0,
+          createdAt: m.createdAt,
+          senderName,
+          pointer: dec.media,
+        });
+      } else if (m.attachments && m.attachments.length > 0) {
+        for (const att of m.attachments) {
+          if (att.isEncrypted || att.url.endsWith('.enc')) continue;
+          items.push({
+            id: att.id || `${m.id}_att`,
+            fileName: att.fileName || 'Attachment',
+            mimeType: att.mimeType || 'application/octet-stream',
+            fileSize: att.fileSize || 0,
+            createdAt: m.createdAt,
+            senderName,
+            plainUrl: att.url,
+          });
+        }
+      }
+    }
+    return items;
+  }, [messages, decryptedMap, user?.id]);
+
+  const openMediaViewerById = (itemId: string) => {
+    const idx = viewerGallery.findIndex((i) => i.id === itemId);
+    if (idx !== -1) setViewerIndex(idx);
+  };
 
   useEffect(() => {
     const ticker = setInterval(() => setNowMs(Date.now()), 30000);
@@ -1680,6 +1761,7 @@ export default function ChatScreen() {
                         apiBaseUrl={apiBaseUrl}
                         palette={palette}
                         isMe={isMe}
+                        onOpenViewer={() => openMediaViewerById(`${item.id}_enc`)}
                       />
                     )}
 
@@ -1688,6 +1770,7 @@ export default function ChatScreen() {
                         const uri = resolveMobileMediaUrl(att.url);
                         const fileName = att.fileName || 'Attachment';
                         const effMime = inferMimeType(fileName, att.mimeType);
+                        const attId = att.id || `${item.id}_att`;
                         if (att.isEncrypted || att.url.endsWith('.enc')) {
                           return (
                             <View key={att.id} style={styles.docCard}>
@@ -1705,7 +1788,7 @@ export default function ChatScreen() {
                         }
                         if (item.type === MessageType.IMAGE || effMime.startsWith('image/')) {
                           return (
-                            <TouchableOpacity key={att.id} onPress={() => Linking.openURL(uri).catch(() => {})} activeOpacity={0.85}>
+                            <TouchableOpacity key={att.id} onPress={() => openMediaViewerById(attId)} activeOpacity={0.85}>
                               <Image source={{ uri }} style={styles.attachmentImage} resizeMode="cover" />
                             </TouchableOpacity>
                           );
@@ -1718,6 +1801,7 @@ export default function ChatScreen() {
                               fileName={fileName}
                               palette={palette}
                               isMe={isMe}
+                              onOpenViewer={() => openMediaViewerById(attId)}
                             />
                           );
                         }
@@ -1735,6 +1819,7 @@ export default function ChatScreen() {
                               apiBaseUrl={apiBaseUrl}
                               palette={palette}
                               isMe={isMe}
+                              onOpenViewer={() => openMediaViewerById(attId)}
                             />
                           );
                         }
@@ -1742,7 +1827,7 @@ export default function ChatScreen() {
                           <TouchableOpacity
                             key={att.id}
                             style={styles.docCard}
-                            onPress={() => Linking.openURL(uri).catch(() => {})}
+                            onPress={() => openMediaViewerById(attId)}
                             activeOpacity={0.75}
                           >
                             <FileText color={palette.primaryColor.primary} size={20} />
@@ -2192,6 +2277,14 @@ export default function ChatScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      {/* Full-Screen Media & Document Viewer */}
+      <MediaViewerModal
+        visible={viewerIndex !== null}
+        items={viewerGallery}
+        initialIndex={viewerIndex ?? 0}
+        onClose={() => setViewerIndex(null)}
+      />
 
       {/* Contact Profile Sheet */}
       {!isGroup && otherParticipant ? (
