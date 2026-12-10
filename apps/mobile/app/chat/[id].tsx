@@ -390,9 +390,16 @@ const MobileVoicePlayer: React.FC<{
             borderBottomColor: 'rgba(255,255,255,0.12)',
           }}
         >
-          <Text style={{ color: textColor, fontSize: 11, fontWeight: '600', flex: 1 }} numberOfLines={1}>
-            🎵 {displayFileName}
-          </Text>
+          <TouchableOpacity
+            onPress={() => onOpenViewer?.()}
+            disabled={!onOpenViewer}
+            style={{ flex: 1 }}
+            activeOpacity={0.7}
+          >
+            <Text style={{ color: textColor, fontSize: 11, fontWeight: '600' }} numberOfLines={1}>
+              🎵 {displayFileName}
+            </Text>
+          </TouchableOpacity>
           {resolvedUri && (
             <TouchableOpacity onPress={() => Linking.openURL(resolvedUri).catch(() => {})} hitSlop={6}>
               <Download color={palette.primaryColor.primaryLight} size={14} />
@@ -537,12 +544,33 @@ const MobileVideoCard: React.FC<{
           style: { width: '100%', maxHeight: 185, backgroundColor: '#000', display: 'block' },
         })
       ) : (
-        <Video
-          source={{ uri }}
-          useNativeControls
-          resizeMode={ResizeMode.CONTAIN}
-          style={{ width: 240, height: 170, backgroundColor: '#000' }}
-        />
+        <View style={{ position: 'relative' }}>
+          <Video
+            source={{ uri }}
+            useNativeControls
+            resizeMode={ResizeMode.CONTAIN}
+            style={{ width: 240, height: 170, backgroundColor: '#000' }}
+          />
+          {onOpenViewer ? (
+            <TouchableOpacity
+              onPress={onOpenViewer}
+              activeOpacity={0.8}
+              style={{
+                position: 'absolute',
+                top: 8,
+                right: 8,
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: 'rgba(0,0,0,0.65)',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Maximize2 color="#ffffff" size={14} />
+            </TouchableOpacity>
+          ) : null}
+        </View>
       )}
       <View
         style={{
@@ -555,9 +583,16 @@ const MobileVideoCard: React.FC<{
           gap: 8,
         }}
       >
-        <Text style={{ color: textColor, fontSize: 11, flex: 1 }} numberOfLines={1}>
-          🎬 {fileName}
-        </Text>
+        <TouchableOpacity
+          onPress={() => onOpenViewer?.()}
+          disabled={!onOpenViewer}
+          style={{ flex: 1 }}
+          activeOpacity={0.7}
+        >
+          <Text style={{ color: textColor, fontSize: 11 }} numberOfLines={1}>
+            🎬 {fileName}
+          </Text>
+        </TouchableOpacity>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {onOpenViewer ? (
             <TouchableOpacity onPress={onOpenViewer} hitSlop={6}>
@@ -753,6 +788,8 @@ export default function ChatScreen() {
         m.senderId === user?.id ? 'You' : m.sender?.profile?.displayName || 'Contact';
 
       if (dec?.media) {
+        const caption =
+          dec.text && dec.text !== dec.media.fileName ? dec.text : undefined;
         items.push({
           id: `${m.id}_enc`,
           fileName: dec.media.fileName || 'Encrypted file',
@@ -760,11 +797,15 @@ export default function ChatScreen() {
           fileSize: dec.media.fileSize || 0,
           createdAt: m.createdAt,
           senderName,
+          caption,
           pointer: dec.media,
         });
       } else if (m.attachments && m.attachments.length > 0) {
         for (const att of m.attachments) {
           if (att.isEncrypted || att.url.endsWith('.enc')) continue;
+          const rawText = dec?.text || m.content;
+          const caption =
+            rawText && rawText !== (att.fileName || '') ? rawText : undefined;
           items.push({
             id: att.id || `${m.id}_att`,
             fileName: att.fileName || 'Attachment',
@@ -772,6 +813,7 @@ export default function ChatScreen() {
             fileSize: att.fileSize || 0,
             createdAt: m.createdAt,
             senderName,
+            caption,
             plainUrl: att.url,
           });
         }

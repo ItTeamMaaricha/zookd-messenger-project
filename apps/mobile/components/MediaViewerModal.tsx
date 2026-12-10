@@ -5,6 +5,7 @@ import {
   Linking,
   Modal,
   Platform,
+  Pressable,
   ScrollView,
   Share,
   StyleSheet,
@@ -16,9 +17,15 @@ import { Audio, ResizeMode, Video } from 'expo-av';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DecryptedMediaPointer, ThemePalette } from '@messenger/shared';
 import {
+  ArrowLeft,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Download,
   ExternalLink,
+  FileArchive,
+  FileSpreadsheet,
   FileText,
   Film,
   Image as ImageIcon,
@@ -26,8 +33,12 @@ import {
   Music,
   Pause,
   Play,
+  RotateCw,
   Share2,
-  X,
+  Table,
+  Volume2,
+  VolumeX,
+  WrapText,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react-native';
@@ -42,6 +53,7 @@ export interface MobileViewerMediaItem {
   fileSize?: number | null;
   createdAt?: string;
   senderName?: string;
+  caption?: string;
   plainUrl?: string;
   pointer?: DecryptedMediaPointer;
   preResolvedUri?: string;
@@ -54,6 +66,18 @@ interface MediaViewerModalProps {
   onClose: () => void;
 }
 
+interface PdfInspectionInfo {
+  version: string;
+  pageCount: number | null;
+  title?: string;
+  snippet?: string;
+}
+
+const WAVEFORM_BARS = [
+  32, 58, 46, 84, 54, 92, 64, 38, 76, 88, 50, 68, 94, 56,
+  44, 78, 62, 86, 48, 72, 90, 54, 40, 74, 60, 82, 52, 66,
+];
+
 const formatFileSize = (bytes?: number | null): string => {
   if (!bytes || bytes <= 0) return 'File';
   if (bytes < 1024) return `${bytes} B`;
@@ -62,7 +86,8 @@ const formatFileSize = (bytes?: number | null): string => {
 };
 
 const formatDuration = (secs: number): string => {
-  const safe = Math.max(0, Math.round(secs));
+  if (!isFinite(secs) || secs < 0) return '0:00';
+  const safe = Math.floor(secs);
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 };
 
@@ -76,10 +101,12 @@ const inferViewerMime = (fileName?: string | null, mimeType?: string | null): st
     gif: 'image/gif',
     webp: 'image/webp',
     svg: 'image/svg+xml',
+    bmp: 'image/bmp',
     mp4: 'video/mp4',
     webm: 'video/webm',
     mov: 'video/quicktime',
     mkv: 'video/x-matroska',
+    m4v: 'video/mp4',
     mp3: 'audio/mpeg',
     wav: 'audio/wav',
     m4a: 'audio/mp4',
@@ -91,15 +118,30 @@ const inferViewerMime = (fileName?: string | null, mimeType?: string | null): st
     txt: 'text/plain',
     md: 'text/markdown',
     csv: 'text/csv',
+    tsv: 'text/tab-separated-values',
     json: 'application/json',
     xml: 'application/xml',
     log: 'text/plain',
+    yaml: 'text/yaml',
+    yml: 'text/yaml',
+    ini: 'text/plain',
+    js: 'text/javascript',
+    ts: 'text/typescript',
+    tsx: 'text/typescript',
+    jsx: 'text/javascript',
+    py: 'text/x-python',
+    html: 'text/html',
+    css: 'text/css',
+    sql: 'text/plain',
+    sh: 'text/plain',
     docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     doc: 'application/msword',
     xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
     xls: 'application/vnd.ms-excel',
     pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     zip: 'application/zip',
+    rar: 'application/vnd.rar',
+    '7z': 'application/x-7z-compressed',
   };
   return map[ext] || mimeType || 'application/octet-stream';
 };
@@ -108,7 +150,82 @@ const isTextLikeDocument = (fileName: string, mime: string): boolean => {
   if (mime.startsWith('text/')) return true;
   if (mime === 'application/json' || mime === 'application/xml') return true;
   const ext = fileName.split('.').pop()?.toLowerCase() || '';
-  return ['txt', 'md', 'csv', 'json', 'xml', 'log', 'yaml', 'yml', 'ini'].includes(ext);
+  return [
+    'txt', 'md', 'csv', 'tsv', 'json', 'xml', 'log', 'yaml', 'yml',
+    'ini', 'js', 'ts', 'tsx', 'jsx', 'py', 'html', 'css', 'sql', 'sh', 'env',
+  ].includes(ext);
+};
+
+const parseDelimitedRows = (raw: string, delimiter: string): string[][] => {
+  const rows: string[][] = [];
+  const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0).slice(0, 120);
+  for (const line of lines) {
+    const cells: string[] = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === delimiter && !inQuotes) {
+        cells.push(cur);
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    cells.push(cur);
+    rows.push(cells);
+  }
+  return rows;
+};
+
+const getDocAccentColor = (ext: string): string => {
+  if (ext === 'PDF') return '#f43f5e';
+  if (['DOC', 'DOCX', 'RTF'].includes(ext)) return '#3b82f6';
+  if (['XLS', 'XLSX', 'CSV', 'TSV'].includes(ext)) return '#10b981';
+  if (['PPT', 'PPTX'].includes(ext)) return '#f97316';
+  if (['ZIP', 'RAR', '7Z', 'TAR', 'GZ'].includes(ext)) return '#eab308';
+  return '#00a884';
+};
+
+const inspectPdfBytes = (bytes: Uint8Array): PdfInspectionInfo | null => {
+  try {
+    const sample = bytes.subarray(0, Math.min(bytes.length, 262144));
+    let ascii = '';
+    for (let i = 0; i < sample.length; i++) {
+      const c = sample[i];
+      ascii += (c >= 32 && c <= 126) || c === 10 || c === 13 ? String.fromCharCode(c) : ' ';
+    }
+    const verMatch = ascii.match(/%PDF-(\d\.\d)/);
+    const version = verMatch ? verMatch[1] : '1.x';
+    const countMatches = [...ascii.matchAll(/\/Count\s+(\d+)/g)].map((m) => Number(m[1]));
+    const pageTagMatches = ascii.match(/\/Type\s*\/Page\b/g)?.length || 0;
+    const pageCount =
+      countMatches.length > 0
+        ? Math.max(...countMatches)
+        : pageTagMatches > 0
+          ? pageTagMatches
+          : null;
+    const titleMatch = ascii.match(/\/Title\s*\(([^)]{1,80})\)/);
+    const literalRuns = [...ascii.matchAll(/\(([A-Za-z0-9 ,.:;!?'"/-]{4,100})\)\s*(?:Tj|TJ)/g)]
+      .map((m) => m[1].trim())
+      .filter(Boolean)
+      .slice(0, 12);
+    return {
+      version,
+      pageCount,
+      title: titleMatch?.[1]?.trim(),
+      snippet: literalRuns.length > 0 ? literalRuns.join(' ') : undefined,
+    };
+  } catch {
+    return null;
+  }
 };
 
 export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
@@ -127,15 +244,32 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [textPreview, setTextPreview] = useState<string | null>(null);
-  const [zoomed, setZoomed] = useState(false);
+  const [pdfInfo, setPdfInfo] = useState<PdfInspectionInfo | null>(null);
+  const [wrapText, setWrapText] = useState(true);
+  const [tableViewMode, setTableViewMode] = useState(true);
+  const [copiedText, setCopiedText] = useState(false);
 
-  // In-viewer audio player state
+  // Image controls
+  const [zoomed, setZoomed] = useState(false);
+  const [rotation, setRotation] = useState(0);
+
+  // Custom Audio player state
   const [audioPlaying, setAudioPlaying] = useState(false);
   const [audioRate, setAudioRate] = useState<1 | 1.5 | 2>(1);
   const [audioPosSec, setAudioPosSec] = useState(0);
   const [audioDurSec, setAudioDurSec] = useState(0);
   const soundRef = useRef<Audio.Sound | null>(null);
   const webAudioRef = useRef<HTMLAudioElement | null>(null);
+
+  // Custom Video player state
+  const videoRef = useRef<Video | null>(null);
+  const webVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoPlaying, setVideoPlaying] = useState(true);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [videoRate, setVideoRate] = useState<1 | 1.5 | 2>(1);
+  const [videoPosSec, setVideoPosSec] = useState(0);
+  const [videoDurSec, setVideoDurSec] = useState(0);
+  const [videoTrackWidth, setVideoTrackWidth] = useState(260);
 
   useEffect(() => {
     if (visible) {
@@ -150,10 +284,18 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     [currentItem]
   );
 
+  const extLower = currentItem?.fileName.includes('.')
+    ? currentItem.fileName.split('.').pop()?.toLowerCase() || ''
+    : '';
+  const extBadge = extLower ? extLower.toUpperCase().slice(0, 8) : 'FILE';
+  const docAccent = getDocAccentColor(extBadge);
+
   const isImage = effectiveMime.startsWith('image/');
   const isVideo = effectiveMime.startsWith('video/');
   const isAudio = effectiveMime.startsWith('audio/');
   const isPdf = effectiveMime === 'application/pdf';
+  const isCsv = extLower === 'csv' || extLower === 'tsv' || effectiveMime === 'text/csv';
+  const isJson = extLower === 'json' || effectiveMime === 'application/json';
   const isTextDoc = currentItem ? isTextLikeDocument(currentItem.fileName, effectiveMime) : false;
 
   const stopAudioCleanup = () => {
@@ -176,8 +318,16 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   useEffect(() => {
     stopAudioCleanup();
     setZoomed(false);
+    setRotation(0);
     setError(null);
     setTextPreview(null);
+    setPdfInfo(null);
+    setTableViewMode(true);
+    setVideoPlaying(true);
+    setVideoMuted(false);
+    setVideoRate(1);
+    setVideoPosSec(0);
+    setVideoDurSec(0);
 
     if (!visible || !currentItem) {
       setResolvedUri(null);
@@ -222,37 +372,58 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   }, [visible, currentItem, apiBaseUrl]);
 
   useEffect(() => {
-    if (!visible || !resolvedUri || !isTextDoc) return;
+    if (!visible || !resolvedUri) return;
     let active = true;
-    const readText = async () => {
-      try {
-        const resp = await fetch(resolvedUri);
-        if (!resp.ok) throw new Error('Unable to load text file');
-        const txt = await resp.text();
-        if (active) {
+
+    if (isTextDoc) {
+      fetch(resolvedUri)
+        .then((resp) => (resp.ok ? resp.text() : Promise.reject(new Error('Unable to load text'))))
+        .then((txt) => {
+          if (!active) return;
+          let formatted = txt;
+          if (isJson) {
+            try {
+              formatted = JSON.stringify(JSON.parse(txt), null, 2);
+            } catch {}
+          }
           setTextPreview(
-            txt.length > 100000 ? `${txt.slice(0, 100000)}\n\n... [Truncated preview]` : txt
+            formatted.length > 100000
+              ? `${formatted.slice(0, 100000)}\n\n... [Truncated preview]`
+              : formatted
           );
-        }
-      } catch {
-        if (active) setTextPreview(null);
-      }
-    };
-    readText();
+        })
+        .catch(() => {
+          if (active) setTextPreview(null);
+        });
+    } else if (isPdf && Platform.OS !== 'web') {
+      fetch(resolvedUri)
+        .then((resp) => (resp.ok ? resp.arrayBuffer() : Promise.reject(new Error('PDF read failed'))))
+        .then((buf) => {
+          if (active) setPdfInfo(inspectPdfBytes(new Uint8Array(buf)));
+        })
+        .catch(() => {
+          if (active) setPdfInfo(null);
+        });
+    }
+
     return () => {
       active = false;
     };
-  }, [visible, resolvedUri, isTextDoc]);
+  }, [visible, resolvedUri, isTextDoc, isJson, isPdf]);
 
   useEffect(() => {
     return () => stopAudioCleanup();
   }, []);
 
+  const csvRows = useMemo(() => {
+    if (!isCsv || !textPreview) return [];
+    const delim = extLower === 'tsv' ? '\t' : ',';
+    return parseDelimitedRows(textPreview, delim);
+  }, [isCsv, textPreview, extLower]);
+
   if (!visible || !currentItem) return null;
 
-  const extBadge = currentItem.fileName.includes('.')
-    ? currentItem.fileName.split('.').pop()?.toUpperCase().slice(0, 8)
-    : 'FILE';
+  const senderInitial = (currentItem.senderName || 'M').trim().charAt(0).toUpperCase();
 
   const handleToggleAudio = async () => {
     if (!resolvedUri) return;
@@ -314,6 +485,31 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     } catch {}
   };
 
+  const handleSeekAudioRatio = async (ratio: number) => {
+    const safeRatio = Math.max(0, Math.min(1, ratio));
+    const targetSec = audioDurSec > 0 ? safeRatio * audioDurSec : 0;
+    setAudioPosSec(targetSec);
+    if (Platform.OS === 'web' && webAudioRef.current && audioDurSec > 0) {
+      webAudioRef.current.currentTime = targetSec;
+      return;
+    }
+    if (soundRef.current && audioDurSec > 0) {
+      await soundRef.current.setPositionAsync(Math.floor(targetSec * 1000)).catch(() => {});
+    }
+  };
+
+  const handleSkipAudio = async (deltaSec: number) => {
+    const nextSec = Math.max(0, Math.min(audioDurSec || 9999, audioPosSec + deltaSec));
+    setAudioPosSec(nextSec);
+    if (Platform.OS === 'web' && webAudioRef.current) {
+      webAudioRef.current.currentTime = nextSec;
+      return;
+    }
+    if (soundRef.current) {
+      await soundRef.current.setPositionAsync(Math.floor(nextSec * 1000)).catch(() => {});
+    }
+  };
+
   const handleCycleAudioRate = async () => {
     const next: 1 | 1.5 | 2 = audioRate === 1 ? 1.5 : audioRate === 1.5 ? 2 : 1;
     setAudioRate(next);
@@ -321,6 +517,79 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     if (soundRef.current) {
       soundRef.current.setRateAsync(next, true).catch(() => {});
     }
+  };
+
+  const handleToggleVideoPlay = async () => {
+    if (Platform.OS === 'web' && webVideoRef.current) {
+      if (videoPlaying) {
+        webVideoRef.current.pause();
+        setVideoPlaying(false);
+      } else {
+        webVideoRef.current.play().catch(() => {});
+        setVideoPlaying(true);
+      }
+      return;
+    }
+    if (videoRef.current) {
+      if (videoPlaying) {
+        await videoRef.current.pauseAsync().catch(() => {});
+        setVideoPlaying(false);
+      } else {
+        await videoRef.current.playAsync().catch(() => {});
+        setVideoPlaying(true);
+      }
+    }
+  };
+
+  const handleToggleVideoMute = async () => {
+    const next = !videoMuted;
+    setVideoMuted(next);
+    if (Platform.OS === 'web' && webVideoRef.current) {
+      webVideoRef.current.muted = next;
+      return;
+    }
+    if (videoRef.current) {
+      await videoRef.current.setIsMutedAsync(next).catch(() => {});
+    }
+  };
+
+  const handleCycleVideoRate = async () => {
+    const next: 1 | 1.5 | 2 = videoRate === 1 ? 1.5 : videoRate === 1.5 ? 2 : 1;
+    setVideoRate(next);
+    if (Platform.OS === 'web' && webVideoRef.current) {
+      webVideoRef.current.playbackRate = next;
+      return;
+    }
+    if (videoRef.current) {
+      await videoRef.current.setRateAsync(next, true).catch(() => {});
+    }
+  };
+
+  const handleSeekVideoRatio = async (ratio: number) => {
+    if (videoDurSec <= 0) return;
+    const safeRatio = Math.max(0, Math.min(1, ratio));
+    const targetSec = safeRatio * videoDurSec;
+    setVideoPosSec(targetSec);
+    if (Platform.OS === 'web' && webVideoRef.current) {
+      webVideoRef.current.currentTime = targetSec;
+      return;
+    }
+    if (videoRef.current) {
+      await videoRef.current.setPositionAsync(Math.floor(targetSec * 1000)).catch(() => {});
+    }
+  };
+
+  const handleCopyOrShareText = async () => {
+    if (!textPreview) return;
+    if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
+      try {
+        await navigator.clipboard.writeText(textPreview);
+        setCopiedText(true);
+        setTimeout(() => setCopiedText(false), 1500);
+        return;
+      } catch {}
+    }
+    Share.share({ message: textPreview, title: currentItem.fileName }).catch(() => {});
   };
 
   const handleShareOrOpen = async () => {
@@ -344,224 +613,549 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   };
 
   const audioRatio = audioDurSec > 0 ? Math.min(1, audioPosSec / audioDurSec) : 0;
+  const videoRatio = videoDurSec > 0 ? Math.min(1, videoPosSec / videoDurSec) : 0;
 
   return (
-    <Modal visible={visible} animationType="fade" onRequestClose={onClose}>
-      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        {/* Top Bar */}
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={[styles.backdrop, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+        {/* Floating Top WhatsApp/Telegram Header */}
         <View style={styles.topBar}>
           <View style={styles.topLeft}>
-            <View style={[styles.typeBadge, { backgroundColor: `${palette.primaryColor.primary}22` }]}>
-              {isImage ? (
-                <ImageIcon color={palette.primaryColor.primary} size={18} />
-              ) : isVideo ? (
-                <Film color={palette.primaryColor.primary} size={18} />
-              ) : isAudio ? (
-                <Music color={palette.primaryColor.primary} size={18} />
-              ) : (
-                <FileText color={palette.primaryColor.primary} size={18} />
-              )}
+            <TouchableOpacity onPress={onClose} style={styles.iconBtn} accessibilityLabel="Back">
+              <ArrowLeft color="#e9edef" size={22} />
+            </TouchableOpacity>
+            <View style={[styles.senderAvatar, { backgroundColor: `${palette.primaryColor.primary}28`, borderColor: `${palette.primaryColor.primary}66` }]}>
+              <Text style={[styles.senderAvatarText, { color: palette.primaryColor.primary }]}>
+                {senderInitial}
+              </Text>
             </View>
             <View style={{ flex: 1 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Text style={styles.fileTitle} numberOfLines={1}>
-                  {currentItem.fileName}
+                  {currentItem.senderName || currentItem.fileName}
                 </Text>
+                <View style={styles.extPill}>
+                  <Text style={styles.extPillText}>{extBadge}</Text>
+                </View>
                 {currentItem.pointer ? (
                   <Lock color={palette.primaryColor.primary} size={12} />
                 ) : null}
               </View>
               <Text style={styles.fileMeta} numberOfLines={1}>
-                {formatFileSize(currentItem.fileSize)} • {extBadge}
-                {currentItem.senderName ? ` • ${currentItem.senderName}` : ''}
+                {currentItem.fileName} • {formatFileSize(currentItem.fileSize)}
+                {currentItem.createdAt
+                  ? ` • ${new Date(currentItem.createdAt).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}`
+                  : ''}
               </Text>
             </View>
           </View>
 
           <View style={styles.topActions}>
             {isImage && resolvedUri ? (
-              <TouchableOpacity
-                onPress={() => setZoomed((z) => !z)}
-                style={styles.iconBtn}
-                accessibilityLabel="Toggle zoom"
-              >
-                {zoomed ? (
-                  <ZoomOut color="#e9edef" size={20} />
-                ) : (
-                  <ZoomIn color="#e9edef" size={20} />
-                )}
-              </TouchableOpacity>
+              <>
+                <TouchableOpacity
+                  onPress={() => setZoomed((z) => !z)}
+                  style={styles.iconBtn}
+                  accessibilityLabel="Toggle zoom"
+                >
+                  {zoomed ? (
+                    <ZoomOut color="#e9edef" size={19} />
+                  ) : (
+                    <ZoomIn color="#e9edef" size={19} />
+                  )}
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => setRotation((r) => (r + 90) % 360)}
+                  style={styles.iconBtn}
+                  accessibilityLabel="Rotate 90 degrees"
+                >
+                  <RotateCw color="#e9edef" size={19} />
+                </TouchableOpacity>
+              </>
             ) : null}
 
             {resolvedUri ? (
               <TouchableOpacity
                 onPress={handleShareOrOpen}
-                style={styles.iconBtn}
-                accessibilityLabel="Share or save file"
+                style={[styles.saveChip, { backgroundColor: palette.primaryColor.primary }]}
+                accessibilityLabel="Save or share file"
               >
-                <Share2 color="#e9edef" size={20} />
+                {Platform.OS === 'web' ? (
+                  <Download color="#ffffff" size={15} />
+                ) : (
+                  <Share2 color="#ffffff" size={15} />
+                )}
+                <Text style={styles.saveChipText}>{Platform.OS === 'web' ? 'Save' : 'Share'}</Text>
               </TouchableOpacity>
             ) : null}
-
-            <TouchableOpacity onPress={onClose} style={styles.iconBtn} accessibilityLabel="Close viewer">
-              <X color="#e9edef" size={22} />
-            </TouchableOpacity>
           </View>
         </View>
 
-        {/* Body */}
-        <View style={styles.body}>
-          {loading ? (
-            <View style={styles.centerCard}>
-              <ActivityIndicator color={palette.primaryColor.primary} size="large" />
-              <Text style={styles.centerCardTitle}>Decrypting file...</Text>
-            </View>
-          ) : error ? (
-            <View style={styles.centerCard}>
-              <Text style={{ color: '#fb7185', fontSize: 14, textAlign: 'center' }}>{error}</Text>
-            </View>
-          ) : !resolvedUri ? null : isImage ? (
-            <ScrollView
-              contentContainerStyle={styles.imageScroll}
-              maximumZoomScale={4}
-              minimumZoomScale={1}
-              centerContent
+        {/* Center Modal Dialog Stage */}
+        <Pressable style={styles.stage} onPress={onClose}>
+          {items.length > 1 && currentIndex > 0 ? (
+            <TouchableOpacity
+              onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
+              style={[styles.floatingArrow, { left: 10 }]}
+              accessibilityLabel="Previous item"
             >
-              <TouchableOpacity activeOpacity={0.95} onPress={() => setZoomed((z) => !z)}>
-                <Image
-                  source={{ uri: resolvedUri }}
-                  style={zoomed ? styles.imageZoomed : styles.imageFit}
-                  resizeMode="contain"
-                />
-              </TouchableOpacity>
-            </ScrollView>
+              <ChevronLeft color="#ffffff" size={22} />
+            </TouchableOpacity>
+          ) : null}
+
+          {items.length > 1 && currentIndex < items.length - 1 ? (
+            <TouchableOpacity
+              onPress={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
+              style={[styles.floatingArrow, { right: 10 }]}
+              accessibilityLabel="Next item"
+            >
+              <ChevronRight color="#ffffff" size={22} />
+            </TouchableOpacity>
+          ) : null}
+
+          {loading ? (
+            <Pressable onPress={() => {}} style={styles.dialogCard}>
+              <ActivityIndicator color={palette.primaryColor.primary} size="large" />
+              <Text style={styles.dialogTitle}>Decrypting file...</Text>
+              <Text style={styles.dialogSub}>AES-256-GCM verification in progress</Text>
+            </Pressable>
+          ) : error ? (
+            <Pressable onPress={() => {}} style={[styles.dialogCard, { borderColor: '#fb718555' }]}>
+              <Text style={{ color: '#fb7185', fontSize: 14, textAlign: 'center' }}>{error}</Text>
+            </Pressable>
+          ) : !resolvedUri ? null : isImage ? (
+            <Pressable onPress={() => {}} style={styles.imageStage}>
+              <ScrollView
+                contentContainerStyle={styles.imageScroll}
+                maximumZoomScale={4}
+                minimumZoomScale={1}
+                centerContent
+              >
+                <TouchableOpacity activeOpacity={0.95} onPress={() => setZoomed((z) => !z)}>
+                  <Image
+                    source={{ uri: resolvedUri }}
+                    style={[
+                      zoomed ? styles.imageZoomed : styles.imageFit,
+                      { transform: [{ rotate: `${rotation}deg` }] },
+                    ]}
+                    resizeMode="contain"
+                  />
+                </TouchableOpacity>
+              </ScrollView>
+            </Pressable>
           ) : isVideo ? (
-            Platform.OS === 'web' ? (
-              React.createElement('video', {
-                key: resolvedUri,
-                src: resolvedUri,
-                controls: true,
-                autoPlay: true,
-                playsInline: true,
-                style: { maxWidth: '100%', maxHeight: '100%', borderRadius: 12, backgroundColor: '#000' },
-              })
-            ) : (
-              <Video
-                source={{ uri: resolvedUri }}
-                useNativeControls
-                shouldPlay
-                resizeMode={ResizeMode.CONTAIN}
-                style={styles.videoPlayer}
-              />
-            )
-          ) : isAudio ? (
-            <View style={styles.audioCard}>
-              <View style={[styles.audioArtwork, { backgroundColor: `${palette.primaryColor.primary}22` }]}>
-                <Music color={palette.primaryColor.primary} size={36} />
+            <Pressable onPress={() => {}} style={styles.videoDialogCard}>
+              <View style={styles.videoFrame}>
+                {Platform.OS === 'web' ? (
+                  React.createElement('video', {
+                    ref: webVideoRef,
+                    key: resolvedUri,
+                    src: resolvedUri,
+                    autoPlay: true,
+                    playsInline: true,
+                    muted: videoMuted,
+                    onClick: handleToggleVideoPlay,
+                    onPlay: () => setVideoPlaying(true),
+                    onPause: () => setVideoPlaying(false),
+                    onEnded: () => setVideoPlaying(false),
+                    onLoadedMetadata: (e: any) => {
+                      if (isFinite(e.currentTarget.duration)) setVideoDurSec(e.currentTarget.duration);
+                    },
+                    onTimeUpdate: (e: any) => setVideoPosSec(e.currentTarget.currentTime || 0),
+                    style: { width: '100%', maxHeight: 360, backgroundColor: '#000', display: 'block' },
+                  })
+                ) : (
+                  <Video
+                    ref={videoRef}
+                    source={{ uri: resolvedUri }}
+                    useNativeControls={false}
+                    shouldPlay
+                    isMuted={videoMuted}
+                    rate={videoRate}
+                    resizeMode={ResizeMode.CONTAIN}
+                    progressUpdateIntervalMillis={200}
+                    onPlaybackStatusUpdate={(st) => {
+                      if (!st.isLoaded) return;
+                      if (st.durationMillis) setVideoDurSec(st.durationMillis / 1000);
+                      if (st.positionMillis != null) setVideoPosSec(st.positionMillis / 1000);
+                      setVideoPlaying(st.isPlaying);
+                      if (st.didJustFinish) {
+                        setVideoPlaying(false);
+                        setVideoPosSec(0);
+                      }
+                    }}
+                    style={styles.videoPlayer}
+                  />
+                )}
+
+                {!videoPlaying ? (
+                  <TouchableOpacity
+                    onPress={handleToggleVideoPlay}
+                    style={[styles.videoCenterPlay, { backgroundColor: `${palette.primaryColor.primary}e6` }]}
+                  >
+                    <Play color="#ffffff" size={28} />
+                  </TouchableOpacity>
+                ) : null}
               </View>
-              <Text style={styles.centerCardTitle} numberOfLines={2}>
+
+              {/* Custom Video Control Footer inside Modal Dialog */}
+              <View style={styles.videoControlsBar}>
+                <Pressable
+                  onLayout={(e) => setVideoTrackWidth(Math.max(120, e.nativeEvent.layout.width))}
+                  onPress={(e) => {
+                    const ratio = (e.nativeEvent.locationX || 0) / Math.max(1, videoTrackWidth);
+                    handleSeekVideoRatio(ratio);
+                  }}
+                  style={styles.videoScrubWrap}
+                >
+                  <View style={styles.progressTrack}>
+                    <View
+                      style={[
+                        styles.progressFill,
+                        { width: `${videoRatio * 100}%`, backgroundColor: palette.primaryColor.primary },
+                      ]}
+                    />
+                  </View>
+                </Pressable>
+
+                <View style={styles.videoActionsRow}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <TouchableOpacity onPress={handleToggleVideoPlay} style={styles.miniControlBtn}>
+                      {videoPlaying ? (
+                        <Pause color="#ffffff" size={16} />
+                      ) : (
+                        <Play color="#ffffff" size={16} />
+                      )}
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={handleToggleVideoMute} style={styles.miniControlBtn}>
+                      {videoMuted ? (
+                        <VolumeX color="#fb7185" size={16} />
+                      ) : (
+                        <Volume2 color="#ffffff" size={16} />
+                      )}
+                    </TouchableOpacity>
+                    <Text style={styles.audioTime}>
+                      {formatDuration(videoPosSec)} / {videoDurSec > 0 ? formatDuration(videoDurSec) : '--:--'}
+                    </Text>
+                  </View>
+
+                  <TouchableOpacity
+                    onPress={handleCycleVideoRate}
+                    style={[styles.rateBtn, { borderColor: `${palette.primaryColor.primary}66` }]}
+                  >
+                    <Text style={styles.rateText}>{videoRate}x</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </Pressable>
+          ) : isAudio ? (
+            <Pressable onPress={() => {}} style={styles.dialogCard}>
+              <View style={[styles.audioArtwork, { backgroundColor: `${palette.primaryColor.primary}22`, borderColor: `${palette.primaryColor.primary}55` }]}>
+                <Music color={palette.primaryColor.primary} size={34} />
+              </View>
+              <Text style={styles.dialogTitle} numberOfLines={2}>
                 {currentItem.fileName}
               </Text>
-              <Text style={styles.centerCardSub}>
+              <Text style={styles.dialogSub}>
                 {formatFileSize(currentItem.fileSize)} • {effectiveMime}
               </Text>
 
-              <View style={styles.progressTrack}>
-                <View
-                  style={[
-                    styles.progressFill,
-                    { width: `${audioRatio * 100}%`, backgroundColor: palette.primaryColor.primary },
-                  ]}
-                />
-              </View>
-              <View style={styles.audioMetaRow}>
-                <Text style={styles.audioTime}>{formatDuration(audioPosSec)}</Text>
-                <Text style={styles.audioTime}>
-                  {audioDurSec > 0 ? formatDuration(audioDurSec) : '--:--'}
-                </Text>
+              {/* Interactive Waveform Scrubber */}
+              <View style={styles.waveformBox}>
+                <View style={styles.waveformRow}>
+                  {WAVEFORM_BARS.map((heightPct, idx) => {
+                    const barRatio = (idx + 0.5) / WAVEFORM_BARS.length;
+                    const active = barRatio <= audioRatio;
+                    return (
+                      <TouchableOpacity
+                        key={idx}
+                        onPress={() => handleSeekAudioRatio(idx / WAVEFORM_BARS.length)}
+                        style={{ flex: 1, height: 48, justifyContent: 'flex-end', alignItems: 'center' }}
+                      >
+                        <View
+                          style={{
+                            width: 4,
+                            height: `${heightPct}%`,
+                            borderRadius: 3,
+                            backgroundColor: active ? palette.primaryColor.primary : '#3a4b55',
+                          }}
+                        />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <View style={styles.audioMetaRow}>
+                  <Text style={styles.audioTime}>{formatDuration(audioPosSec)}</Text>
+                  <Text style={styles.audioTime}>
+                    {audioDurSec > 0 ? formatDuration(audioDurSec) : '--:--'}
+                  </Text>
+                </View>
               </View>
 
               <View style={styles.audioControls}>
-                <TouchableOpacity
-                  onPress={handleCycleAudioRate}
-                  style={styles.rateBtn}
-                >
+                <TouchableOpacity onPress={handleCycleAudioRate} style={styles.rateBtn}>
                   <Text style={styles.rateText}>{audioRate}x</Text>
                 </TouchableOpacity>
-                <TouchableOpacity
-                  onPress={handleToggleAudio}
-                  style={[styles.playCircle, { backgroundColor: palette.primaryColor.primary }]}
-                >
-                  {audioPlaying ? (
-                    <Pause color="#ffffff" size={24} />
-                  ) : (
-                    <Play color="#ffffff" size={24} />
-                  )}
-                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <TouchableOpacity onPress={() => handleSkipAudio(-10)} style={styles.skipBtn}>
+                    <Text style={styles.skipBtnText}>-10s</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={handleToggleAudio}
+                    style={[styles.playCircle, { backgroundColor: palette.primaryColor.primary }]}
+                  >
+                    {audioPlaying ? (
+                      <Pause color="#ffffff" size={24} />
+                    ) : (
+                      <Play color="#ffffff" size={24} />
+                    )}
+                  </TouchableOpacity>
+                  <TouchableOpacity onPress={() => handleSkipAudio(10)} style={styles.skipBtn}>
+                    <Text style={styles.skipBtnText}>+10s</Text>
+                  </TouchableOpacity>
+                </View>
                 <View style={{ width: 42 }} />
               </View>
-            </View>
+            </Pressable>
           ) : isPdf && Platform.OS === 'web' ? (
-            React.createElement('iframe', {
-              src: resolvedUri,
-              title: currentItem.fileName,
-              style: { width: '100%', height: '100%', border: 'none', borderRadius: 12, backgroundColor: '#ffffff' },
-            })
-          ) : isTextDoc && textPreview !== null ? (
-            <ScrollView style={styles.textDocWrap} contentContainerStyle={{ padding: 16 }}>
-              <Text style={styles.textDocContent} selectable>
-                {textPreview}
-              </Text>
-            </ScrollView>
-          ) : (
-            <View style={styles.centerCard}>
-              <View style={[styles.docHeroBadge, { backgroundColor: `${palette.primaryColor.primary}22` }]}>
-                <FileText color={palette.primaryColor.primary} size={32} />
-                <Text style={[styles.docHeroExt, { color: palette.primaryColor.primary }]}>
-                  {extBadge}
-                </Text>
+            <Pressable onPress={() => {}} style={styles.docDialogBox}>
+              <View style={styles.docDialogHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                  <View style={[styles.docBadgePill, { backgroundColor: '#f43f5e25' }]}>
+                    <Text style={[styles.docBadgePillText, { color: '#f43f5e' }]}>PDF</Text>
+                  </View>
+                  <Text style={styles.docHeaderName} numberOfLines={1}>
+                    {currentItem.fileName}
+                  </Text>
+                </View>
+                <Text style={styles.fileMeta}>{formatFileSize(currentItem.fileSize)}</Text>
               </View>
-              <Text style={styles.centerCardTitle} numberOfLines={2}>
+              {React.createElement('iframe', {
+                src: resolvedUri,
+                title: currentItem.fileName,
+                style: { width: '100%', flex: 1, height: '100%', border: 'none', backgroundColor: '#ffffff' },
+              })}
+            </Pressable>
+          ) : isTextDoc && textPreview !== null ? (
+            <Pressable onPress={() => {}} style={styles.docDialogBox}>
+              <View style={styles.docDialogHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+                  <View style={[styles.docBadgePill, { backgroundColor: `${docAccent}25` }]}>
+                    <Text style={[styles.docBadgePillText, { color: docAccent }]}>{extBadge}</Text>
+                  </View>
+                  <Text style={styles.docHeaderName} numberOfLines={1}>
+                    {currentItem.fileName}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  {isCsv && csvRows.length > 0 ? (
+                    <TouchableOpacity
+                      onPress={() => setTableViewMode((v) => !v)}
+                      style={[
+                        styles.docToolBtn,
+                        tableViewMode && { borderColor: palette.primaryColor.primary, backgroundColor: `${palette.primaryColor.primary}22` },
+                      ]}
+                    >
+                      <Table color={tableViewMode ? palette.primaryColor.primary : '#e9edef'} size={14} />
+                      <Text style={styles.docToolBtnText}>{tableViewMode ? 'Table' : 'Raw'}</Text>
+                    </TouchableOpacity>
+                  ) : (
+                    <TouchableOpacity
+                      onPress={() => setWrapText((w) => !w)}
+                      style={[
+                        styles.docToolBtn,
+                        wrapText && { borderColor: palette.primaryColor.primary, backgroundColor: `${palette.primaryColor.primary}22` },
+                      ]}
+                    >
+                      <WrapText color={wrapText ? palette.primaryColor.primary : '#e9edef'} size={14} />
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity onPress={handleCopyOrShareText} style={styles.docToolBtn}>
+                    {copiedText ? (
+                      <Check color={palette.primaryColor.primary} size={14} />
+                    ) : (
+                      <Copy color="#e9edef" size={14} />
+                    )}
+                    <Text style={styles.docToolBtnText}>{copiedText ? 'Copied' : 'Copy'}</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {isCsv && tableViewMode && csvRows.length > 0 ? (
+                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 10 }}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator>
+                    <View>
+                      <View style={styles.tableHeaderRow}>
+                        {csvRows[0].map((col, idx) => (
+                          <View key={idx} style={styles.tableHeaderCell}>
+                            <Text style={[styles.tableHeaderText, { color: palette.primaryColor.primary }]} numberOfLines={1}>
+                              {col || `Col ${idx + 1}`}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+                      {csvRows.slice(1).map((row, rIdx) => (
+                        <View key={rIdx} style={[styles.tableRow, rIdx % 2 === 0 && { backgroundColor: '#18242b' }]}>
+                          {csvRows[0].map((_, cIdx) => (
+                            <View key={cIdx} style={styles.tableCell}>
+                              <Text style={styles.tableCellText} selectable>
+                                {row[cIdx] ?? ''}
+                              </Text>
+                            </View>
+                          ))}
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </ScrollView>
+              ) : (
+                <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12 }}>
+                  <ScrollView horizontal={!wrapText}>
+                    <View style={{ minWidth: '100%' }}>
+                      {textPreview.split(/\r?\n/).map((line, i) => (
+                        <View key={i} style={styles.codeLineRow}>
+                          <Text style={styles.lineNumText}>{i + 1}</Text>
+                          <Text style={styles.textDocContent} selectable>
+                            {line || ' '}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </ScrollView>
+                </ScrollView>
+              )}
+            </Pressable>
+          ) : (
+            <Pressable onPress={() => {}} style={styles.dialogCard}>
+              <View style={[styles.docHeroBadge, { backgroundColor: `${docAccent}22`, borderColor: `${docAccent}55` }]}>
+                {['XLS', 'XLSX'].includes(extBadge) ? (
+                  <FileSpreadsheet color={docAccent} size={32} />
+                ) : ['ZIP', 'RAR', '7Z'].includes(extBadge) ? (
+                  <FileArchive color={docAccent} size={32} />
+                ) : (
+                  <FileText color={docAccent} size={32} />
+                )}
+                <Text style={[styles.docHeroExt, { color: docAccent }]}>{extBadge}</Text>
+              </View>
+              <Text style={styles.dialogTitle} numberOfLines={2}>
                 {currentItem.fileName}
               </Text>
-              <Text style={styles.centerCardSub}>
+              <Text style={styles.dialogSub}>
                 {formatFileSize(currentItem.fileSize)} • {effectiveMime}
               </Text>
+
+              {isPdf && pdfInfo ? (
+                <View style={styles.pdfMetaCard}>
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaLabel}>Format</Text>
+                    <Text style={styles.metaValue}>PDF v{pdfInfo.version}</Text>
+                  </View>
+                  {pdfInfo.pageCount ? (
+                    <View style={styles.metaRow}>
+                      <Text style={styles.metaLabel}>Pages</Text>
+                      <Text style={styles.metaValue}>{pdfInfo.pageCount}</Text>
+                    </View>
+                  ) : null}
+                  {pdfInfo.title ? (
+                    <View style={styles.metaRow}>
+                      <Text style={styles.metaLabel}>Title</Text>
+                      <Text style={styles.metaValue} numberOfLines={1}>{pdfInfo.title}</Text>
+                    </View>
+                  ) : null}
+                  {pdfInfo.snippet ? (
+                    <View style={styles.pdfSnippetBox}>
+                      <Text style={styles.pdfSnippetText} numberOfLines={4} selectable>
+                        {pdfInfo.snippet}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              ) : (
+                <View style={styles.pdfMetaCard}>
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaLabel}>Shared by</Text>
+                    <Text style={styles.metaValue}>{currentItem.senderName || 'Contact'}</Text>
+                  </View>
+                  <View style={styles.metaRow}>
+                    <Text style={styles.metaLabel}>Encryption</Text>
+                    <Text style={[styles.metaValue, { color: palette.primaryColor.primary }]}>
+                      {currentItem.pointer ? 'AES-256-GCM E2EE' : 'Standard Transfer'}
+                    </Text>
+                  </View>
+                </View>
+              )}
+
               <TouchableOpacity
                 onPress={handleShareOrOpen}
                 style={[styles.primaryActionBtn, { backgroundColor: palette.primaryColor.primary }]}
               >
                 <ExternalLink color="#ffffff" size={16} />
-                <Text style={styles.primaryActionText}>Open / Share Document</Text>
+                <Text style={styles.primaryActionText}>Open / Save Document</Text>
               </TouchableOpacity>
-            </View>
+            </Pressable>
           )}
-        </View>
+        </Pressable>
 
-        {/* Bottom Gallery Controls */}
-        {items.length > 1 ? (
+        {/* Bottom Caption & WhatsApp/Telegram Thumbnail Gallery Strip */}
+        {currentItem.caption || items.length > 1 ? (
           <View style={styles.bottomBar}>
-            <TouchableOpacity
-              disabled={currentIndex <= 0}
-              onPress={() => setCurrentIndex((i) => Math.max(0, i - 1))}
-              style={[styles.navBtn, currentIndex <= 0 && { opacity: 0.35 }]}
-            >
-              <ChevronLeft color="#e9edef" size={20} />
-              <Text style={styles.navBtnText}>Prev</Text>
-            </TouchableOpacity>
+            {currentItem.caption ? (
+              <Text style={styles.captionText} numberOfLines={2}>
+                {currentItem.caption}
+              </Text>
+            ) : null}
 
-            <Text style={styles.counterText}>
-              {currentIndex + 1} / {items.length}
-            </Text>
-
-            <TouchableOpacity
-              disabled={currentIndex >= items.length - 1}
-              onPress={() => setCurrentIndex((i) => Math.min(items.length - 1, i + 1))}
-              style={[styles.navBtn, currentIndex >= items.length - 1 && { opacity: 0.35 }]}
-            >
-              <Text style={styles.navBtnText}>Next</Text>
-              <ChevronRight color="#e9edef" size={20} />
-            </TouchableOpacity>
+            {items.length > 1 ? (
+              <View style={styles.galleryRow}>
+                <Text style={styles.counterText}>
+                  {currentIndex + 1}/{items.length}
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.thumbStrip}
+                >
+                  {items.map((item, idx) => {
+                    const active = idx === currentIndex;
+                    const m = inferViewerMime(item.fileName, item.mimeType);
+                    const thumbUri = item.preResolvedUri
+                      ? item.preResolvedUri
+                      : item.plainUrl
+                        ? apiClient.resolveMediaUrl(item.plainUrl)
+                        : null;
+                    return (
+                      <TouchableOpacity
+                        key={item.id}
+                        onPress={() => setCurrentIndex(idx)}
+                        style={[
+                          styles.thumbTile,
+                          active && {
+                            borderColor: palette.primaryColor.primary,
+                            borderWidth: 2,
+                            opacity: 1,
+                          },
+                        ]}
+                      >
+                        {m.startsWith('image/') && thumbUri ? (
+                          <Image source={{ uri: thumbUri }} style={styles.thumbImg} resizeMode="cover" />
+                        ) : m.startsWith('image/') ? (
+                          <ImageIcon color={palette.primaryColor.primary} size={16} />
+                        ) : m.startsWith('video/') ? (
+                          <Film color="#38bdf8" size={16} />
+                        ) : m.startsWith('audio/') ? (
+                          <Music color={palette.primaryColor.primary} size={16} />
+                        ) : (
+                          <FileText color="#f59e0b" size={16} />
+                        )}
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -571,67 +1165,147 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
 const createStyles = (palette: ThemePalette) =>
   StyleSheet.create({
-    container: { flex: 1, backgroundColor: '#080d11' },
+    backdrop: { flex: 1, backgroundColor: 'rgba(5, 9, 13, 0.95)' },
     topBar: {
       minHeight: 58,
-      backgroundColor: '#111b21',
+      backgroundColor: 'rgba(17, 27, 33, 0.92)',
       borderBottomWidth: 1,
-      borderBottomColor: '#243139',
-      paddingHorizontal: 12,
+      borderBottomColor: 'rgba(255,255,255,0.08)',
+      paddingHorizontal: 10,
       paddingVertical: 8,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 10,
+      gap: 8,
     },
-    topLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
-    typeBadge: {
-      width: 36,
-      height: 36,
-      borderRadius: 10,
+    topLeft: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+    senderAvatar: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      borderWidth: 1,
       alignItems: 'center',
       justifyContent: 'center',
     },
+    senderAvatarText: { fontSize: 13, fontWeight: '700' },
     fileTitle: { color: '#e9edef', fontSize: 14, fontWeight: '600', flexShrink: 1 },
+    extPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 5,
+      backgroundColor: 'rgba(255,255,255,0.1)',
+    },
+    extPillText: { color: '#cbd5e1', fontSize: 9, fontWeight: '700' },
     fileMeta: { color: '#8696a0', fontSize: 11, marginTop: 1 },
-    topActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-    iconBtn: { padding: 8, borderRadius: 10 },
-    body: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 14 },
+    topActions: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    iconBtn: { padding: 7, borderRadius: 10 },
+    saveChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 10,
+    },
+    saveChipText: { color: '#ffffff', fontSize: 12, fontWeight: '600' },
+    stage: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 14 },
+    floatingArrow: {
+      position: 'absolute',
+      zIndex: 20,
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      backgroundColor: 'rgba(0,0,0,0.6)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.18)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    imageStage: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center' },
     imageScroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', width: '100%' },
     imageFit: { width: 340, height: 520, maxWidth: '100%' },
     imageZoomed: { width: 640, height: 860 },
-    videoPlayer: { width: '100%', height: 340, backgroundColor: '#000000', borderRadius: 12 },
-    centerCard: {
+    videoDialogCard: {
       width: '100%',
-      maxWidth: 340,
-      backgroundColor: '#111b21',
-      borderRadius: 16,
+      maxWidth: 480,
+      backgroundColor: '#0d1419',
+      borderRadius: 18,
       borderWidth: 1,
-      borderColor: '#243139',
-      padding: 24,
-      alignItems: 'center',
-      gap: 10,
+      borderColor: 'rgba(255,255,255,0.12)',
+      overflow: 'hidden',
     },
-    centerCardTitle: { color: '#e9edef', fontSize: 15, fontWeight: '600', textAlign: 'center' },
-    centerCardSub: { color: '#8696a0', fontSize: 12, textAlign: 'center' },
-    audioCard: {
+    videoFrame: {
       width: '100%',
-      maxWidth: 340,
-      backgroundColor: '#111b21',
-      borderRadius: 16,
-      borderWidth: 1,
-      borderColor: '#243139',
-      padding: 24,
+      backgroundColor: '#000000',
+      justifyContent: 'center',
       alignItems: 'center',
-      gap: 10,
+      position: 'relative',
     },
-    audioArtwork: {
-      width: 72,
-      height: 72,
+    videoPlayer: { width: '100%', height: 320, backgroundColor: '#000000' },
+    videoCenterPlay: {
+      position: 'absolute',
+      width: 60,
+      height: 60,
+      borderRadius: 30,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    videoControlsBar: {
+      backgroundColor: '#111b21',
+      borderTopWidth: 1,
+      borderTopColor: 'rgba(255,255,255,0.08)',
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      gap: 8,
+    },
+    videoScrubWrap: { paddingVertical: 6 },
+    videoActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    miniControlBtn: {
+      padding: 6,
+      borderRadius: 8,
+      backgroundColor: 'rgba(255,255,255,0.08)',
+    },
+    dialogCard: {
+      width: '100%',
+      maxWidth: 360,
+      backgroundColor: '#111b21',
       borderRadius: 20,
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.12)',
+      padding: 22,
+      alignItems: 'center',
+      gap: 10,
+    },
+    dialogTitle: { color: '#e9edef', fontSize: 15, fontWeight: '600', textAlign: 'center' },
+    dialogSub: { color: '#8696a0', fontSize: 12, textAlign: 'center' },
+    audioArtwork: {
+      width: 68,
+      height: 68,
+      borderRadius: 20,
+      borderWidth: 1,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 4,
+    },
+    waveformBox: {
+      width: '100%',
+      backgroundColor: '#0b141a',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+      borderRadius: 14,
+      padding: 12,
+      gap: 8,
+      marginTop: 4,
+    },
+    waveformRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      gap: 3,
+      height: 50,
     },
     progressTrack: {
       width: '100%',
@@ -639,7 +1313,6 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: '#243139',
       borderRadius: 999,
       overflow: 'hidden',
-      marginTop: 8,
     },
     progressFill: { height: '100%', borderRadius: 999 },
     audioMetaRow: { width: '100%', flexDirection: 'row', justifyContent: 'space-between' },
@@ -652,7 +1325,8 @@ const createStyles = (palette: ThemePalette) =>
       marginTop: 6,
     },
     rateBtn: {
-      width: 42,
+      minWidth: 42,
+      paddingHorizontal: 8,
       paddingVertical: 6,
       borderRadius: 8,
       backgroundColor: '#202c33',
@@ -661,6 +1335,15 @@ const createStyles = (palette: ThemePalette) =>
       alignItems: 'center',
     },
     rateText: { color: '#e9edef', fontSize: 12, fontWeight: '600' },
+    skipBtn: {
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 9,
+      backgroundColor: 'rgba(255,255,255,0.07)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.1)',
+    },
+    skipBtnText: { color: '#e9edef', fontSize: 11, fontWeight: '600' },
     playCircle: {
       width: 54,
       height: 54,
@@ -668,50 +1351,139 @@ const createStyles = (palette: ThemePalette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    textDocWrap: {
-      flex: 1,
+    docDialogBox: {
       width: '100%',
+      maxWidth: 680,
+      height: '86%',
       backgroundColor: '#111b21',
-      borderRadius: 14,
+      borderRadius: 18,
       borderWidth: 1,
-      borderColor: '#243139',
+      borderColor: 'rgba(255,255,255,0.12)',
+      overflow: 'hidden',
     },
+    docDialogHeader: {
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      backgroundColor: '#0b141a',
+      borderBottomWidth: 1,
+      borderBottomColor: 'rgba(255,255,255,0.08)',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    docBadgePill: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
+    docBadgePillText: { fontSize: 10, fontWeight: '700' },
+    docHeaderName: { color: '#e9edef', fontSize: 13, fontWeight: '600', flex: 1 },
+    docToolBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: 'rgba(255,255,255,0.06)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.12)',
+    },
+    docToolBtnText: { color: '#e9edef', fontSize: 11, fontWeight: '600' },
+    codeLineRow: { flexDirection: 'row', gap: 10, paddingVertical: 1 },
+    lineNumText: { width: 32, textAlign: 'right', color: '#5c6e78', fontSize: 11, fontFamily: 'monospace' },
     textDocContent: {
       color: '#e9edef',
-      fontSize: 13,
+      fontSize: 12,
       fontFamily: 'monospace',
-      lineHeight: 20,
+      lineHeight: 19,
+      flex: 1,
     },
+    tableHeaderRow: {
+      flexDirection: 'row',
+      backgroundColor: '#1a262e',
+      borderBottomWidth: 1,
+      borderBottomColor: '#2a3942',
+    },
+    tableHeaderCell: {
+      minWidth: 110,
+      maxWidth: 200,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+      borderRightWidth: 1,
+      borderRightColor: '#243139',
+    },
+    tableHeaderText: { fontSize: 12, fontWeight: '700' },
+    tableRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: '#202c33' },
+    tableCell: {
+      minWidth: 110,
+      maxWidth: 200,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRightWidth: 1,
+      borderRightColor: '#202c33',
+    },
+    tableCellText: { color: '#e9edef', fontSize: 12 },
     docHeroBadge: {
-      width: 68,
-      height: 68,
-      borderRadius: 18,
+      width: 72,
+      height: 72,
+      borderRadius: 20,
+      borderWidth: 1,
       alignItems: 'center',
       justifyContent: 'center',
       marginBottom: 4,
     },
     docHeroExt: { fontSize: 10, fontWeight: '700', marginTop: 2 },
+    pdfMetaCard: {
+      width: '100%',
+      backgroundColor: '#0b141a',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.08)',
+      borderRadius: 12,
+      padding: 12,
+      gap: 6,
+      marginTop: 4,
+    },
+    metaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+    metaLabel: { color: '#8696a0', fontSize: 12 },
+    metaValue: { color: '#e9edef', fontSize: 12, fontWeight: '600', flexShrink: 1, textAlign: 'right' },
+    pdfSnippetBox: {
+      marginTop: 6,
+      paddingTop: 6,
+      borderTopWidth: 1,
+      borderTopColor: 'rgba(255,255,255,0.08)',
+    },
+    pdfSnippetText: { color: '#cbd5e1', fontSize: 11, lineHeight: 16 },
     primaryActionBtn: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 8,
-      paddingHorizontal: 16,
+      paddingHorizontal: 18,
       paddingVertical: 11,
       borderRadius: 12,
-      marginTop: 8,
+      marginTop: 6,
     },
     primaryActionText: { color: '#ffffff', fontSize: 13, fontWeight: '600' },
     bottomBar: {
-      height: 52,
-      backgroundColor: '#111b21',
+      backgroundColor: 'rgba(17, 27, 33, 0.94)',
       borderTopWidth: 1,
-      borderTopColor: '#243139',
-      paddingHorizontal: 16,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+      borderTopColor: 'rgba(255,255,255,0.08)',
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      gap: 6,
     },
-    navBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 6 },
-    navBtnText: { color: '#e9edef', fontSize: 13, fontWeight: '500' },
-    counterText: { color: '#8696a0', fontSize: 12, fontFamily: 'monospace' },
+    captionText: { color: '#e9edef', fontSize: 13, textAlign: 'center' },
+    galleryRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+    counterText: { color: '#8696a0', fontSize: 11, fontFamily: 'monospace' },
+    thumbStrip: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    thumbTile: {
+      width: 44,
+      height: 44,
+      borderRadius: 8,
+      overflow: 'hidden',
+      backgroundColor: '#202c33',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.14)',
+      alignItems: 'center',
+      justifyContent: 'center',
+      opacity: 0.65,
+    },
+    thumbImg: { width: '100%', height: '100%' },
   });

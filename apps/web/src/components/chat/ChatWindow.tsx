@@ -199,13 +199,19 @@ const EncryptedVoicePlayer: React.FC<{
     <div className="bg-black/15 rounded-xl px-3 py-2 min-w-[245px] max-w-[310px] my-0.5">
       {isAudioFile && displayFileName && (
         <div className="flex items-center justify-between gap-2 mb-1.5 pb-1 border-b border-white/10">
-          <span className={`text-[11px] font-medium truncate ${primaryTextClass}`} title={displayFileName}>
+          <button
+            type="button"
+            onClick={() => onOpenViewer?.()}
+            className={`text-[11px] font-medium truncate text-left hover:underline ${primaryTextClass}`}
+            title={`Open ${displayFileName} in media viewer`}
+          >
             🎵 {displayFileName}
-          </span>
+          </button>
           {(audioUrl || plainUrl) && (
             <a
               href={audioUrl || plainUrl}
               download={displayFileName}
+              onClick={(e) => e.stopPropagation()}
               className={`p-1 rounded hover:bg-black/20 ${mutedTextClass}`}
               title={`Download ${displayFileName}`}
             >
@@ -438,9 +444,14 @@ const PlainAttachmentCard: React.FC<{
       <div className="relative group rounded-lg overflow-hidden my-1 max-w-xs bg-black/30">
         <video src={resolvedUrl} controls playsInline className="max-h-64 rounded-lg w-full" />
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-black/40">
-          <span className={`text-[11px] truncate ${primaryTextClass}`} title={fileName}>
+          <button
+            type="button"
+            onClick={() => onOpenViewer?.()}
+            className={`text-[11px] truncate text-left hover:underline ${primaryTextClass}`}
+            title={`Open ${fileName} in media viewer`}
+          >
             🎬 {fileName}
-          </span>
+          </button>
           <div className="flex items-center gap-1 shrink-0">
             {onOpenViewer && (
               <button
@@ -609,7 +620,14 @@ const EncryptedMediaCard: React.FC<{
       <div className="relative rounded-lg overflow-hidden my-1 max-w-xs bg-black/30">
         <video src={objectUrl} controls className="max-h-64 rounded-lg w-full" />
         <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-black/40">
-          <span className={`text-[11px] truncate ${primaryTextClass}`}>{pointer.fileName}</span>
+          <button
+            type="button"
+            onClick={() => onOpenViewer?.()}
+            className={`text-[11px] truncate text-left hover:underline ${primaryTextClass}`}
+            title={`Open ${pointer.fileName} in media viewer`}
+          >
+            🎬 {pointer.fileName}
+          </button>
           {onOpenViewer && (
             <button
               type="button"
@@ -825,6 +843,8 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           : m.sender?.profile?.displayName || otherParticipant?.user?.profile?.displayName || 'Contact';
 
       if (dec?.media) {
+        const caption =
+          dec.text && dec.text !== dec.media.fileName ? dec.text : undefined;
         items.push({
           id: `${m.id}_enc`,
           fileName: dec.media.fileName || 'Encrypted file',
@@ -832,11 +852,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           fileSize: dec.media.fileSize || 0,
           createdAt: m.createdAt,
           senderName,
+          caption,
           pointer: dec.media,
         });
       } else if (m.attachments && m.attachments.length > 0) {
         for (const att of m.attachments) {
           if (att.isEncrypted || att.url.endsWith('.enc')) continue;
+          const rawText = dec?.text || m.content;
+          const caption =
+            rawText && rawText !== (att.fileName || '') ? rawText : undefined;
           items.push({
             id: att.id || `${m.id}_att`,
             fileName: att.fileName || 'Attachment',
@@ -844,6 +868,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             fileSize: att.fileSize || 0,
             createdAt: m.createdAt,
             senderName,
+            caption,
             plainUrl: att.url,
           });
         }
