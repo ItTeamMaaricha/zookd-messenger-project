@@ -146,6 +146,45 @@ const inferViewerMime = (fileName?: string | null, mimeType?: string | null): st
   return map[ext] || mimeType || 'application/octet-stream';
 };
 
+const decodeDataUriBytes = (uri: string): Uint8Array | null => {
+  if (!uri.startsWith('data:')) return null;
+  const commaIdx = uri.indexOf(',');
+  if (commaIdx === -1) return null;
+  const meta = uri.slice(5, commaIdx);
+  const payload = uri.slice(commaIdx + 1);
+  try {
+    if (meta.includes(';base64')) {
+      const bin = atob(payload);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) {
+        bytes[i] = bin.charCodeAt(i);
+      }
+      return bytes;
+    }
+    const decoded = decodeURIComponent(payload);
+    const bytes = new Uint8Array(decoded.length);
+    for (let i = 0; i < decoded.length; i++) {
+      bytes[i] = decoded.charCodeAt(i) & 0xff;
+    }
+    return bytes;
+  } catch {
+    return null;
+  }
+};
+
+const bytesToUtf8 = (bytes: Uint8Array): string => {
+  if (typeof TextDecoder !== 'undefined') {
+    try {
+      return new TextDecoder('utf-8').decode(bytes);
+    } catch {}
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += String.fromCharCode(bytes[i]);
+  }
+  return out;
+};
+
 const isTextLikeDocument = (fileName: string, mime: string): boolean => {
   if (mime.startsWith('text/')) return true;
   if (mime === 'application/json' || mime === 'application/xml') return true;
@@ -294,7 +333,11 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const isVideo = effectiveMime.startsWith('video/');
   const isAudio = effectiveMime.startsWith('audio/');
   const isPdf = effectiveMime === 'application/pdf';
-  const isCsv = extLower === 'csv' || extLower === 'tsv' || effectiveMime === 'text/csv';
+  const isCsv =
+    extLower === 'csv' ||
+    extLower === 'tsv' ||
+    effectiveMime === 'text/csv' ||
+    effectiveMime === 'text/comma-separated-values';
   const isJson = extLower === 'json' || effectiveMime === 'application/json';
   const isTextDoc = currentItem ? isTextLikeDocument(currentItem.fileName, effectiveMime) : false;
 
@@ -376,34 +419,46 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     let active = true;
 
     if (isTextDoc) {
-      fetch(resolvedUri)
-        .then((resp) => (resp.ok ? resp.text() : Promise.reject(new Error('Unable to load text'))))
-        .then((txt) => {
-          if (!active) return;
-          let formatted = txt;
-          if (isJson) {
-            try {
-              formatted = JSON.stringify(JSON.parse(txt), null, 2);
-            } catch {}
-          }
-          setTextPreview(
-            formatted.length > 100000
-              ? `${formatted.slice(0, 100000)}\n\n... [Truncated preview]`
-              : formatted
-          );
-        })
-        .catch(() => {
-          if (active) setTextPreview(null);
-        });
+      const applyText = (txt: string) => {
+        if (!active) return;
+        let formatted = txt;
+        if (isJson) {
+          try {
+            formatted = JSON.stringify(JSON.parse(txt), null, 2);
+          } catch {}
+        }
+        setTextPreview(
+          formatted.length > 100000
+            ? `${formatted.slice(0, 100000)}\n\n... [Truncated preview]`
+            : formatted
+        );
+      };
+
+      const dataBytes = decodeDataUriBytes(resolvedUri);
+      if (dataBytes) {
+        applyText(bytesToUtf8(dataBytes));
+      } else {
+        fetch(resolvedUri)
+          .then((resp) => (resp.ok ? resp.text() : Promise.reject(new Error('Unable to load text'))))
+          .then(applyText)
+          .catch(() => {
+            if (active) setTextPreview(null);
+          });
+      }
     } else if (isPdf && Platform.OS !== 'web') {
-      fetch(resolvedUri)
-        .then((resp) => (resp.ok ? resp.arrayBuffer() : Promise.reject(new Error('PDF read failed'))))
-        .then((buf) => {
-          if (active) setPdfInfo(inspectPdfBytes(new Uint8Array(buf)));
-        })
-        .catch(() => {
-          if (active) setPdfInfo(null);
-        });
+      const dataBytes = decodeDataUriBytes(resolvedUri);
+      if (dataBytes) {
+        if (active) setPdfInfo(inspectPdfBytes(dataBytes));
+      } else {
+        fetch(resolvedUri)
+          .then((resp) => (resp.ok ? resp.arrayBuffer() : Promise.reject(new Error('PDF read failed'))))
+          .then((buf) => {
+            if (active) setPdfInfo(inspectPdfBytes(new Uint8Array(buf)));
+          })
+          .catch(() => {
+            if (active) setPdfInfo(null);
+          });
+      }
     }
 
     return () => {
@@ -607,8 +662,10 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
       Linking.openURL(resolvedUri).catch(() => {
         Share.share({ url: resolvedUri, message: currentItem.fileName }).catch(() => {});
       });
+    } else if (resolvedUri.startsWith('data:') && textPreview !== null) {
+      Share.share({ message: textPreview, title: currentItem.fileName }).catch(() => {});
     } else {
-      Share.share({ url: resolvedUri, title: currentItem.fileName }).catch(() => {});
+      Share.share({ url: resolvedUri, message: currentItem.fileName, title: currentItem.fileName }).catch(() => {});
     }
   };
 

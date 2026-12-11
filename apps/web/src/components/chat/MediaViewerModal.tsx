@@ -242,7 +242,11 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const isVideo = effectiveMime.startsWith('video/');
   const isAudio = effectiveMime.startsWith('audio/');
   const isPdf = effectiveMime === 'application/pdf';
-  const isCsv = extLower === 'csv' || extLower === 'tsv' || effectiveMime === 'text/csv';
+  const isCsv =
+    extLower === 'csv' ||
+    extLower === 'tsv' ||
+    effectiveMime === 'text/csv' ||
+    effectiveMime === 'text/comma-separated-values';
   const isJson = extLower === 'json' || effectiveMime === 'application/json';
   const isTextDoc = currentItem ? isTextLikeDocument(currentItem.fileName, effectiveMime) : false;
 
