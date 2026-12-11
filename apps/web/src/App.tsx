@@ -71,8 +71,39 @@ export const App: React.FC = () => {
     const unSub = socket.on(SOCKET_EVENTS.SUBSCRIPTION_UPDATED, () => {
       refreshUser();
     });
+    const unFriendLimit = socket.on(SOCKET_EVENTS.USER_FRIEND_LIMIT_UPDATED, () => {
+      refreshUser();
+    });
+    const unRel1 = socket.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, () => {
+      loadConversations();
+      refreshUser();
+    });
+    const unRel2 = socket.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, () => {
+      loadConversations();
+    });
+    const unRel3 = socket.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, () => {
+      loadConversations();
+    });
+    const unRel4 = socket.on(SOCKET_EVENTS.FRIEND_REMOVED, () => {
+      loadConversations();
+      refreshUser();
+    });
+    const unRel5 = socket.on(SOCKET_EVENTS.USER_BLOCKED, () => {
+      loadConversations();
+      refreshUser();
+    });
+    const unRel6 = socket.on(SOCKET_EVENTS.USER_UNBLOCKED, () => {
+      loadConversations();
+    });
     return () => {
       unSub();
+      unFriendLimit();
+      unRel1();
+      unRel2();
+      unRel3();
+      unRel4();
+      unRel5();
+      unRel6();
     };
   }, [socket]);
 
@@ -679,6 +710,10 @@ export const App: React.FC = () => {
         onPinMessage={handlePinMessage}
         onStarMessage={handleStarMessage}
         onForwardMessage={handleForwardMessage}
+        onRelationshipChanged={() => {
+          loadConversations();
+          refreshUser();
+        }}
         onConversationDeleted={(convId) => {
           setConversations((prev) => prev.filter((c) => c.id !== convId));
           if (activeConversationId === convId) {

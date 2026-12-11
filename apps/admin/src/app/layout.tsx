@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import { AdminAuthProvider } from '@/context/AdminAuthContext';
+import { AdminThemeProvider } from '@/context/ThemeContext';
 import { BRAND_CONFIG } from '@/lib/brand';
 
 export const metadata: Metadata = {
@@ -51,12 +52,14 @@ const adminSchemaJson = JSON.stringify({
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" data-theme="dark" className="dark" suppressHydrationWarning>
       <head>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: adminSchemaJson }} />
       </head>
-      <body className="min-h-screen bg-zookd-bg text-zookd-text antialiased">
-        <AdminAuthProvider>{children}</AdminAuthProvider>
+      <body className="min-h-screen bg-canvas text-foreground antialiased">
+        <AdminThemeProvider>
+          <AdminAuthProvider>{children}</AdminAuthProvider>
+        </AdminThemeProvider>
       </body>
     </html>
   );

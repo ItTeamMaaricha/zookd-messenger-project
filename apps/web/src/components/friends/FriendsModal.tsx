@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Friendship, FriendRequest } from '@messenger/shared';
+import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import {
   Users,
@@ -10,6 +10,7 @@ import {
   UserX,
   MessageSquare,
   AlertTriangle,
+  Clock,
 } from 'lucide-react';
 
 interface FriendsModalProps {
@@ -23,35 +24,51 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
   onClose,
   onStartChat,
 }) => {
-  const { api, refreshUser } = useAuth();
+  const { api, user, refreshUser } = useAuth();
   const [tab, setTab] = useState<'LIST' | 'ADD' | 'REQUESTS'>('LIST');
   const [friends, setFriends] = useState<Friendship[]>([]);
   const [incoming, setIncoming] = useState<FriendRequest[]>([]);
+  const [outgoing, setOutgoing] = useState<FriendRequest[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [friendCount, setFriendCount] = useState(0);
+  const [maxLimit, setMaxLimit] = useState<number>(user?.maxFriends ?? MAX_FRIENDS_LIMIT);
   const [loading, setLoading] = useState(false);
+  const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const effectiveLimit = maxLimit ?? user?.maxFriends ?? MAX_FRIENDS_LIMIT;
+  const isAtFriendLimit = friendCount >= effectiveLimit;
 
   const loadData = async () => {
     try {
-      const [friendsRes, requestsRes] = await Promise.all([
+      const [friendsRes, requestsRes, outgoingRes] = await Promise.all([
         api.getFriends(),
         api.getIncomingFriendRequests(),
+        api.getOutgoingFriendRequests(),
       ]);
 
       if (friendsRes.success && friendsRes.data) {
         setFriends(friendsRes.data.friends);
         setFriendCount(friendsRes.data.count);
+        if (typeof friendsRes.data.maxLimit === 'number') {
+          setMaxLimit(friendsRes.data.maxLimit);
+        }
       }
       if (requestsRes.success && requestsRes.data) {
         setIncoming(requestsRes.data);
+      }
+      if (outgoingRes.success && outgoingRes.data) {
+        setOutgoing(outgoingRes.data);
       }
     } catch {}
   };
 
   useEffect(() => {
     if (isOpen) {
+      setError(null);
+      setNotice(null);
       loadData();
     }
   }, [isOpen]);
@@ -61,6 +78,7 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     if (!searchQuery.trim()) return;
     setLoading(true);
     setError(null);
+    setNotice(null);
     try {
       const res = await api.searchUsers(searchQuery.trim());
       if (res.success && res.data) {
@@ -73,43 +91,86 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
     }
   };
 
-  const handleSendRequest = async (recipientId: string) => {
+  const handleSendRequest = async (recipientId: string, openChatAfter = false) => {
+    if (isAtFriendLimit) {
+      setError(
+        `You have reached your friend limit of ${effectiveLimit} friends. You cannot add new friends or message new people.`
+      );
+      return;
+    }
+    setBusyUserId(recipientId);
+    setError(null);
+    setNotice(null);
     try {
       await api.sendFriendRequest(recipientId);
-      alert('Friend request sent!');
-      handleSearch({ preventDefault: () => {} } as any);
+      await loadData();
+      if (searchQuery.trim()) {
+        const searchRes = await api.searchUsers(searchQuery.trim());
+        if (searchRes.success && searchRes.data) {
+          setSearchResults(searchRes.data);
+        }
+      }
+      if (openChatAfter) {
+        onStartChat(recipientId);
+        onClose();
+        return;
+      }
+      setNotice('Friend request sent! You can now click Message to send them a message.');
     } catch (err: any) {
-      alert(err.message || 'Failed to send request');
+      setError(err.message || 'Failed to send request');
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
+  const handleCancelRequest = async (requestId: string) => {
+    setError(null);
+    try {
+      await api.cancelFriendRequest(requestId);
+      await loadData();
+      if (searchQuery.trim()) {
+        const searchRes = await api.searchUsers(searchQuery.trim());
+        if (searchRes.success && searchRes.data) setSearchResults(searchRes.data);
+      }
+    } catch (err: any) {
+      setError(err.message || 'Failed to cancel request');
     }
   };
 
   const handleAcceptRequest = async (requestId: string) => {
+    setError(null);
     try {
       await api.acceptFriendRequest(requestId);
       await loadData();
       await refreshUser();
+      if (searchQuery.trim()) {
+        const searchRes = await api.searchUsers(searchQuery.trim());
+        if (searchRes.success && searchRes.data) setSearchResults(searchRes.data);
+      }
     } catch (err: any) {
-      alert(err.message || 'Failed to accept request');
+      setError(err.message || 'Failed to accept request');
     }
   };
 
   const handleRejectRequest = async (requestId: string) => {
+    setError(null);
     try {
       await api.rejectFriendRequest(requestId);
       await loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to reject request');
+      setError(err.message || 'Failed to reject request');
     }
   };
 
   const handleRemoveFriend = async (friendId: string) => {
     if (!confirm('Are you sure you want to remove this friend?')) return;
+    setError(null);
     try {
       await api.removeFriend(friendId);
       await loadData();
       await refreshUser();
     } catch (err: any) {
-      alert(err.message || 'Failed to remove friend');
+      setError(err.message || 'Failed to remove friend');
     }
   };
 
@@ -127,8 +188,8 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
             </h2>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-xs text-wa-text-secondary">Limit:</span>
-              <span className="text-xs font-semibold text-wa-green">
-                {friendCount} / 100 Friends
+              <span className={`text-xs font-semibold ${isAtFriendLimit ? 'text-rose-400' : 'text-wa-green'}`}>
+                {friendCount} / {effectiveLimit} Friends
               </span>
             </div>
           </div>
@@ -141,16 +202,31 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
         <div className="w-full bg-wa-bg-panel h-1.5">
           <div
             className={`h-full transition-all ${
-              friendCount >= 100 ? 'bg-rose-500' : friendCount > 80 ? 'bg-amber-500' : 'bg-wa-green'
+              isAtFriendLimit ? 'bg-rose-500' : effectiveLimit > 0 && friendCount / effectiveLimit > 0.8 ? 'bg-amber-500' : 'bg-wa-green'
             }`}
-            style={{ width: `${Math.min(friendCount, 100)}%` }}
+            style={{ width: `${effectiveLimit > 0 ? Math.min((friendCount / effectiveLimit) * 100, 100) : 100}%` }}
           />
         </div>
 
-        {friendCount >= 100 && (
+        {isAtFriendLimit && (
           <div className="p-2.5 bg-rose-500/10 border-b border-rose-500/20 text-rose-400 text-xs flex items-center gap-2 px-4">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>Maximum 100 friends reached. Remove friends to accept new requests.</span>
+            <span>
+              Maximum {effectiveLimit} friends reached. You cannot add or message new people until a slot is freed or your limit is raised by an admin.
+            </span>
+          </div>
+        )}
+
+        {error && (
+          <div className="px-4 py-2 bg-rose-500/15 border-b border-rose-500/30 text-rose-300 text-xs flex items-center justify-between gap-2">
+            <span>{error}</span>
+            <button onClick={() => setError(null)} className="opacity-75 hover:opacity-100">✕</button>
+          </div>
+        )}
+        {notice && (
+          <div className="px-4 py-2 bg-wa-green/15 border-b border-wa-green/30 text-wa-green text-xs flex items-center justify-between gap-2">
+            <span>{notice}</span>
+            <button onClick={() => setNotice(null)} className="opacity-75 hover:opacity-100">✕</button>
           </div>
         )}
 
@@ -302,20 +378,85 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
                       </div>
                     </div>
 
-                    {u.relationshipStatus === 'FRIENDS' ? (
-                      <span className="text-xs text-wa-green font-medium">Already Friends</span>
-                    ) : u.relationshipStatus === 'REQUEST_SENT' ? (
-                      <span className="text-xs text-wa-text-secondary italic">Request Sent</span>
-                    ) : (
-                      <button
-                        onClick={() => handleSendRequest(u.id)}
-                        disabled={friendCount >= 100}
-                        className="px-3 py-1.5 bg-wa-green/20 text-wa-green hover:bg-wa-green/30 rounded-lg text-xs font-medium flex items-center gap-1 disabled:opacity-40 transition-colors"
-                      >
-                        <UserPlus className="w-4 h-4" />
-                        Add Friend
-                      </button>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {u.relationshipStatus === 'FRIENDS' ? (
+                        <button
+                          onClick={() => {
+                            onStartChat(u.id);
+                            onClose();
+                          }}
+                          className="px-3 py-1.5 bg-wa-green/20 text-wa-green hover:bg-wa-green/30 rounded-full text-xs font-medium flex items-center gap-1 transition-colors"
+                        >
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          Chat
+                        </button>
+                      ) : u.relationshipStatus === 'REQUEST_SENT' ? (
+                        <>
+                          <button
+                            onClick={() => {
+                              onStartChat(u.id);
+                              onClose();
+                            }}
+                            disabled={isAtFriendLimit}
+                            title={isAtFriendLimit ? 'Friend limit reached — cannot message new people' : 'Send a message request'}
+                            className="px-3 py-1.5 bg-wa-green text-white hover:bg-wa-green-dark rounded-full text-xs font-medium flex items-center gap-1 disabled:opacity-40 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            Message
+                          </button>
+                          {u.friendRequestId && (
+                            <button
+                              onClick={() => handleCancelRequest(u.friendRequestId)}
+                              className="px-2.5 py-1.5 bg-wa-bg-header text-wa-text-secondary hover:text-rose-400 rounded-full text-xs font-medium transition-colors"
+                            >
+                              Cancel
+                            </button>
+                          )}
+                        </>
+                      ) : u.relationshipStatus === 'REQUEST_RECEIVED' ? (
+                        <>
+                          {u.friendRequestId && (
+                            <button
+                              onClick={() => handleAcceptRequest(u.friendRequestId)}
+                              disabled={isAtFriendLimit}
+                              className="px-3 py-1.5 bg-wa-green text-white hover:bg-wa-green-dark rounded-full text-xs font-medium flex items-center gap-1 disabled:opacity-40 transition-colors"
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              Accept
+                            </button>
+                          )}
+                          <button
+                            onClick={() => {
+                              onStartChat(u.id);
+                              onClose();
+                            }}
+                            className="px-3 py-1.5 bg-wa-bg-header text-wa-text-primary hover:bg-wa-bg-active rounded-full text-xs font-medium transition-colors"
+                          >
+                            Open
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => handleSendRequest(u.id, false)}
+                            disabled={isAtFriendLimit || busyUserId === u.id}
+                            className="px-3 py-1.5 bg-wa-green/20 text-wa-green hover:bg-wa-green/30 rounded-full text-xs font-medium flex items-center gap-1 disabled:opacity-40 transition-colors"
+                          >
+                            <UserPlus className="w-3.5 h-3.5" />
+                            Add
+                          </button>
+                          <button
+                            onClick={() => handleSendRequest(u.id, true)}
+                            disabled={isAtFriendLimit || busyUserId === u.id}
+                            title={isAtFriendLimit ? 'Friend limit reached' : 'Send friend request & open chat'}
+                            className="px-3 py-1.5 bg-wa-green text-white hover:bg-wa-green-dark rounded-full text-xs font-medium flex items-center gap-1 disabled:opacity-40 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            Message
+                          </button>
+                        </>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -323,56 +464,128 @@ export const FriendsModal: React.FC<FriendsModalProps> = ({
           )}
 
           {tab === 'REQUESTS' && (
-            <div>
-              {incoming.length === 0 ? (
-                <div className="py-12 text-center text-wa-text-secondary">
-                  <p>No incoming friend requests.</p>
-                </div>
-              ) : (
-                <div className="divide-y divide-wa-border/60">
-                  {incoming.map((r) => (
-                    <div key={r.id} className="py-3 flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-[#6b7c85] overflow-hidden flex items-center justify-center font-medium text-white">
-                          {r.sender?.profile?.avatarUrl ? (
-                            <img
-                              src={r.sender.profile.avatarUrl}
-                              alt=""
-                              className="w-full h-full object-cover"
-                            />
-                          ) : (
-                            r.sender?.profile?.displayName?.[0]?.toUpperCase() || 'U'
-                          )}
+            <div className="space-y-5">
+              <div>
+                <h3 className="text-[11px] font-semibold uppercase tracking-wider text-wa-text-secondary mb-2">
+                  Incoming Requests ({incoming.length})
+                </h3>
+                {incoming.length === 0 ? (
+                  <div className="py-6 text-center text-wa-text-secondary text-xs">
+                    <p>No incoming friend requests.</p>
+                  </div>
+                ) : (
+                  <div className="divide-y divide-wa-border/60">
+                    {incoming.map((r) => (
+                      <div key={r.id} className="py-3 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-[#6b7c85] overflow-hidden flex items-center justify-center font-medium text-white shrink-0">
+                            {r.sender?.profile?.avatarUrl ? (
+                              <img
+                                src={r.sender.profile.avatarUrl}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              r.sender?.profile?.displayName?.[0]?.toUpperCase() || 'U'
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-medium text-wa-text-primary truncate">
+                              {r.sender?.profile?.displayName}
+                            </h4>
+                            <span className="text-xs text-wa-text-secondary">
+                              @{r.sender?.profile?.username}
+                            </span>
+                          </div>
                         </div>
-                        <div>
-                          <h4 className="text-sm font-medium text-wa-text-primary">
-                            {r.sender?.profile?.displayName}
-                          </h4>
-                          <span className="text-xs text-wa-text-secondary">
-                            @{r.sender?.profile?.username}
-                          </span>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => handleAcceptRequest(r.id)}
-                          disabled={friendCount >= 100}
-                          title="Accept"
-                          className="p-2 bg-wa-green text-white font-medium rounded-lg hover:bg-wa-green-dark transition-all disabled:opacity-40"
-                        >
-                          <Check className="w-4 h-4" />
-                        </button>
-                        <button
-                          onClick={() => handleRejectRequest(r.id)}
-                          title="Reject"
-                          className="p-2 bg-wa-bg-header text-wa-text-secondary hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-all"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => {
+                              onStartChat(r.senderId);
+                              onClose();
+                            }}
+                            title="View chat / messages"
+                            className="px-2.5 py-1.5 bg-wa-bg-header text-wa-text-primary hover:bg-wa-bg-active rounded-full text-xs font-medium flex items-center gap-1 transition-all"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            Chat
+                          </button>
+                          <button
+                            onClick={() => handleAcceptRequest(r.id)}
+                            disabled={isAtFriendLimit}
+                            title="Accept"
+                            className="p-2 bg-wa-green text-white font-medium rounded-full hover:bg-wa-green-dark transition-all disabled:opacity-40"
+                          >
+                            <Check className="w-4 h-4" />
+                          </button>
+                          <button
+                            onClick={() => handleRejectRequest(r.id)}
+                            title="Reject"
+                            className="p-2 bg-wa-bg-header text-wa-text-secondary hover:text-rose-400 hover:bg-rose-500/10 rounded-full transition-all"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {outgoing.length > 0 && (
+                <div>
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-wa-text-secondary mb-2 flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5" />
+                    Sent Requests ({outgoing.length})
+                  </h3>
+                  <div className="divide-y divide-wa-border/60">
+                    {outgoing.map((r) => (
+                      <div key={r.id} className="py-3 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-full bg-[#6b7c85] overflow-hidden flex items-center justify-center font-medium text-white shrink-0">
+                            {r.recipient?.profile?.avatarUrl ? (
+                              <img
+                                src={r.recipient.profile.avatarUrl}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              r.recipient?.profile?.displayName?.[0]?.toUpperCase() || 'U'
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="text-sm font-medium text-wa-text-primary truncate">
+                              {r.recipient?.profile?.displayName}
+                            </h4>
+                            <span className="text-xs text-wa-text-secondary">
+                              @{r.recipient?.profile?.username} • Pending
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            onClick={() => {
+                              onStartChat(r.recipientId);
+                              onClose();
+                            }}
+                            disabled={isAtFriendLimit}
+                            className="px-3 py-1.5 bg-wa-green text-white hover:bg-wa-green-dark rounded-full text-xs font-medium flex items-center gap-1 disabled:opacity-40 transition-colors"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            Message
+                          </button>
+                          <button
+                            onClick={() => handleCancelRequest(r.id)}
+                            className="px-2.5 py-1.5 bg-wa-bg-header text-wa-text-secondary hover:text-rose-400 rounded-full text-xs font-medium transition-colors"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

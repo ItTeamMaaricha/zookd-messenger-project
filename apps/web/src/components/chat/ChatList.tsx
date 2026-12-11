@@ -68,10 +68,14 @@ export const ChatList: React.FC<ChatListProps> = ({
 }) => {
   const { api } = useAuth();
   const [search, setSearch] = useState('');
-  const [activeFilter, setActiveFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS'>('ALL');
+  const [activeFilter, setActiveFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS' | 'REQUESTS'>('ALL');
   const [menuConvId, setMenuConvId] = useState<string | null>(null);
   const [confirmDeleteConv, setConfirmDeleteConv] = useState<Conversation | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const pendingRequestCount = conversations.filter(
+    (c) => c.type === ConversationType.PRIVATE && c.relationshipStatus === 'PENDING_RECEIVED'
+  ).length;
 
   useEffect(() => {
     if (!menuConvId) return;
@@ -84,6 +88,13 @@ export const ChatList: React.FC<ChatListProps> = ({
     .filter((c) => {
       if (activeFilter === 'GROUPS' && c.type !== ConversationType.GROUP) return false;
       if (activeFilter === 'UNREAD' && !(c.unreadCount && c.unreadCount > 0) && !c.markedUnread) {
+        return false;
+      }
+      if (
+        activeFilter === 'REQUESTS' &&
+        c.relationshipStatus !== 'PENDING_RECEIVED' &&
+        c.relationshipStatus !== 'PENDING_SENT'
+      ) {
         return false;
       }
 
@@ -133,9 +144,9 @@ export const ChatList: React.FC<ChatListProps> = ({
         </div>
       </div>
 
-      {/* 2. Modern Flat Search Bar */}
-      <div className="px-3 pt-3 pb-2 bg-wa-bg-panel flex items-center gap-2">
-        <div className="relative flex-1 bg-wa-bg-header border border-wa-border focus-within:border-wa-green rounded-xl flex items-center px-3 py-2 transition-colors">
+      {/* 2. Material You Pill Search Bar */}
+      <div className="px-3.5 pt-3 pb-2.5 bg-wa-bg-panel flex items-center gap-2">
+        <div className="relative flex-1 bg-wa-bg-input/90 border border-transparent focus-within:border-wa-green/60 focus-within:bg-wa-bg-header rounded-full flex items-center px-3.5 py-2 transition-all">
           <Search className="w-4 h-4 text-wa-text-secondary mr-2.5 shrink-0" />
           <input
             type="text"
@@ -147,48 +158,63 @@ export const ChatList: React.FC<ChatListProps> = ({
         </div>
         <button
           title="Filter chats"
-          className="p-2.5 text-wa-text-secondary hover:text-wa-text-primary rounded-xl border border-wa-border bg-wa-bg-header hover:bg-wa-bg-active transition-colors shrink-0"
+          className="p-2.5 text-wa-text-secondary hover:text-wa-text-primary rounded-full bg-wa-bg-input/90 hover:bg-wa-bg-active transition-colors shrink-0"
         >
           <Filter className="w-4 h-4" />
         </button>
       </div>
 
-      {/* 3. Segmented Flat Filter Pills */}
-      <div className="px-3 pb-2.5 flex items-center gap-1.5 border-b border-wa-border overflow-x-auto text-xs">
+      {/* 3. Material You Segmented Filter Chips */}
+      <div className="px-3.5 pb-3 flex items-center gap-2 border-b border-wa-border overflow-x-auto text-xs">
         <button
           onClick={() => setActiveFilter('ALL')}
-          className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+          className={`px-3.5 py-1.5 rounded-full font-semibold transition-colors ${
             activeFilter === 'ALL'
-              ? 'bg-wa-green/15 text-wa-green'
-              : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-input/70 text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
           All
         </button>
         <button
           onClick={() => setActiveFilter('UNREAD')}
-          className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+          className={`px-3.5 py-1.5 rounded-full font-semibold transition-colors ${
             activeFilter === 'UNREAD'
-              ? 'bg-wa-green/15 text-wa-green'
-              : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-input/70 text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
           Unread
         </button>
         <button
           onClick={() => setActiveFilter('GROUPS')}
-          className={`px-3 py-1.5 rounded-lg font-medium transition-colors ${
+          className={`px-3.5 py-1.5 rounded-full font-semibold transition-colors shrink-0 ${
             activeFilter === 'GROUPS'
-              ? 'bg-wa-green/15 text-wa-green'
-              : 'bg-wa-bg-header text-wa-text-secondary hover:bg-wa-bg-active'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-input/70 text-wa-text-secondary hover:bg-wa-bg-active'
           }`}
         >
           Groups
         </button>
+        <button
+          onClick={() => setActiveFilter('REQUESTS')}
+          className={`px-3.5 py-1.5 rounded-full font-semibold transition-colors shrink-0 flex items-center gap-1.5 ${
+            activeFilter === 'REQUESTS'
+              ? 'bg-wa-green/20 text-wa-green'
+              : 'bg-wa-bg-input/70 text-wa-text-secondary hover:bg-wa-bg-active'
+          }`}
+        >
+          <span>Requests</span>
+          {pendingRequestCount > 0 && (
+            <span className="px-1.5 py-0.2 rounded-full bg-wa-green text-white text-[10px] font-bold">
+              {pendingRequestCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* 4. WhatsApp Conversations List */}
-      <div className="flex-1 overflow-y-auto">
+      {/* 4. Material You Inset Conversations List */}
+      <div className="flex-1 overflow-y-auto py-1.5">
         {filtered.length === 0 ? (
           <div className="p-8 text-center text-wa-text-secondary">
             <p className="text-sm">No chats found</p>
@@ -222,8 +248,8 @@ export const ChatList: React.FC<ChatListProps> = ({
                   e.stopPropagation();
                   setMenuConvId(c.id);
                 }}
-                className={`group h-[72px] px-3.5 flex items-center gap-3.5 cursor-pointer transition-colors relative border-b border-wa-border/60 ${
-                  isSelected ? 'bg-wa-bg-active/80' : 'hover:bg-wa-bg-header/80'
+                className={`group h-[72px] mx-2 my-0.5 px-3 rounded-2xl flex items-center gap-3.5 cursor-pointer transition-colors relative ${
+                  isSelected ? 'bg-wa-bg-active/90' : 'hover:bg-wa-bg-hover/70'
                 }`}
               >
                 {/* 48px Circular Avatar with WhatsApp green online ring */}
@@ -242,8 +268,20 @@ export const ChatList: React.FC<ChatListProps> = ({
 
                 {/* Chat Summary Details */}
                 <div className="flex-1 min-w-0 pr-1">
-                  <div className="flex justify-between items-baseline mb-0.5">
-                    <h3 className="text-[16px] font-normal text-wa-text-primary truncate">{title}</h3>
+                  <div className="flex justify-between items-baseline mb-0.5 gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h3 className="text-[16px] font-normal text-wa-text-primary truncate">{title}</h3>
+                      {!isGroup && c.relationshipStatus === 'PENDING_RECEIVED' && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-wa-green/15 text-wa-green text-[10px] font-semibold shrink-0">
+                          Request
+                        </span>
+                      )}
+                      {!isGroup && c.relationshipStatus === 'PENDING_SENT' && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400 text-[10px] font-semibold shrink-0">
+                          Pending
+                        </span>
+                      )}
+                    </div>
                     <div className="flex items-center gap-1.5 shrink-0 ml-2">
                       {lastMsg && (
                         <span
@@ -276,6 +314,10 @@ export const ChatList: React.FC<ChatListProps> = ({
                             {formatLastMessagePreview(currentUserId, lastMsg)}
                           </span>
                         </div>
+                      ) : c.relationshipStatus === 'PENDING_RECEIVED' ? (
+                        <span className="text-wa-green font-medium italic">Sent you a friend request</span>
+                      ) : c.relationshipStatus === 'PENDING_SENT' ? (
+                        <span className="text-wa-text-muted italic">Request pending — send a message</span>
                       ) : (
                         <span className="text-wa-text-muted italic">No messages yet</span>
                       )}

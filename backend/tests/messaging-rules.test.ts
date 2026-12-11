@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { ConversationType, MessageType, MESSAGE_EDIT_WINDOW_MINUTES } from '@messenger/shared';
+import { ConversationType, FriendRequestStatus, MessageType, MESSAGE_EDIT_WINDOW_MINUTES } from '@messenger/shared';
 import { messagesService } from '../src/modules/messages/messages.service.js';
+import { friendsService } from '../src/modules/friends/friends.service.js';
+import { conversationsService } from '../src/modules/conversations/conversations.service.js';
 import { prisma } from '../src/database/prisma.js';
 
 describe('Messaging & Relationship Rules', () => {
@@ -148,6 +150,88 @@ describe('Messaging & Relationship Rules', () => {
     const res = await messagesService.editMessage('user-1', 'msg-text-1', 'Updated text');
     expect(res.content).toBe('Updated text');
     expect(res.isEdited).toBe(true);
+  });
+
+  it('allows pending friend-request sender to message, blocks recipient reply until accepted, and enforces custom maxFriends limit', async () => {
+    // 1. Recipient with PENDING_RECEIVED cannot reply until accepting
+    vi.spyOn(prisma.conversationParticipant, 'findUnique').mockResolvedValueOnce({
+      conversationId: 'conv-req-1',
+      userId: 'recipient-1',
+      user: { profile: { displayName: 'Bob' } },
+      conversation: {
+        id: 'conv-req-1',
+        type: ConversationType.PRIVATE,
+        participants: [{ userId: 'sender-1' }, { userId: 'recipient-1' }],
+      },
+    } as any);
+    vi.spyOn(prisma.blockedUser, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendship, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendRequest, 'findFirst').mockResolvedValueOnce({
+      id: 'fr-1',
+      senderId: 'sender-1',
+      recipientId: 'recipient-1',
+      status: FriendRequestStatus.PENDING,
+    } as any);
+
+    await expect(
+      messagesService.sendMessage('recipient-1', {
+        conversationId: 'conv-req-1',
+        content: 'Trying to reply early',
+        clientGeneratedId: 'cid-1',
+      })
+    ).rejects.toThrow('Accept the friend request first to reply to this user');
+
+    // 2. Sender at custom friend limit (e.g. 5/5) cannot send messages to pending request
+    vi.spyOn(prisma.conversationParticipant, 'findUnique').mockResolvedValueOnce({
+      conversationId: 'conv-req-1',
+      userId: 'sender-1',
+      user: { profile: { displayName: 'Alice' } },
+      conversation: {
+        id: 'conv-req-1',
+        type: ConversationType.PRIVATE,
+        participants: [{ userId: 'sender-1' }, { userId: 'recipient-1' }],
+      },
+    } as any);
+    vi.spyOn(prisma.blockedUser, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendship, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendRequest, 'findFirst').mockResolvedValueOnce({
+      id: 'fr-1',
+      senderId: 'sender-1',
+      recipientId: 'recipient-1',
+      status: FriendRequestStatus.PENDING,
+    } as any);
+    vi.spyOn(prisma.user, 'findUnique').mockResolvedValueOnce({ maxFriends: 5 } as any);
+    vi.spyOn(prisma.friendship, 'count').mockResolvedValueOnce(5);
+
+    await expect(
+      messagesService.sendMessage('sender-1', {
+        conversationId: 'conv-req-1',
+        content: 'Over limit message',
+        clientGeneratedId: 'cid-2',
+      })
+    ).rejects.toThrow('You have reached your friend limit of 5 friends');
+
+    // 3. Sender at custom friend limit (e.g. 3/3) cannot send a new friend request
+    vi.spyOn(prisma.user, 'findUnique')
+      .mockResolvedValueOnce({ id: 'target-2', profile: null } as any)
+      .mockResolvedValueOnce({ maxFriends: 3 } as any);
+    vi.spyOn(prisma.blockedUser, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendship, 'count').mockResolvedValueOnce(3);
+
+    await expect(friendsService.sendFriendRequest('sender-1', 'target-2')).rejects.toThrow(
+      'You have reached your friend limit of 3 friends'
+    );
+
+    // 4. Pure stranger without friend request cannot create private conversation
+    vi.spyOn(prisma.user, 'findUnique').mockResolvedValueOnce({ id: 'stranger-2' } as any);
+    vi.spyOn(prisma.blockedUser, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.conversation, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendship, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendRequest, 'findFirst').mockResolvedValueOnce(null);
+
+    await expect(conversationsService.createPrivateConversation('stranger-1', 'stranger-2')).rejects.toThrow(
+      'You must send a friend request or be accepted friends to start a conversation'
+    );
   });
 });
 

@@ -260,8 +260,8 @@ export const AuthScreen: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-wa-bg-panel flex flex-col items-center justify-center p-4 select-none relative overflow-hidden">
-      {/* Background WhatsApp Accent Glow */}
-      <div className="w-full max-w-md bg-wa-bg-header border border-wa-border rounded-2xl p-8 relative z-10">
+      {/* Material You Tonal Surface Card */}
+      <div className="w-full max-w-md bg-wa-bg-header border border-wa-border/80 rounded-[28px] p-8 shadow-xl relative z-10">
         <div className="text-center mb-6">
           <BrandLogo variant="stacked" size={56} showTagline={true} />
         </div>
@@ -320,7 +320,7 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-wa-bg-active border border-wa-border hover:border-wa-green rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-wa-bg-active border border-wa-border/80 hover:border-wa-green rounded-2xl px-4 py-3 text-left flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg shrink-0">{selectedCountry.flag}</span>
@@ -340,7 +340,7 @@ export const AuthScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
-              <div className="flex items-center bg-wa-bg-active border border-wa-border focus-within:border-wa-green rounded-lg overflow-hidden transition-colors">
+              <div className="flex items-center bg-wa-bg-active border border-wa-border/80 focus-within:border-wa-green rounded-2xl overflow-hidden transition-colors">
                 <div className="px-3 py-2.5 text-sm font-mono font-medium text-wa-green border-r border-wa-border select-none bg-wa-bg-header/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>
@@ -377,7 +377,7 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter your password"
                   required
-                  className="w-full bg-wa-bg-active border border-wa-border focus:border-wa-green rounded-lg px-3.5 py-2.5 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none transition-colors"
+                  className="w-full bg-wa-bg-active border border-wa-border/80 focus:border-wa-green rounded-2xl px-4 py-3 pr-10 text-wa-text-primary placeholder-wa-text-secondary text-sm focus:outline-none transition-colors"
                 />
                 <button
                   type="button"
@@ -393,7 +393,7 @@ export const AuthScreen: React.FC = () => {
             <button
               type="submit"
               disabled={loading || nationalNumber.trim().length < 4 || !password}
-              className="w-full py-3 mt-2 bg-wa-green hover:bg-wa-green-dark text-white font-medium rounded-xl transition-colors flex items-center justify-center gap-2 disabled:opacity-40"
+              className="w-full py-3.5 mt-2 bg-wa-green hover:bg-wa-green-dark text-white font-semibold rounded-full shadow-sm transition-all flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {loading ? (
                 'Signing in...'
@@ -441,7 +441,7 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-wa-bg-active border border-wa-border hover:border-wa-green rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-wa-bg-active border border-wa-border/80 hover:border-wa-green rounded-2xl px-4 py-3 text-left flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg shrink-0">{selectedCountry.flag}</span>
@@ -461,7 +461,7 @@ export const AuthScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
-              <div className="flex items-center bg-wa-bg-active border border-wa-border focus-within:border-wa-green rounded-lg overflow-hidden transition-colors">
+              <div className="flex items-center bg-wa-bg-active border border-wa-border/80 focus-within:border-wa-green rounded-2xl overflow-hidden transition-colors">
                 <div className="px-3 py-2.5 text-sm font-mono font-medium text-wa-green border-r border-wa-border select-none bg-wa-bg-header/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>
@@ -650,7 +650,7 @@ export const AuthScreen: React.FC = () => {
                   setCountrySearch('');
                   setIsCountryModalOpen(true);
                 }}
-                className="w-full bg-wa-bg-active border border-wa-border hover:border-wa-green rounded-lg px-3.5 py-2.5 text-left flex items-center justify-between transition-colors group"
+                className="w-full bg-wa-bg-active border border-wa-border/80 hover:border-wa-green rounded-2xl px-4 py-3 text-left flex items-center justify-between transition-colors group"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-lg shrink-0">{selectedCountry.flag}</span>
@@ -670,7 +670,7 @@ export const AuthScreen: React.FC = () => {
               <label className="block text-xs font-semibold text-wa-text-secondary uppercase tracking-wider mb-1.5">
                 Phone Number
               </label>
-              <div className="flex items-center bg-wa-bg-active border border-wa-border focus-within:border-wa-green rounded-lg overflow-hidden transition-colors">
+              <div className="flex items-center bg-wa-bg-active border border-wa-border/80 focus-within:border-wa-green rounded-2xl overflow-hidden transition-colors">
                 <div className="px-3 py-2.5 text-sm font-mono font-medium text-wa-green border-r border-wa-border select-none bg-wa-bg-header/50 shrink-0">
                   {selectedCountry.dialCode}
                 </div>

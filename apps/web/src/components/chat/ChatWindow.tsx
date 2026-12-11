@@ -9,6 +9,7 @@ import {
   E2eeEnvelopePayload,
   MESSAGE_EDIT_WINDOW_MINUTES,
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
+  MAX_FRIENDS_LIMIT,
 } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -42,6 +43,10 @@ import {
   Square,
   Users,
   Maximize2,
+  UserPlus,
+  Ban,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
@@ -66,6 +71,7 @@ interface ChatWindowProps {
   onStarMessage: (messageId: string, starred: boolean) => Promise<void>;
   onForwardMessage: (targetConversationId: string, payload: E2eeEnvelopePayload, sourceMessage: Message) => Promise<void>;
   onConversationDeleted?: (conversationId: string) => void;
+  onRelationshipChanged?: () => void;
 }
 
 const DEFAULT_VOICE_BARS = [
@@ -715,6 +721,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onStarMessage,
   onForwardMessage,
   onConversationDeleted,
+  onRelationshipChanged,
 }) => {
   const { user, api } = useAuth();
   const { initiateAudioCall, initiateGroupAudioCall, socket } = useSocket();
@@ -766,6 +773,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     msg: Message;
     canDeleteForEveryone: boolean;
   } | null>(null);
+  const [relActionLoading, setRelActionLoading] = useState(false);
 
   useEffect(() => {
     const ticker = setInterval(() => setNowMs(Date.now()), 30000);
@@ -795,6 +803,13 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   const apiBaseUrl = (api.http.defaults.baseURL as string) || '';
   const isGroup = conversation?.type === ConversationType.GROUP;
   const otherParticipant = conversation?.participants.find((p) => p.userId !== user?.id);
+  const relationshipStatus = isGroup ? 'FRIENDS' : (conversation?.relationshipStatus || 'FRIENDS');
+  const isAcceptedFriend = isGroup || relationshipStatus === 'FRIENDS';
+  const isPendingReceived = !isGroup && relationshipStatus === 'PENDING_RECEIVED';
+  const isPendingSent = !isGroup && relationshipStatus === 'PENDING_SENT';
+  const userMaxFriends = user?.maxFriends ?? MAX_FRIENDS_LIMIT;
+  const isFriendLimitFull = (user?.friendCount ?? 0) >= userMaxFriends;
+  const canSendInChat = isAcceptedFriend || (isPendingSent && !isFriendLimitFull);
   const title = isGroup
     ? conversation?.name
     : otherParticipant?.user?.profile?.displayName || 'Friend';
@@ -802,6 +817,14 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     ? typingActivity
     : isGroup
     ? `${conversation?.participants.length} members`
+    : isPendingReceived
+    ? 'Friend request received'
+    : isPendingSent
+    ? 'Friend request pending'
+    : relationshipStatus === 'BLOCKED'
+    ? 'Blocked'
+    : relationshipStatus === 'REJECTED'
+    ? 'Request declined'
     : otherParticipant?.user?.profile?.isOnline
     ? 'online'
     : 'offline';
@@ -1178,6 +1201,71 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     }
   };
 
+  const handleAcceptRequest = async () => {
+    if (!conversation?.friendRequestId) return;
+    setRelActionLoading(true);
+    try {
+      await api.acceptFriendRequest(conversation.friendRequestId);
+      onRelationshipChanged?.();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to accept friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleDeclineRequest = async () => {
+    if (!conversation?.friendRequestId) return;
+    setRelActionLoading(true);
+    try {
+      await api.rejectFriendRequest(conversation.friendRequestId);
+      onRelationshipChanged?.();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to decline friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleCancelPendingRequest = async () => {
+    if (!conversation?.friendRequestId) return;
+    setRelActionLoading(true);
+    try {
+      await api.cancelFriendRequest(conversation.friendRequestId);
+      onRelationshipChanged?.();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to cancel friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleBlockOtherUser = async () => {
+    if (!otherParticipant) return;
+    setRelActionLoading(true);
+    try {
+      await api.blockUser(otherParticipant.userId);
+      onRelationshipChanged?.();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to block user');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleSendNewFriendRequest = async () => {
+    if (!otherParticipant) return;
+    setRelActionLoading(true);
+    try {
+      await api.sendFriendRequest(otherParticipant.userId);
+      onRelationshipChanged?.();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to send friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
   const openSafetyVerification = async () => {
     if (!user || !otherParticipant) return;
     setShowSafetyModal(true);
@@ -1197,7 +1285,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             <span className="font-light text-wa-green">messenger</span>
           </h2>
           <p className="text-[14px] text-wa-text-secondary leading-6 mb-8 max-w-sm">
-            {BRAND_CONFIG.tagline} Connect with up to 100 verified friends with X3DH + Double Ratchet E2EE, encrypted media, voice notes, and P2P/SFU calls.
+            {BRAND_CONFIG.tagline} Connect with up to {userMaxFriends} verified friends with X3DH + Double Ratchet E2EE, encrypted media, voice notes, and P2P/SFU calls.
           </p>
           <div className="flex items-center gap-2 text-xs text-wa-text-muted mt-8">
             <Lock className="w-3.5 h-3.5 text-wa-green" />
@@ -1213,7 +1301,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     <div
       onDragOver={(e) => {
         e.preventDefault();
-        if (!isDraggingFile) setIsDraggingFile(true);
+        if (canSendInChat && !isDraggingFile) setIsDraggingFile(true);
       }}
       onDragLeave={(e) => {
         if (e.currentTarget === e.target) setIsDraggingFile(false);
@@ -1221,6 +1309,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       onDrop={async (e) => {
         e.preventDefault();
         setIsDraggingFile(false);
+        if (!canSendInChat) return;
         const dropped = Array.from(e.dataTransfer?.files || []);
         if (dropped.length > 0) await uploadAndSendFiles(dropped);
       }}
@@ -1278,9 +1367,10 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         <div className="flex items-center gap-2 text-wa-text-secondary">
           {!isGroup && otherParticipant ? (
             <button
-              onClick={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
-              title="Voice call"
-              className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors"
+              onClick={() => isAcceptedFriend && initiateAudioCall(otherParticipant.userId, conversation.id)}
+              disabled={!isAcceptedFriend}
+              title={isAcceptedFriend ? 'Voice call' : 'Accept friend request to enable audio calls'}
+              className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
             >
               <Phone className="w-5 h-5" />
             </button>
@@ -1744,8 +1834,117 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
         </div>
       )}
 
-      {/* 4. Bottom Input Bar */}
-      <form onSubmit={handleSend} className="px-4 py-2.5 bg-wa-bg-header border-t border-wa-border flex items-center gap-2 shrink-0">
+      {/* Pending Outgoing Request Info Banner */}
+      {isPendingSent && !isFriendLimitFull && (
+        <div className="px-4 py-2 bg-wa-bg-header/90 border-t border-wa-border flex items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-2 text-wa-text-secondary min-w-0">
+            <Clock className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="truncate">
+              Friend request sent to <strong className="text-wa-text-primary">{title}</strong>. They can see your message(s) and reply once they accept.
+            </span>
+          </div>
+          {conversation?.friendRequestId && (
+            <button
+              type="button"
+              disabled={relActionLoading}
+              onClick={handleCancelPendingRequest}
+              className="px-2.5 py-1 rounded-full bg-wa-bg-active text-wa-text-secondary hover:text-rose-400 font-medium shrink-0 transition-colors"
+            >
+              Cancel Request
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 4. Material You Floating Pill Input Bar OR Friend Request Decision Banner */}
+      {isPendingReceived ? (
+        <div className="px-4 py-3.5 bg-wa-bg-header border-t border-wa-border flex flex-col gap-3 shrink-0">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-wa-text-primary flex items-center gap-2">
+                <UserPlus className="w-4 h-4 text-wa-green shrink-0" />
+                <span>{title} sent you a friend request</span>
+              </p>
+              <p className="text-xs text-wa-text-secondary mt-0.5">
+                Accept this request to reply to their messages and unlock audio calls.
+              </p>
+            </div>
+          </div>
+          {isFriendLimitFull && (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>
+                You reached your friend limit ({user?.friendCount}/{userMaxFriends}). Remove a friend or ask an admin to increase your limit before accepting.
+              </span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={relActionLoading || isFriendLimitFull || !conversation?.friendRequestId}
+              onClick={handleAcceptRequest}
+              className="px-5 py-2 rounded-full bg-wa-green hover:bg-wa-green-dark text-white text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+            >
+              <Check className="w-4 h-4" />
+              Accept Request
+            </button>
+            <button
+              type="button"
+              disabled={relActionLoading || !conversation?.friendRequestId}
+              onClick={handleDeclineRequest}
+              className="px-4 py-2 rounded-full bg-wa-bg-active hover:bg-wa-bg-hover text-wa-text-primary text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 transition-colors"
+            >
+              <X className="w-4 h-4" />
+              Decline
+            </button>
+            <button
+              type="button"
+              disabled={relActionLoading}
+              onClick={handleBlockOtherUser}
+              className="px-4 py-2 rounded-full bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs font-semibold flex items-center gap-1.5 disabled:opacity-40 transition-colors ml-auto"
+            >
+              <Ban className="w-3.5 h-3.5" />
+              Block
+            </button>
+          </div>
+        </div>
+      ) : !canSendInChat ? (
+        <div className="px-4 py-3.5 bg-wa-bg-header border-t border-wa-border flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 text-xs text-rose-300 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-400" />
+            <span>
+              {isPendingSent && isFriendLimitFull
+                ? `Friend limit reached (${user?.friendCount}/${userMaxFriends}). You cannot send messages to new people until you free a slot or an admin raises your limit.`
+                : relationshipStatus === 'REJECTED'
+                ? 'Friend request was declined. You cannot send messages in this chat.'
+                : relationshipStatus === 'BLOCKED'
+                ? 'Messaging is unavailable because this conversation is blocked.'
+                : `You are not friends with ${title}.`}
+            </span>
+          </div>
+          {isPendingSent && isFriendLimitFull && conversation?.friendRequestId ? (
+            <button
+              type="button"
+              disabled={relActionLoading}
+              onClick={handleCancelPendingRequest}
+              className="px-3.5 py-1.5 rounded-full bg-wa-bg-active text-wa-text-primary text-xs font-semibold hover:text-rose-400 transition-colors"
+            >
+              Cancel Request
+            </button>
+          ) : relationshipStatus === 'NONE' && !isFriendLimitFull ? (
+            <button
+              type="button"
+              disabled={relActionLoading}
+              onClick={handleSendNewFriendRequest}
+              className="px-4 py-1.5 rounded-full bg-wa-green hover:bg-wa-green-dark text-white text-xs font-semibold flex items-center gap-1.5 transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Add Friend
+            </button>
+          ) : null}
+        </div>
+      ) : (
+      <form onSubmit={handleSend} className="px-4 py-3 bg-wa-bg-chat flex items-center gap-2.5 shrink-0">
         <input
           type="file"
           multiple
@@ -1821,7 +2020,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
               <Paperclip className="w-6 h-6 rotate-45" />
             </button>
 
-            <div className="flex-1 bg-wa-bg-active border border-wa-border/80 focus-within:border-wa-green/60 rounded-xl px-4 py-2 flex items-center transition-colors">
+            <div className="flex-1 bg-wa-bg-header border border-wa-border/70 focus-within:border-wa-green/60 rounded-[28px] px-4 py-2.5 flex items-center shadow-sm transition-all">
               <input
                 ref={inputRef}
                 type="text"
@@ -1845,7 +2044,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             {inputText.trim() ? (
               <button
                 type="submit"
-                className="p-2.5 bg-wa-green hover:bg-wa-green-dark text-white rounded-full transition-colors shrink-0 flex items-center justify-center"
+                className="w-11 h-11 bg-wa-green hover:bg-wa-green-dark text-white rounded-full shadow-md transition-all shrink-0 flex items-center justify-center"
                 title="Send"
               >
                 <Send className="w-5 h-5 ml-0.5" />
@@ -1855,14 +2054,15 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                 type="button"
                 onClick={startVoiceRecording}
                 title="Record encrypted voice message"
-                className="p-2.5 text-wa-text-secondary hover:text-wa-green rounded-full transition-colors shrink-0"
+                className="w-11 h-11 bg-wa-bg-header border border-wa-border/70 text-wa-text-secondary hover:text-wa-green hover:border-wa-green/40 rounded-full transition-all shrink-0 flex items-center justify-center"
               >
-                <Mic className="w-6 h-6" />
+                <Mic className="w-5 h-5" />
               </button>
             )}
           </>
         )}
       </form>
+      )}
 
       {/* Forward Message Modal */}
       {forwardingPayload && (

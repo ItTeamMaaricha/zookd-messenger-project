@@ -19,7 +19,7 @@
   3. **Web Browser** (React 18 + Vite + TailwindCSS)
 
 ### 1.2 UI / UX Direction
-- **WhatsApp-Inspired UI & Appearance Preferences**: The UI across both Web and Mobile MUST look and feel like **WhatsApp** (defaulting to dark theme `#111b21` / `#202c33` and WhatsApp teal-green `#00a884` `emerald` accent, 3-column desktop web layout, clean message bubbles, delivery/read tick states, inline chat audio call button), while supporting user-selectable **System (Auto) / Dark / Light theme mode** (`themeMode`: `'DARK' | 'LIGHT' | 'SYSTEM'`) and **6 curated primary accent colors** (`primaryColor`: `'emerald' | 'ocean' | 'indigo' | 'violet' | 'rose' | 'amber'`) persisted on `UserProfile` via `PATCH /api/v1/users/me/appearance`.
+- **WhatsApp-Inspired UI & Appearance Preferences**: The UI across both Web and Mobile MUST look and feel like **WhatsApp** (defaulting to dark theme `#111b21` / `#202c33` and WhatsApp teal-green `#00a884` `emerald` accent, 3-column desktop web layout, clean message bubbles, delivery/read tick states, inline chat audio call button), while supporting user-selectable **System / Dark / Light theme mode** (`themeMode`: `'DARK' | 'LIGHT' | 'SYSTEM'`) and **12 curated primary accent colors** (`primaryColor`: `'emerald' | 'teal' | 'ocean' | 'sky' | 'indigo' | 'violet' | 'fuchsia' | 'pink' | 'rose' | 'coral' | 'amber' | 'slate'`) rendered as clean icon-only mode buttons and circular swatches (no mode/color names in UI), persisted on `UserProfile` via `PATCH /api/v1/users/me/appearance` and mirrored in `apps/admin` & `apps/website`.
   - *(Historical note: Yellow was briefly requested during early prototyping, then superseded by WhatsApp styling `#00a884` as the default primary accent).*
 - **Voice Calling UI Requirement**: Every private 1-on-1 chat header MUST include an accessible **Voice/Audio Call button** on both Web and Mobile.
 
@@ -36,12 +36,14 @@
   - **NO Video Calling feature** ("for now")
 
 ### 1.4 Privacy & Relationship Constraints
-1. **Strict 100-Friend Limit**:
-   - Every user account can have at most **100 accepted friends** (`MAX_FRIENDS_LIMIT = 100`).
-   - Enforced atomically inside PostgreSQL transactions on BOTH sender and recipient when accepting friend requests (preventing race conditions).
-2. **Facebook-Style Friendship Prerequisite**:
-   - Users **MUST** become accepted friends before they can create a 1-on-1 private conversation, send messages, or call each other.
-   - Strangers cannot message each other; enforced on both REST API and Socket.IO layers.
+1. **Editable Per-User Friend Limit (Default 100)**:
+   - Every user account defaults to **100 accepted friends** (`User.maxFriends = 100`, default `MAX_FRIENDS_LIMIT = 100`).
+   - Admins (`SUPER_ADMIN` / `ADMIN` with `users:limit`) can edit each user's individual `maxFriends` limit (`PATCH /api/v1/admin/users/:id/friend-limit`), synchronized in real time via `SOCKET_EVENTS.USER_FRIEND_LIMIT_UPDATED`.
+   - Enforced atomically inside PostgreSQL transactions on BOTH sender and recipient when accepting friend requests, AND enforced before adding new friends or sending messages to pending/non-friend users once `friendCount >= maxFriends`.
+2. **Friend-Request Message Flow & Friendship Prerequisite**:
+   - Strangers without any friendship or pending friend request cannot start a chat or message each other (`400` on REST & blocked on Socket.IO).
+   - Once User A sends a **Friend Request** (`PENDING`) to User B (and User A has not reached their `maxFriends` limit), User A can open the 1-on-1 chat and send message(s) so the chat immediately appears in both User A (`PENDING_SENT`) and User B (`PENDING_RECEIVED`) chat lists.
+   - Until User B **Accepts** the friend request, User B can read User A's messages and sees **Accept**, **Decline**, and **Block** controls inside the chat, while **replying and Audio Calling remain locked** until accepted. Once accepted, both become bidirectional friends and 2-way messaging + calling unlock immediately.
 
 ### 1.5 Authentication, Phone Identity & Password Flows
 - **Phone Number Root Identity (E.164)**:
@@ -156,7 +158,7 @@ Both `backend/prisma/seed.ts` (CLI reset+seed) and `backend/src/services/seed.se
 3. **Mandatory Documentation Synchronization on Every Change**:
    - **Whenever you make code, feature, bug-fix, UI, API, schema, or workflow changes, you MUST also update the corresponding project documentation in the same task**:
    - Update [`docs/IMPLEMENTATION_STATUS.md`](docs/IMPLEMENTATION_STATUS.md) after significant fixes, phases, or behavior changes.
-   - Update [`README.md`](README.md) and affected topic files in [`docs/`](docs/) (e.g., `messaging.md`, `messaging/REALTIME_MESSAGING.md`, `media-sharing.md`, `api-reference.md`, `theming.md`, `testing.md`) whenever routes, UI behavior, scripts, env vars, or workflows change.
+   - Update [`README.md`](README.md) and affected topic files in [`docs/`](docs/) (e.g., `ui-guidelines.md`, `theming.md`, `messaging.md`, `admin-panel.md`, `media-sharing.md`, `api-reference.md`, `testing.md`) whenever routes, UI behavior, scripts, env vars, or workflows change.
    - Keep [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md) and [`scripts/generate_user_guide_pdf.py`](scripts/generate_user_guide_pdf.py) updated (and regenerate [`docs/USER_GUIDE.pdf`](docs/USER_GUIDE.pdf) via `python3 scripts/generate_user_guide_pdf.py` / `python scripts/generate_user_guide_pdf.py` when `reportlab` is installed) whenever user-facing behavior changes.
    - Keep `AGENTS.md` updated whenever the project owner introduces new permanent rules, UX expectations, or architectural decisions.
 4. **Verification Gate**: After code changes, run relevant typechecks (`pnpm typecheck`), builds (`pnpm build`), Vitest suite (`pnpm test` — 9 test files / 37 tests), and live backend integration audits (`pnpm --filter @messenger/backend exec tsx tests/full-backend-audit.ts` and `pnpm --filter @messenger/backend exec tsx tests/modernized-e2e-audit.ts` against running backend) before reporting completion.

@@ -1,10 +1,65 @@
 import { prisma } from '../../database/prisma.js';
-import { ConversationType, SOCKET_EVENTS } from '@messenger/shared';
+import {
+  ConversationRelationshipStatus,
+  ConversationType,
+  FriendRequestStatus,
+  MAX_FRIENDS_LIMIT,
+  SOCKET_EVENTS,
+} from '@messenger/shared';
 import { storageService } from '../../services/storage.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
 import { canViewerSeePhoneNumber } from '../users/users.service.js';
 
 export class ConversationsService {
+  private resolvePrivateRelationship(
+    userId: string,
+    otherUserId: string | undefined,
+    myFriendIds: Set<string>,
+    blockedIds: Set<string>,
+    friendRequests: { id: string; senderId: string; recipientId: string; status: string }[]
+  ): {
+    relationshipStatus: ConversationRelationshipStatus;
+    friendRequestId: string | null;
+    friendRequestSenderId: string | null;
+  } {
+    if (!otherUserId) {
+      return { relationshipStatus: 'NONE', friendRequestId: null, friendRequestSenderId: null };
+    }
+    if (blockedIds.has(otherUserId)) {
+      return { relationshipStatus: 'BLOCKED', friendRequestId: null, friendRequestSenderId: null };
+    }
+    if (myFriendIds.has(otherUserId)) {
+      return { relationshipStatus: 'FRIENDS', friendRequestId: null, friendRequestSenderId: null };
+    }
+
+    const req = friendRequests.find(
+      (r) =>
+        (r.senderId === userId && r.recipientId === otherUserId) ||
+        (r.senderId === otherUserId && r.recipientId === userId)
+    );
+    if (!req) {
+      return { relationshipStatus: 'NONE', friendRequestId: null, friendRequestSenderId: null };
+    }
+
+    if (req.status === FriendRequestStatus.PENDING) {
+      return {
+        relationshipStatus: req.senderId === userId ? 'PENDING_SENT' : 'PENDING_RECEIVED',
+        friendRequestId: req.id,
+        friendRequestSenderId: req.senderId,
+      };
+    }
+
+    if (req.status === FriendRequestStatus.REJECTED) {
+      return {
+        relationshipStatus: 'REJECTED',
+        friendRequestId: req.id,
+        friendRequestSenderId: req.senderId,
+      };
+    }
+
+    return { relationshipStatus: 'NONE', friendRequestId: req.id, friendRequestSenderId: req.senderId };
+  }
+
   async getConversations(userId: string, includeArchived = false) {
     const participants = await prisma.conversationParticipant.findMany({
       where: {
@@ -42,19 +97,38 @@ export class ConversationsService {
       ],
     });
 
-    const myFriendIds = new Set(
-      (
-        await prisma.friendship.findMany({
-          where: { userId },
-          select: { friendId: true },
-        })
-      ).map((f) => f.friendId)
-    );
+    const [friendships, friendRequests, blocks] = await Promise.all([
+      prisma.friendship.findMany({
+        where: { userId },
+        select: { friendId: true },
+      }),
+      prisma.friendRequest.findMany({
+        where: { OR: [{ senderId: userId }, { recipientId: userId }] },
+        select: { id: true, senderId: true, recipientId: true, status: true },
+      }),
+      prisma.blockedUser.findMany({
+        where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+        select: { blockerId: true, blockedId: true },
+      }),
+    ]);
+
+    const myFriendIds = new Set(friendships.map((f) => f.friendId));
+    const blockedIds = new Set<string>();
+    for (const b of blocks) {
+      blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
+    }
 
     const results: any[] = [];
     for (const p of participants) {
       const conv = p.conversation;
       const lastMsg = conv.messages[0] || null;
+      const otherCp = conv.type === ConversationType.PRIVATE
+        ? conv.participants.find((cp) => cp.userId !== userId)
+        : undefined;
+      const rel =
+        conv.type === ConversationType.PRIVATE
+          ? this.resolvePrivateRelationship(userId, otherCp?.userId, myFriendIds, blockedIds, friendRequests)
+          : { relationshipStatus: 'FRIENDS' as const, friendRequestId: null, friendRequestSenderId: null };
 
       let unreadCount = 0;
       if (p.lastReadMessageId) {
@@ -96,6 +170,9 @@ export class ConversationsService {
         markedUnread: p.markedUnread,
         lastReadMessageId: p.lastReadMessageId,
         unreadCount: p.markedUnread ? Math.max(1, unreadCount) : unreadCount,
+        relationshipStatus: rel.relationshipStatus,
+        friendRequestId: rel.friendRequestId,
+        friendRequestSenderId: rel.friendRequestSenderId,
         participants: conv.participants.map((cp) => ({
           id: cp.id,
           conversationId: cp.conversationId,
@@ -173,14 +250,33 @@ export class ConversationsService {
     }
 
     const conv = participant.conversation;
-    const myFriendIds = new Set(
-      (
-        await prisma.friendship.findMany({
-          where: { userId },
-          select: { friendId: true },
-        })
-      ).map((f) => f.friendId)
-    );
+    const [friendships, friendRequests, blocks] = await Promise.all([
+      prisma.friendship.findMany({
+        where: { userId },
+        select: { friendId: true },
+      }),
+      prisma.friendRequest.findMany({
+        where: { OR: [{ senderId: userId }, { recipientId: userId }] },
+        select: { id: true, senderId: true, recipientId: true, status: true },
+      }),
+      prisma.blockedUser.findMany({
+        where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
+        select: { blockerId: true, blockedId: true },
+      }),
+    ]);
+
+    const myFriendIds = new Set(friendships.map((f) => f.friendId));
+    const blockedIds = new Set<string>();
+    for (const b of blocks) {
+      blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
+    }
+    const otherCp = conv.type === ConversationType.PRIVATE
+      ? conv.participants.find((cp) => cp.userId !== userId)
+      : undefined;
+    const rel =
+      conv.type === ConversationType.PRIVATE
+        ? this.resolvePrivateRelationship(userId, otherCp?.userId, myFriendIds, blockedIds, friendRequests)
+        : { relationshipStatus: 'FRIENDS' as const, friendRequestId: null, friendRequestSenderId: null };
 
     return {
       id: conv.id,
@@ -194,6 +290,9 @@ export class ConversationsService {
       isPinned: participant.isPinned,
       isMuted: participant.isMuted,
       markedUnread: participant.markedUnread,
+      relationshipStatus: rel.relationshipStatus,
+      friendRequestId: rel.friendRequestId,
+      friendRequestSenderId: rel.friendRequestSenderId,
       participants: conv.participants.map((cp) => ({
         id: cp.id,
         conversationId: cp.conversationId,
@@ -224,27 +323,36 @@ export class ConversationsService {
   }
 
   /**
-   * MANDATORY BUSINESS RULE:
-   * Users MUST be accepted friends before starting a private conversation!
+   * Allows starting or opening a private conversation between accepted friends
+   * OR participants with an active PENDING friend request (message request flow),
+   * while rejecting pure strangers and enforcing the user's editable maxFriends limit.
    */
   async createPrivateConversation(userId: string, recipientId: string) {
     if (userId === recipientId) {
       throw new Error('Cannot start conversation with yourself');
     }
 
-    // 1. Verify friendship
-    const isFriend = await prisma.friendship.findFirst({
-      where: {
-        userId,
-        friendId: recipientId,
-      },
+    const recipient = await prisma.user.findUnique({
+      where: { id: recipientId },
+      select: { id: true },
     });
-
-    if (!isFriend) {
-      throw new Error('You must be accepted friends with this user to start a conversation');
+    if (!recipient) {
+      throw new Error('User not found');
     }
 
-    // 2. Check if private conversation already exists between these 2 users
+    const isBlocked = await prisma.blockedUser.findFirst({
+      where: {
+        OR: [
+          { blockerId: userId, blockedId: recipientId },
+          { blockerId: recipientId, blockedId: userId },
+        ],
+      },
+    });
+    if (isBlocked) {
+      throw new Error('Cannot start conversation with this user');
+    }
+
+    // 1. Check if private conversation already exists between these 2 users
     const existing = await prisma.conversation.findFirst({
       where: {
         type: ConversationType.PRIVATE,
@@ -264,6 +372,43 @@ export class ConversationsService {
 
     if (existing) {
       return this.getConversation(userId, existing.id);
+    }
+
+    // 2. Verify accepted friendship OR pending friend request
+    const isFriend = await prisma.friendship.findFirst({
+      where: {
+        userId,
+        friendId: recipientId,
+      },
+    });
+
+    if (!isFriend) {
+      const pendingRequest = await prisma.friendRequest.findFirst({
+        where: {
+          status: FriendRequestStatus.PENDING,
+          OR: [
+            { senderId: userId, recipientId },
+            { senderId: recipientId, recipientId: userId },
+          ],
+        },
+      });
+
+      if (!pendingRequest) {
+        throw new Error('You must send a friend request or be accepted friends to start a conversation');
+      }
+
+      if (pendingRequest.senderId === userId) {
+        const [senderRecord, senderFriendCount] = await Promise.all([
+          prisma.user.findUnique({ where: { id: userId }, select: { maxFriends: true } }),
+          prisma.friendship.count({ where: { userId } }),
+        ]);
+        const maxLimit = senderRecord?.maxFriends ?? MAX_FRIENDS_LIMIT;
+        if (senderFriendCount >= maxLimit) {
+          throw new Error(
+            `You have reached your friend limit of ${maxLimit} friends. You cannot add new friends or message new people.`
+          );
+        }
+      }
     }
 
     // 3. Create conversation with both participants

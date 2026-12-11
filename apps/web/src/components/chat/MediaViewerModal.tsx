@@ -21,6 +21,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Search,
   Table,
   Volume2,
   VolumeX,
@@ -190,11 +191,13 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const [copiedText, setCopiedText] = useState(false);
   const [wrapText, setWrapText] = useState(true);
   const [tableViewMode, setTableViewMode] = useState(true);
+  const [docSearch, setDocSearch] = useState('');
 
   // Image transform state
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [isDraggingImage, setIsDraggingImage] = useState(false);
   const dragRef = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -202,6 +205,36 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     origX: 0,
     origY: 0,
   });
+  const touchRef = useRef<{
+    pinching: boolean;
+    startDist: number;
+    startZoom: number;
+    panning: boolean;
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    lastTap: number;
+  }>({
+    pinching: false,
+    startDist: 0,
+    startZoom: 1,
+    panning: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+    lastTap: 0,
+  });
+
+  const clampPan = (x: number, y: number, scale: number) => {
+    if (scale <= 1) return { x: 0, y: 0 };
+    const maxOffset = Math.max(120, (scale - 1) * 320);
+    return {
+      x: Math.max(-maxOffset, Math.min(maxOffset, x)),
+      y: Math.max(-maxOffset, Math.min(maxOffset, y)),
+    };
+  };
 
   // Custom Audio player state
   const audioElRef = useRef<HTMLAudioElement | null>(null);
@@ -217,6 +250,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const [videoRate, setVideoRate] = useState<1 | 1.5 | 2>(1);
   const [videoPos, setVideoPos] = useState(0);
   const [videoDur, setVideoDur] = useState(0);
+  const [videoBuffering, setVideoBuffering] = useState(false);
 
   const abortRef = useRef<AbortController | null>(null);
 
@@ -264,6 +298,8 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
     setVideoDur(0);
     setVideoRate(1);
     setVideoMuted(false);
+    setVideoBuffering(false);
+    setDocSearch('');
     setError(null);
     setTextPreview(null);
     setDecryptProgress(0);
@@ -621,6 +657,7 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             onWheel={handleImageWheel}
             onMouseDown={(e) => {
               if (zoom <= 1) return;
+              setIsDraggingImage(true);
               dragRef.current = {
                 active: true,
                 startX: e.clientX,
@@ -631,18 +668,78 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             }}
             onMouseMove={(e) => {
               if (!dragRef.current.active) return;
-              setPan({
-                x: dragRef.current.origX + (e.clientX - dragRef.current.startX),
-                y: dragRef.current.origY + (e.clientY - dragRef.current.startY),
-              });
+              setPan(
+                clampPan(
+                  dragRef.current.origX + (e.clientX - dragRef.current.startX),
+                  dragRef.current.origY + (e.clientY - dragRef.current.startY),
+                  zoom
+                )
+              );
             }}
             onMouseUp={() => {
               dragRef.current.active = false;
+              setIsDraggingImage(false);
             }}
             onMouseLeave={() => {
               dragRef.current.active = false;
+              setIsDraggingImage(false);
             }}
-            className="w-full h-full flex items-center justify-center overflow-hidden"
+            onTouchStart={(e) => {
+              if (e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                touchRef.current.pinching = true;
+                touchRef.current.panning = false;
+                touchRef.current.startDist = Math.hypot(dx, dy);
+                touchRef.current.startZoom = zoom;
+              } else if (e.touches.length === 1) {
+                const now = Date.now();
+                if (now - touchRef.current.lastTap < 280) {
+                  touchRef.current.lastTap = 0;
+                  setZoom((z) => {
+                    const next = z > 1.1 ? 1 : 2.5;
+                    if (next === 1) setPan({ x: 0, y: 0 });
+                    return next;
+                  });
+                  return;
+                }
+                touchRef.current.lastTap = now;
+                if (zoom > 1) {
+                  setIsDraggingImage(true);
+                  touchRef.current.panning = true;
+                  touchRef.current.startX = e.touches[0].clientX;
+                  touchRef.current.startY = e.touches[0].clientY;
+                  touchRef.current.origX = pan.x;
+                  touchRef.current.origY = pan.y;
+                }
+              }
+            }}
+            onTouchMove={(e) => {
+              if (touchRef.current.pinching && e.touches.length === 2) {
+                const dx = e.touches[0].clientX - e.touches[1].clientX;
+                const dy = e.touches[0].clientY - e.touches[1].clientY;
+                const dist = Math.hypot(dx, dy);
+                if (touchRef.current.startDist > 0) {
+                  const nextZoom = Math.max(1, Math.min(5, touchRef.current.startZoom * (dist / touchRef.current.startDist)));
+                  setZoom(Number(nextZoom.toFixed(2)));
+                  if (nextZoom <= 1.02) setPan({ x: 0, y: 0 });
+                }
+              } else if (touchRef.current.panning && e.touches.length === 1 && zoom > 1) {
+                setPan(
+                  clampPan(
+                    touchRef.current.origX + (e.touches[0].clientX - touchRef.current.startX),
+                    touchRef.current.origY + (e.touches[0].clientY - touchRef.current.startY),
+                    zoom
+                  )
+                );
+              }
+            }}
+            onTouchEnd={() => {
+              touchRef.current.pinching = false;
+              touchRef.current.panning = false;
+              setIsDraggingImage(false);
+            }}
+            className="w-full h-full flex items-center justify-center overflow-hidden touch-none select-none"
           >
             <img
               src={resolvedUrl}
@@ -650,14 +747,14 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               draggable={false}
               onDoubleClick={() => {
                 setZoom((z) => {
-                  const next = z === 1 ? 2 : 1;
+                  const next = z > 1.1 ? 1 : 2.5;
                   if (next === 1) setPan({ x: 0, y: 0 });
                   return next;
                 });
               }}
               style={{
                 transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom}) rotate(${rotation}deg)`,
-                transition: dragRef.current.active ? 'none' : 'transform 160ms ease',
+                transition: isDraggingImage ? 'none' : 'transform 140ms ease',
               }}
               className={`max-h-full max-w-full object-contain rounded-xl shadow-2xl ${
                 zoom > 1 ? 'cursor-grab active:cursor-grabbing' : 'cursor-zoom-in'
@@ -678,17 +775,29 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 playsInline
                 muted={videoMuted}
                 onClick={toggleVideoPlay}
-                onPlay={() => setVideoPlaying(true)}
+                onPlay={() => {
+                  setVideoPlaying(true);
+                  setVideoBuffering(false);
+                }}
                 onPause={() => setVideoPlaying(false)}
                 onEnded={() => setVideoPlaying(false)}
+                onWaiting={() => setVideoBuffering(true)}
+                onCanPlay={() => setVideoBuffering(false)}
+                onPlaying={() => setVideoBuffering(false)}
                 onLoadedMetadata={(e) => {
                   const d = e.currentTarget.duration;
                   if (isFinite(d)) setVideoDur(d);
+                  setVideoBuffering(false);
                 }}
                 onTimeUpdate={(e) => setVideoPos(e.currentTarget.currentTime)}
                 className="max-h-[68vh] w-full object-contain cursor-pointer"
               />
-              {!videoPlaying && (
+              {videoBuffering && (
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div className="w-10 h-10 border-2 border-wa-green border-t-transparent rounded-full animate-spin bg-black/50 p-1" />
+                </div>
+              )}
+              {!videoPlaying && !videoBuffering && (
                 <button
                   type="button"
                   onClick={toggleVideoPlay}
@@ -702,18 +811,24 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
             {/* Custom WhatsApp/Telegram Video Control Bar */}
             <div className="bg-[#0d1419]/95 border-t border-white/10 px-4 py-3 space-y-2">
-              <div
-                onClick={seekVideoByClick}
-                className="w-full h-2 rounded-full bg-white/15 cursor-pointer relative overflow-hidden group"
-                title="Seek video"
-              >
-                <div
-                  className="h-full bg-wa-green rounded-full transition-all duration-75"
-                  style={{ width: `${videoProgressRatio * 100}%` }}
-                />
-              </div>
+              <input
+                type="range"
+                min={0}
+                max={videoDur > 0 ? videoDur : 100}
+                step={0.1}
+                value={Math.min(videoPos, videoDur > 0 ? videoDur : 100)}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  if (videoElRef.current && videoDur > 0) {
+                    videoElRef.current.currentTime = next;
+                    setVideoPos(next);
+                  }
+                }}
+                className="w-full h-1.5 accent-[#00a884] cursor-pointer"
+                title="Scrub video"
+              />
               <div className="flex items-center justify-between gap-3 text-xs text-white">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={toggleVideoPlay}
@@ -721,6 +836,30 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                     title={videoPlaying ? 'Pause' : 'Play'}
                   >
                     {videoPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (videoElRef.current) {
+                        videoElRef.current.currentTime = Math.max(0, videoElRef.current.currentTime - 10);
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium"
+                    title="Back 10s"
+                  >
+                    -10s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (videoElRef.current) {
+                        videoElRef.current.currentTime = Math.min(videoDur || Infinity, videoElRef.current.currentTime + 10);
+                      }
+                    }}
+                    className="px-2 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium"
+                    title="Forward 10s"
+                  >
+                    +10s
                   </button>
                   <button
                     type="button"
@@ -928,6 +1067,16 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 </span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
+                <div className="relative hidden md:flex items-center">
+                  <Search className="w-3.5 h-3.5 text-white/40 absolute left-2.5 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={docSearch}
+                    onChange={(e) => setDocSearch(e.target.value)}
+                    placeholder="Find in file..."
+                    className="pl-7 pr-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-white placeholder-white/40 focus:border-wa-green/60 focus:outline-none w-36"
+                  />
+                </div>
                 {isCsv && csvRows.length > 0 && (
                   <button
                     type="button"
@@ -1007,18 +1156,27 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               </div>
             ) : (
               <div className="flex-1 overflow-auto p-4 font-mono text-xs md:text-[13px] leading-relaxed select-text">
-                {textPreview.split(/\r?\n/).map((line, i) => (
-                  <div key={i} className="flex gap-4 hover:bg-white/[0.03] px-1 rounded">
-                    <span className="w-10 text-right text-white/30 select-none shrink-0">{i + 1}</span>
-                    <span
-                      className={`text-white/90 flex-1 ${
-                        wrapText ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+                {textPreview.split(/\r?\n/).map((line, i) => {
+                  const q = docSearch.trim().toLowerCase();
+                  const isMatch = q.length > 0 && line.toLowerCase().includes(q);
+                  return (
+                    <div
+                      key={i}
+                      className={`flex gap-4 px-1 rounded ${
+                        isMatch ? 'bg-wa-green/20 border-l-2 border-wa-green' : 'hover:bg-white/[0.03]'
                       }`}
                     >
-                      {line || ' '}
-                    </span>
-                  </div>
-                ))}
+                      <span className="w-10 text-right text-white/30 select-none shrink-0">{i + 1}</span>
+                      <span
+                        className={`text-white/90 flex-1 ${
+                          wrapText ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+                        }`}
+                      >
+                        {line || ' '}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

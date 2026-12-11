@@ -512,8 +512,9 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                   onClose();
                   onStartCall();
                 }}
-                disabled={!!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary disabled:opacity-50 transition-colors"
+                disabled={!profileData?.isFriend || !!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
+                title={!profileData?.isFriend ? 'Accept friend request to enable audio calls' : 'Audio Call'}
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 <Phone className="w-4 h-4 text-wa-green" />
                 <span className="text-xs font-medium">Audio Call</span>

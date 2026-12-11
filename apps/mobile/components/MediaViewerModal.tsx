@@ -4,14 +4,17 @@ import {
   Image,
   Linking,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
   Share,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
+  useWindowDimensions,
 } from 'react-native';
 import { Audio, ResizeMode, Video } from 'expo-av';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -30,10 +33,12 @@ import {
   Film,
   Image as ImageIcon,
   Lock,
+  Maximize,
   Music,
   Pause,
   Play,
   RotateCw,
+  Search,
   Share2,
   Table,
   Volume2,
@@ -288,9 +293,120 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
   const [tableViewMode, setTableViewMode] = useState(true);
   const [copiedText, setCopiedText] = useState(false);
 
-  // Image controls
-  const [zoomed, setZoomed] = useState(false);
+  // Image interactive pinch/pan/zoom/rotate controls
+  const { width: winWidth, height: winHeight } = useWindowDimensions();
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [rotation, setRotation] = useState(0);
+  const [docSearch, setDocSearch] = useState('');
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
+  const gestureRef = useRef({
+    pinching: false,
+    startDist: 0,
+    startZoom: 1,
+    panning: false,
+    startX: 0,
+    startY: 0,
+    origX: 0,
+    origY: 0,
+    lastTap: 0,
+  });
+
+  const clampPan = (x: number, y: number, scale: number) => {
+    if (scale <= 1) return { x: 0, y: 0 };
+    const maxX = Math.max(80, ((winWidth * 0.9) * (scale - 1)) / 2 + 40);
+    const maxY = Math.max(80, ((winHeight * 0.65) * (scale - 1)) / 2 + 40);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  };
+
+  const applyZoom = (nextZoom: number) => {
+    const clamped = Math.max(1, Math.min(5, Number(nextZoom.toFixed(2))));
+    zoomRef.current = clamped;
+    setZoom(clamped);
+    if (clamped <= 1.02) {
+      panRef.current = { x: 0, y: 0 };
+      setPan({ x: 0, y: 0 });
+    } else {
+      const nextPan = clampPan(panRef.current.x, panRef.current.y, clamped);
+      panRef.current = nextPan;
+      setPan(nextPan);
+    }
+  };
+
+  const imagePanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: (_evt, g) =>
+          Math.abs(g.dx) > 2 || Math.abs(g.dy) > 2 || zoomRef.current > 1,
+        onPanResponderGrant: (evt) => {
+          const touches = evt.nativeEvent.touches || [];
+          if (touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            gestureRef.current.pinching = true;
+            gestureRef.current.panning = false;
+            gestureRef.current.startDist = Math.hypot(dx, dy);
+            gestureRef.current.startZoom = zoomRef.current;
+          } else {
+            const now = Date.now();
+            if (now - gestureRef.current.lastTap < 280) {
+              gestureRef.current.lastTap = 0;
+              applyZoom(zoomRef.current > 1.1 ? 1 : 2.5);
+              return;
+            }
+            gestureRef.current.lastTap = now;
+            if (zoomRef.current > 1 && touches[0]) {
+              gestureRef.current.panning = true;
+              gestureRef.current.startX = touches[0].pageX;
+              gestureRef.current.startY = touches[0].pageY;
+              gestureRef.current.origX = panRef.current.x;
+              gestureRef.current.origY = panRef.current.y;
+            }
+          }
+        },
+        onPanResponderMove: (evt, gestureState) => {
+          const touches = evt.nativeEvent.touches || [];
+          if (touches.length >= 2) {
+            const dx = touches[0].pageX - touches[1].pageX;
+            const dy = touches[0].pageY - touches[1].pageY;
+            const dist = Math.hypot(dx, dy);
+            if (!gestureRef.current.pinching || gestureRef.current.startDist <= 0) {
+              gestureRef.current.pinching = true;
+              gestureRef.current.startDist = dist;
+              gestureRef.current.startZoom = zoomRef.current;
+              return;
+            }
+            applyZoom(gestureRef.current.startZoom * (dist / gestureRef.current.startDist));
+          } else if (zoomRef.current > 1) {
+            const nextX =
+              touches[0] && gestureRef.current.panning
+                ? gestureRef.current.origX + (touches[0].pageX - gestureRef.current.startX)
+                : gestureRef.current.origX + gestureState.dx;
+            const nextY =
+              touches[0] && gestureRef.current.panning
+                ? gestureRef.current.origY + (touches[0].pageY - gestureRef.current.startY)
+                : gestureRef.current.origY + gestureState.dy;
+            const clamped = clampPan(nextX, nextY, zoomRef.current);
+            panRef.current = clamped;
+            setPan(clamped);
+          }
+        },
+        onPanResponderRelease: () => {
+          gestureRef.current.pinching = false;
+          gestureRef.current.panning = false;
+        },
+        onPanResponderTerminate: () => {
+          gestureRef.current.pinching = false;
+          gestureRef.current.panning = false;
+        },
+      }),
+    [winWidth, winHeight]
+  );
 
   // Custom Audio player state
   const [audioPlaying, setAudioPlaying] = useState(false);
@@ -360,8 +476,12 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
   useEffect(() => {
     stopAudioCleanup();
-    setZoomed(false);
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
     setRotation(0);
+    setDocSearch('');
     setError(null);
     setTextPreview(null);
     setPdfInfo(null);
@@ -714,22 +834,35 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
             {isImage && resolvedUri ? (
               <>
                 <TouchableOpacity
-                  onPress={() => setZoomed((z) => !z)}
+                  onPress={() => applyZoom(zoom - 0.5)}
                   style={styles.iconBtn}
-                  accessibilityLabel="Toggle zoom"
+                  accessibilityLabel="Zoom out"
                 >
-                  {zoomed ? (
-                    <ZoomOut color="#e9edef" size={19} />
-                  ) : (
-                    <ZoomIn color="#e9edef" size={19} />
-                  )}
+                  <ZoomOut color="#e9edef" size={18} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => {
+                    applyZoom(1);
+                    setRotation(0);
+                  }}
+                  style={styles.zoomPctPill}
+                  accessibilityLabel="Reset zoom"
+                >
+                  <Text style={styles.zoomPctText}>{Math.round(zoom * 100)}%</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => applyZoom(zoom + 0.5)}
+                  style={styles.iconBtn}
+                  accessibilityLabel="Zoom in"
+                >
+                  <ZoomIn color="#e9edef" size={18} />
                 </TouchableOpacity>
                 <TouchableOpacity
                   onPress={() => setRotation((r) => (r + 90) % 360)}
                   style={styles.iconBtn}
                   accessibilityLabel="Rotate 90 degrees"
                 >
-                  <RotateCw color="#e9edef" size={19} />
+                  <RotateCw color="#e9edef" size={18} />
                 </TouchableOpacity>
               </>
             ) : null}
@@ -784,25 +917,39 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               <Text style={{ color: '#fb7185', fontSize: 14, textAlign: 'center' }}>{error}</Text>
             </Pressable>
           ) : !resolvedUri ? null : isImage ? (
-            <Pressable onPress={() => {}} style={styles.imageStage}>
-              <ScrollView
-                contentContainerStyle={styles.imageScroll}
-                maximumZoomScale={4}
-                minimumZoomScale={1}
-                centerContent
-              >
-                <TouchableOpacity activeOpacity={0.95} onPress={() => setZoomed((z) => !z)}>
-                  <Image
-                    source={{ uri: resolvedUri }}
-                    style={[
-                      zoomed ? styles.imageZoomed : styles.imageFit,
-                      { transform: [{ rotate: `${rotation}deg` }] },
-                    ]}
-                    resizeMode="contain"
-                  />
-                </TouchableOpacity>
-              </ScrollView>
-            </Pressable>
+            <View
+              style={styles.imageStage}
+              {...imagePanResponder.panHandlers}
+              {...(Platform.OS === 'web'
+                ? ({
+                    onWheel: (e: any) => {
+                      e.preventDefault?.();
+                      const delta = e.deltaY < 0 ? 0.3 : -0.3;
+                      applyZoom(zoomRef.current + delta);
+                    },
+                  } as any)
+                : {})}
+            >
+              <Image
+                source={{ uri: resolvedUri }}
+                style={[
+                  {
+                    width: Math.min(winWidth * 0.9, 520),
+                    height: Math.min(winHeight * 0.65, 620),
+                    transform: [
+                      { translateX: pan.x },
+                      { translateY: pan.y },
+                      { scale: zoom },
+                      { rotate: `${rotation}deg` },
+                    ],
+                  },
+                ]}
+                resizeMode="contain"
+              />
+              {zoom <= 1.05 ? (
+                <Text style={styles.gestureHint}>Pinch or double-tap to zoom • Drag when zoomed</Text>
+              ) : null}
+            </View>
           ) : isVideo ? (
             <Pressable onPress={() => {}} style={styles.videoDialogCard}>
               <View style={styles.videoFrame}>
@@ -860,9 +1007,15 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
 
               {/* Custom Video Control Footer inside Modal Dialog */}
               <View style={styles.videoControlsBar}>
-                <Pressable
+                <View
                   onLayout={(e) => setVideoTrackWidth(Math.max(120, e.nativeEvent.layout.width))}
-                  onPress={(e) => {
+                  onStartShouldSetResponder={() => true}
+                  onMoveShouldSetResponder={() => true}
+                  onResponderGrant={(e) => {
+                    const ratio = (e.nativeEvent.locationX || 0) / Math.max(1, videoTrackWidth);
+                    handleSeekVideoRatio(ratio);
+                  }}
+                  onResponderMove={(e) => {
                     const ratio = (e.nativeEvent.locationX || 0) / Math.max(1, videoTrackWidth);
                     handleSeekVideoRatio(ratio);
                   }}
@@ -876,16 +1029,34 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                       ]}
                     />
                   </View>
-                </Pressable>
+                </View>
 
                 <View style={styles.videoActionsRow}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <TouchableOpacity onPress={handleToggleVideoPlay} style={styles.miniControlBtn}>
                       {videoPlaying ? (
                         <Pause color="#ffffff" size={16} />
                       ) : (
                         <Play color="#ffffff" size={16} />
                       )}
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        const target = Math.max(0, videoPosSec - 10);
+                        handleSeekVideoRatio(videoDurSec > 0 ? target / videoDurSec : 0);
+                      }}
+                      style={styles.skipBtn}
+                    >
+                      <Text style={styles.skipBtnText}>-10s</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        const target = Math.min(videoDurSec || 0, videoPosSec + 10);
+                        handleSeekVideoRatio(videoDurSec > 0 ? target / videoDurSec : 0);
+                      }}
+                      style={styles.skipBtn}
+                    >
+                      <Text style={styles.skipBtnText}>+10s</Text>
                     </TouchableOpacity>
                     <TouchableOpacity onPress={handleToggleVideoMute} style={styles.miniControlBtn}>
                       {videoMuted ? (
@@ -899,12 +1070,26 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                     </Text>
                   </View>
 
-                  <TouchableOpacity
-                    onPress={handleCycleVideoRate}
-                    style={[styles.rateBtn, { borderColor: `${palette.primaryColor.primary}66` }]}
-                  >
-                    <Text style={styles.rateText}>{videoRate}x</Text>
-                  </TouchableOpacity>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <TouchableOpacity
+                      onPress={handleCycleVideoRate}
+                      style={[styles.rateBtn, { borderColor: `${palette.primaryColor.primary}66` }]}
+                    >
+                      <Text style={styles.rateText}>{videoRate}x</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      onPress={() => {
+                        if (Platform.OS === 'web') {
+                          webVideoRef.current?.requestFullscreen?.().catch(() => {});
+                        } else {
+                          (videoRef.current as any)?.presentFullscreenPlayer?.().catch?.(() => {});
+                        }
+                      }}
+                      style={styles.miniControlBtn}
+                    >
+                      <Maximize color="#ffffff" size={15} />
+                    </TouchableOpacity>
+                  </View>
                 </View>
               </View>
             </Pressable>
@@ -988,7 +1173,13 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                     {currentItem.fileName}
                   </Text>
                 </View>
-                <Text style={styles.fileMeta}>{formatFileSize(currentItem.fileSize)}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Text style={styles.fileMeta}>{formatFileSize(currentItem.fileSize)}</Text>
+                  <TouchableOpacity onPress={handleShareOrOpen} style={styles.docToolBtn}>
+                    <ExternalLink color="#e9edef" size={14} />
+                    <Text style={styles.docToolBtnText}>Open</Text>
+                  </TouchableOpacity>
+                </View>
               </View>
               {React.createElement('iframe', {
                 src: resolvedUri,
@@ -1041,6 +1232,17 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 </View>
               </View>
 
+              <View style={styles.docSearchBar}>
+                <Search color="#8696a0" size={14} />
+                <TextInput
+                  value={docSearch}
+                  onChangeText={setDocSearch}
+                  placeholder="Find in document..."
+                  placeholderTextColor="#8696a0"
+                  style={styles.docSearchInput}
+                />
+              </View>
+
               {isCsv && tableViewMode && csvRows.length > 0 ? (
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 10 }}>
                   <ScrollView horizontal showsHorizontalScrollIndicator>
@@ -1072,14 +1274,24 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
                 <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 12 }}>
                   <ScrollView horizontal={!wrapText}>
                     <View style={{ minWidth: '100%' }}>
-                      {textPreview.split(/\r?\n/).map((line, i) => (
-                        <View key={i} style={styles.codeLineRow}>
-                          <Text style={styles.lineNumText}>{i + 1}</Text>
-                          <Text style={styles.textDocContent} selectable>
-                            {line || ' '}
-                          </Text>
-                        </View>
-                      ))}
+                      {textPreview.split(/\r?\n/).map((line, i) => {
+                        const q = docSearch.trim().toLowerCase();
+                        const isMatch = q.length > 0 && line.toLowerCase().includes(q);
+                        return (
+                          <View
+                            key={i}
+                            style={[
+                              styles.codeLineRow,
+                              isMatch && { backgroundColor: `${palette.primaryColor.primary}25`, borderRadius: 4 },
+                            ]}
+                          >
+                            <Text style={styles.lineNumText}>{i + 1}</Text>
+                            <Text style={styles.textDocContent} selectable>
+                              {line || ' '}
+                            </Text>
+                          </View>
+                        );
+                      })}
                     </View>
                   </ScrollView>
                 </ScrollView>
@@ -1278,10 +1490,36 @@ const createStyles = (palette: ThemePalette) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    imageStage: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center' },
-    imageScroll: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', width: '100%' },
-    imageFit: { width: 340, height: 520, maxWidth: '100%' },
-    imageZoomed: { width: 640, height: 860 },
+    imageStage: { flex: 1, width: '100%', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' },
+    zoomPctPill: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: 'rgba(255,255,255,0.08)',
+    },
+    zoomPctText: { color: '#e9edef', fontSize: 11, fontFamily: 'monospace', fontWeight: '600' },
+    gestureHint: {
+      position: 'absolute',
+      bottom: 8,
+      backgroundColor: 'rgba(0,0,0,0.55)',
+      color: '#cbd5e1',
+      fontSize: 11,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 999,
+      overflow: 'hidden',
+    },
+    docSearchBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      backgroundColor: '#0f181e',
+      borderBottomWidth: 1,
+      borderBottomColor: 'rgba(255,255,255,0.06)',
+    },
+    docSearchInput: { flex: 1, color: '#e9edef', fontSize: 12, paddingVertical: 2 },
     videoDialogCard: {
       width: '100%',
       maxWidth: 480,

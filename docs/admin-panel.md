@@ -2,6 +2,8 @@
 
 The Zookd Messenger Admin Panel is a standalone **Next.js 15 (App Router)** web application running on port **`3001`** (`pnpm dev:admin`), backed by `/api/v1/admin/*` and real-time Socket.IO log streaming (`admin:log`).
 
+> **UI/UX Architecture & Component System**: Follow [`docs/ui-guidelines.md`](ui-guidelines.md) for all component architecture, CVA component variants, `<DataTable>`, `<FilterBar>`, `<Dialog>`/`<ConfirmDialog>`, `<StatusBadge>`, and `<AdminShell>` layout rules, and [`docs/theming.md`](theming.md) for centralized theme tokens.
+
 ## Multi-User & Multi-Role RBAC
 Defined in `packages/shared/src/constants/admin.ts` (`ADMIN_ROLE_PERMISSIONS`) and enforced on both backend middleware (`requireAdminAuth`, `requireAdminPermission`) and frontend navigation:
 

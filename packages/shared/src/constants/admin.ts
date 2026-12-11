@@ -10,6 +10,7 @@ export type AdminPermission =
   | 'overview:read'
   | 'users:read'
   | 'users:suspend'
+  | 'users:limit'
   | 'users:sessions'
   | 'users:delete'
   | 'conversations:read'
@@ -36,6 +37,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'overview:read',
     'users:read',
     'users:suspend',
+    'users:limit',
     'users:sessions',
     'users:delete',
     'conversations:read',
@@ -61,6 +63,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'overview:read',
     'users:read',
     'users:suspend',
+    'users:limit',
     'users:sessions',
     'users:delete',
     'conversations:read',
@@ -84,6 +87,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'overview:read',
     'users:read',
     'users:suspend',
+    'users:limit',
     'users:sessions',
     'conversations:read',
     'conversations:moderate',

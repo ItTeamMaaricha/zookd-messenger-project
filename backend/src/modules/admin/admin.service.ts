@@ -246,6 +246,7 @@ export class AdminService {
           phoneNumber: true,
           isSuspended: true,
           suspendedReason: true,
+          maxFriends: true,
           createdAt: true,
           profile: {
             select: {
@@ -284,6 +285,7 @@ export class AdminService {
         phoneNumber: true,
         isSuspended: true,
         suspendedReason: true,
+        maxFriends: true,
         createdAt: true,
         updatedAt: true,
         profile: true,
@@ -359,6 +361,47 @@ export class AdminService {
     SocketServer.getInstance()?.evictUser(userId);
     await this.recordAudit(actor, 'USER_SESSIONS_REVOKED', 'User', userId, { deletedSessions: res.count }, ip);
     return { deletedSessions: res.count };
+  }
+
+  async updateUserFriendLimit(actor: AuthenticatedAdmin, userId: string, maxFriends: number, ip?: string) {
+    const parsed = Math.floor(Number(maxFriends));
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+      throw new Error('Friend limit must be an integer between 0 and 10,000');
+    }
+
+    const existing = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, phoneNumber: true, maxFriends: true },
+    });
+    if (!existing) {
+      throw new Error('User not found');
+    }
+
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: { maxFriends: parsed },
+      select: { id: true, phoneNumber: true, maxFriends: true },
+    });
+
+    SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.USER_FRIEND_LIMIT_UPDATED, {
+      userId,
+      maxFriends: updated.maxFriends,
+    });
+
+    await this.recordAudit(
+      actor,
+      'USER_FRIEND_LIMIT_UPDATED',
+      'User',
+      userId,
+      {
+        phoneNumber: updated.phoneNumber,
+        previousLimit: existing.maxFriends,
+        newLimit: updated.maxFriends,
+      },
+      ip
+    );
+
+    return updated;
   }
 
   async deleteUserPermanently(actor: AuthenticatedAdmin, userId: string, ip?: string) {

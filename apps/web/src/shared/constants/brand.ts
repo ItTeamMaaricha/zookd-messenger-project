@@ -72,11 +72,17 @@ export const resolveThemeMode = (
 
 export type PrimaryColorId =
   | 'emerald'
+  | 'teal'
   | 'ocean'
+  | 'sky'
   | 'indigo'
   | 'violet'
+  | 'fuchsia'
+  | 'pink'
   | 'rose'
-  | 'amber';
+  | 'coral'
+  | 'amber'
+  | 'slate';
 
 export interface PrimaryColorOption {
   id: PrimaryColorId;
@@ -112,6 +118,20 @@ export const THEME_PRIMARY_COLORS: PrimaryColorOption[] = [
     bubbleOutLightRgb: '217 253 211',
   },
   {
+    id: 'teal',
+    label: 'Deep Teal',
+    primary: '#0d9488',
+    primaryRgb: '13 148 136',
+    primaryDark: '#0f766e',
+    primaryDarkRgb: '15 118 110',
+    primaryLight: '#2dd4bf',
+    primaryLightRgb: '45 212 191',
+    bubbleOutDark: '#115e59',
+    bubbleOutDarkRgb: '17 94 89',
+    bubbleOutLight: '#ccfbf1',
+    bubbleOutLightRgb: '204 251 241',
+  },
+  {
     id: 'ocean',
     label: 'Ocean Blue',
     primary: '#0284c7',
@@ -124,6 +144,20 @@ export const THEME_PRIMARY_COLORS: PrimaryColorOption[] = [
     bubbleOutDarkRgb: '12 74 110',
     bubbleOutLight: '#dbeafe',
     bubbleOutLightRgb: '219 234 254',
+  },
+  {
+    id: 'sky',
+    label: 'Sky Cyan',
+    primary: '#0ea5e9',
+    primaryRgb: '14 165 233',
+    primaryDark: '#0284c7',
+    primaryDarkRgb: '2 132 199',
+    primaryLight: '#7dd3fc',
+    primaryLightRgb: '125 211 252',
+    bubbleOutDark: '#075985',
+    bubbleOutDarkRgb: '7 89 133',
+    bubbleOutLight: '#e0f2fe',
+    bubbleOutLightRgb: '224 242 254',
   },
   {
     id: 'indigo',
@@ -154,6 +188,34 @@ export const THEME_PRIMARY_COLORS: PrimaryColorOption[] = [
     bubbleOutLightRgb: '243 232 255',
   },
   {
+    id: 'fuchsia',
+    label: 'Vibrant Fuchsia',
+    primary: '#c026d3',
+    primaryRgb: '192 38 211',
+    primaryDark: '#a21caf',
+    primaryDarkRgb: '162 28 175',
+    primaryLight: '#e879f9',
+    primaryLightRgb: '232 121 249',
+    bubbleOutDark: '#701a75',
+    bubbleOutDarkRgb: '112 26 117',
+    bubbleOutLight: '#fae8ff',
+    bubbleOutLightRgb: '250 232 255',
+  },
+  {
+    id: 'pink',
+    label: 'Blossom Pink',
+    primary: '#ec4899',
+    primaryRgb: '236 72 153',
+    primaryDark: '#db2777',
+    primaryDarkRgb: '219 39 119',
+    primaryLight: '#f472b6',
+    primaryLightRgb: '244 114 182',
+    bubbleOutDark: '#831843',
+    bubbleOutDarkRgb: '131 24 67',
+    bubbleOutLight: '#fce7f3',
+    bubbleOutLightRgb: '252 231 243',
+  },
+  {
     id: 'rose',
     label: 'Crimson Rose',
     primary: '#e11d48',
@@ -168,6 +230,20 @@ export const THEME_PRIMARY_COLORS: PrimaryColorOption[] = [
     bubbleOutLightRgb: '255 228 230',
   },
   {
+    id: 'coral',
+    label: 'Sunset Coral',
+    primary: '#f97316',
+    primaryRgb: '249 115 22',
+    primaryDark: '#ea580c',
+    primaryDarkRgb: '234 88 12',
+    primaryLight: '#fb923c',
+    primaryLightRgb: '251 146 60',
+    bubbleOutDark: '#7c2d12',
+    bubbleOutDarkRgb: '124 45 18',
+    bubbleOutLight: '#ffedd5',
+    bubbleOutLightRgb: '255 237 213',
+  },
+  {
     id: 'amber',
     label: 'Warm Amber',
     primary: '#d97706',
@@ -180,6 +256,20 @@ export const THEME_PRIMARY_COLORS: PrimaryColorOption[] = [
     bubbleOutDarkRgb: '120 53 15',
     bubbleOutLight: '#fef3c7',
     bubbleOutLightRgb: '254 243 199',
+  },
+  {
+    id: 'slate',
+    label: 'Graphite Slate',
+    primary: '#64748b',
+    primaryRgb: '100 116 139',
+    primaryDark: '#475569',
+    primaryDarkRgb: '71 85 105',
+    primaryLight: '#94a3b8',
+    primaryLightRgb: '148 163 184',
+    bubbleOutDark: '#334155',
+    bubbleOutDarkRgb: '51 65 85',
+    bubbleOutLight: '#e2e8f0',
+    bubbleOutLightRgb: '226 232 240',
   },
 ];
 
@@ -228,20 +318,20 @@ export const getThemePalette = (
       resolvedMode,
       isDark: true,
       primaryColor: color,
-      bgPanel: '#111b21',
-      bgChat: '#0b141a',
-      bgHeader: '#202c33',
-      bgActive: '#2a3942',
-      bgHover: '#202c33',
-      bgInput: '#2a3942',
-      bubbleIn: '#202c33',
+      bgPanel: '#131c22',
+      bgChat: '#0d1419',
+      bgHeader: '#1b262e',
+      bgActive: '#263540',
+      bgHover: '#1f2c35',
+      bgInput: '#23313b',
+      bubbleIn: '#1c2730',
       bubbleOut: color.bubbleOutDark,
       bubbleOutText: '#e9edef',
       bubbleOutMuted: 'rgba(255, 255, 255, 0.65)',
       textPrimary: '#e9edef',
-      textSecondary: '#8696a0',
-      textMuted: '#667781',
-      border: '#26343d',
+      textSecondary: '#94a3ad',
+      textMuted: '#6f7f89',
+      border: '#283640',
       blueCheck: '#53bdeb',
     };
   }
@@ -251,12 +341,12 @@ export const getThemePalette = (
     resolvedMode,
     isDark: false,
     primaryColor: color,
-    bgPanel: '#ffffff',
-    bgChat: '#f4f6f8',
-    bgHeader: '#f8fafc',
-    bgActive: '#eef2f5',
-    bgHover: '#f1f5f9',
-    bgInput: '#ffffff',
+    bgPanel: '#fbfcfd',
+    bgChat: '#f2f5f7',
+    bgHeader: '#f6f8fa',
+    bgActive: '#e3eaef',
+    bgHover: '#edf2f6',
+    bgInput: '#eef3f6',
     bubbleIn: '#ffffff',
     bubbleOut: color.bubbleOutLight,
     bubbleOutText: '#111b21',
@@ -264,7 +354,7 @@ export const getThemePalette = (
     textPrimary: '#111b21',
     textSecondary: '#54656f',
     textMuted: '#667781',
-    border: '#e2e8f0',
+    border: '#dfe6ec',
     blueCheck: '#53bdeb',
   };
 };

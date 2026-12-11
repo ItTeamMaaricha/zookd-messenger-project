@@ -1,20 +1,29 @@
 import { prisma } from '../../database/prisma.js';
-import { MAX_FRIENDS_LIMIT, FriendRequestStatus } from '@messenger/shared';
+import { MAX_FRIENDS_LIMIT, FriendRequestStatus, SOCKET_EVENTS } from '@messenger/shared';
 import { canViewerSeePhoneNumber } from '../users/users.service.js';
+import { SocketServer } from '../../sockets/socket.server.js';
 
 export class FriendsService {
   async getFriends(userId: string) {
-    const friendships = await prisma.friendship.findMany({
-      where: { userId },
-      include: {
-        friend: {
-          include: {
-            profile: true,
+    const [currentUser, friendships] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: userId },
+        select: { maxFriends: true },
+      }),
+      prisma.friendship.findMany({
+        where: { userId },
+        include: {
+          friend: {
+            include: {
+              profile: true,
+            },
           },
         },
-      },
-      orderBy: { createdAt: 'desc' },
-    });
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const maxLimit = currentUser?.maxFriends ?? MAX_FRIENDS_LIMIT;
 
     return {
       friends: friendships.map((f) => {
@@ -39,7 +48,7 @@ export class FriendsService {
         };
       }),
       count: friendships.length,
-      maxLimit: MAX_FRIENDS_LIMIT,
+      maxLimit,
     };
   }
 
@@ -70,12 +79,16 @@ export class FriendsService {
       throw new Error('Cannot send friend request to this user');
     }
 
-    // Check sender current friend count
-    const senderFriendCount = await prisma.friendship.count({
-      where: { userId: senderId },
-    });
-    if (senderFriendCount >= MAX_FRIENDS_LIMIT) {
-      throw new Error(`You have reached the maximum limit of ${MAX_FRIENDS_LIMIT} friends`);
+    // Check sender current friend count against editable maxFriends limit
+    const [senderUser, senderFriendCount] = await Promise.all([
+      prisma.user.findUnique({ where: { id: senderId }, select: { maxFriends: true } }),
+      prisma.friendship.count({ where: { userId: senderId } }),
+    ]);
+    const senderMaxFriends = senderUser?.maxFriends ?? MAX_FRIENDS_LIMIT;
+    if (senderFriendCount >= senderMaxFriends) {
+      throw new Error(
+        `You have reached your friend limit of ${senderMaxFriends} friends. You cannot add new friends or message new people.`
+      );
     }
 
     // Check if already friends
@@ -112,19 +125,34 @@ export class FriendsService {
         status: FriendRequestStatus.PENDING,
       },
       include: {
+        sender: { include: { profile: true } },
         recipient: { include: { profile: true } },
       },
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(recipientId, SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, {
+        requestId: request.id,
+        senderId,
+        recipientId,
+      });
+      socketServer.emitToUser(senderId, SOCKET_EVENTS.FRIEND_REQUEST_SENT, {
+        requestId: request.id,
+        senderId,
+        recipientId,
+      });
+    }
 
     return request;
   }
 
   /**
-   * ATOMIC 100-FRIEND LIMIT ENFORCEMENT
-   * Checks both users' friend limits in a strict database transaction.
+   * ATOMIC FRIEND LIMIT ENFORCEMENT
+   * Checks both users' editable friend limits in a strict database transaction.
    */
   async acceptFriendRequest(currentUserId: string, requestId: string) {
-    return prisma.$transaction(async (tx) => {
+    const result = await prisma.$transaction(async (tx) => {
       const request = await tx.friendRequest.findUnique({
         where: { id: requestId },
         include: {
@@ -145,25 +173,43 @@ export class FriendsService {
         throw new Error('Friend request has already been accepted');
       }
 
+      if (request.status !== FriendRequestStatus.PENDING) {
+        throw new Error('This friend request is no longer pending');
+      }
+
       const { senderId, recipientId } = request;
 
+      const blocked = await tx.blockedUser.findFirst({
+        where: {
+          OR: [
+            { blockerId: senderId, blockedId: recipientId },
+            { blockerId: recipientId, blockedId: senderId },
+          ],
+        },
+      });
+      if (blocked) {
+        throw new Error('Cannot accept friend request due to a block');
+      }
+
       // 1. Atomically verify recipient (current user) friend capacity
+      const recipientLimit = request.recipient?.maxFriends ?? MAX_FRIENDS_LIMIT;
       const recipientCount = await tx.friendship.count({
         where: { userId: recipientId },
       });
-      if (recipientCount >= MAX_FRIENDS_LIMIT) {
+      if (recipientCount >= recipientLimit) {
         throw new Error(
-          `You have reached the maximum limit of ${MAX_FRIENDS_LIMIT} friends. Remove a friend to accept new ones.`
+          `You have reached your maximum limit of ${recipientLimit} friends. Remove a friend to accept new ones.`
         );
       }
 
       // 2. Atomically verify sender friend capacity
+      const senderLimit = request.sender?.maxFriends ?? MAX_FRIENDS_LIMIT;
       const senderCount = await tx.friendship.count({
         where: { userId: senderId },
       });
-      if (senderCount >= MAX_FRIENDS_LIMIT) {
+      if (senderCount >= senderLimit) {
         throw new Error(
-          `The other user has reached their maximum limit of ${MAX_FRIENDS_LIMIT} friends.`
+          `The other user has reached their maximum limit of ${senderLimit} friends.`
         );
       }
 
@@ -187,8 +233,21 @@ export class FriendsService {
         update: {},
       });
 
-      return friendship1;
+      return { friendship: friendship1, senderId, recipientId };
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      const payload = {
+        requestId,
+        senderId: result.senderId,
+        recipientId: result.recipientId,
+      };
+      socketServer.emitToUser(result.senderId, SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, payload);
+      socketServer.emitToUser(result.recipientId, SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, payload);
+    }
+
+    return result.friendship;
   }
 
   async rejectFriendRequest(currentUserId: string, requestId: string) {
@@ -204,6 +263,18 @@ export class FriendsService {
       where: { id: requestId },
       data: { status: FriendRequestStatus.REJECTED },
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      const payload = {
+        requestId,
+        senderId: request.senderId,
+        recipientId: request.recipientId,
+        status: FriendRequestStatus.REJECTED,
+      };
+      socketServer.emitToUser(request.senderId, SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, payload);
+      socketServer.emitToUser(request.recipientId, SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, payload);
+    }
   }
 
   async cancelFriendRequest(senderId: string, requestId: string) {
@@ -218,6 +289,18 @@ export class FriendsService {
     await prisma.friendRequest.delete({
       where: { id: requestId },
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      const payload = {
+        requestId,
+        senderId: request.senderId,
+        recipientId: request.recipientId,
+        status: FriendRequestStatus.CANCELED,
+      };
+      socketServer.emitToUser(request.senderId, SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, payload);
+      socketServer.emitToUser(request.recipientId, SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, payload);
+    }
   }
 
   async removeFriend(userId: string, friendId: string) {
@@ -241,6 +324,12 @@ export class FriendsService {
         },
       });
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(userId, SOCKET_EVENTS.FRIEND_REMOVED, { userId, friendId });
+      socketServer.emitToUser(friendId, SOCKET_EVENTS.FRIEND_REMOVED, { userId, friendId });
+    }
   }
 
   async getIncomingRequests(userId: string) {
@@ -338,12 +427,24 @@ export class FriendsService {
         update: {},
       });
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(blockerId, SOCKET_EVENTS.USER_BLOCKED, { blockerId, blockedId });
+      socketServer.emitToUser(blockedId, SOCKET_EVENTS.USER_BLOCKED, { blockerId, blockedId });
+    }
   }
 
   async unblockUser(blockerId: string, blockedId: string) {
     await prisma.blockedUser.deleteMany({
       where: { blockerId, blockedId },
     });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(blockerId, SOCKET_EVENTS.USER_UNBLOCKED, { blockerId, blockedId });
+      socketServer.emitToUser(blockedId, SOCKET_EVENTS.USER_UNBLOCKED, { blockerId, blockedId });
+    }
   }
 }
 

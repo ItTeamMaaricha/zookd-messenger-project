@@ -1,27 +1,163 @@
+@import '../styles/theme.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-:root {
-  color-scheme: dark;
+/* Explicit semantic utility classes bound to CSS custom properties so Next.js HMR and production builds always render exact Admin theme tokens */
+.bg-canvas {
+  background-color: rgb(var(--bg) / 1);
+}
+.bg-surface {
+  background-color: rgb(var(--surface) / 1);
+}
+.bg-surface\/90 {
+  background-color: rgb(var(--surface) / 0.9);
+}
+.bg-surface\/95 {
+  background-color: rgb(var(--surface) / 0.95);
+}
+.bg-card {
+  background-color: rgb(var(--card) / 1);
+}
+.bg-card\/60 {
+  background-color: rgb(var(--card) / 0.6);
+}
+.bg-surface-2 {
+  background-color: rgb(var(--surface-2) / 1);
+}
+.bg-border {
+  background-color: rgb(var(--border) / 1);
+}
+.bg-primary {
+  background-color: rgb(var(--primary) / 1);
+}
+.bg-primary\/10 {
+  background-color: rgb(var(--primary) / 0.1);
+}
+.bg-primary\/15 {
+  background-color: rgb(var(--primary) / 0.15);
+}
+.bg-destructive\/10 {
+  background-color: rgb(var(--destructive) / 0.1);
+}
+.hover\:bg-surface:hover {
+  background-color: rgb(var(--surface) / 1);
+}
+.hover\:bg-card:hover {
+  background-color: rgb(var(--card) / 1);
+}
+.hover\:bg-card\/70:hover {
+  background-color: rgb(var(--card) / 0.7);
+}
+.hover\:bg-surface-2:hover {
+  background-color: rgb(var(--surface-2) / 1);
+}
+.hover\:bg-primary-hover:hover {
+  background-color: rgb(var(--primary-hover) / 1);
+}
+.hover\:bg-primary\/25:hover {
+  background-color: rgb(var(--primary) / 0.25);
+}
+.hover\:bg-destructive\/20:hover {
+  background-color: rgb(var(--destructive) / 0.2);
+}
+.focus-within\:bg-card:focus-within {
+  background-color: rgb(var(--card) / 1);
 }
 
-body {
-  background-color: #0b141a;
-  color: #e9edef;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+.text-foreground {
+  color: rgb(var(--foreground) / 1);
+}
+.hover\:text-foreground:hover {
+  color: rgb(var(--foreground) / 1);
+}
+.text-muted-foreground {
+  color: rgb(var(--muted-fg) / 1);
+}
+.text-muted-foreground\/80 {
+  color: rgb(var(--muted-fg) / 0.8);
+}
+.placeholder\:text-muted-foreground::placeholder {
+  color: rgb(var(--muted-fg) / 1);
+}
+.text-primary {
+  color: rgb(var(--primary) / 1);
+}
+.text-primary-foreground {
+  color: #041a14;
 }
 
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+.border-border {
+  border-color: rgb(var(--border) / 1);
+}
+.border-border\/50 {
+  border-color: rgb(var(--border) / 0.5);
+}
+.border-border\/60 {
+  border-color: rgb(var(--border) / 0.6);
+}
+.border-border\/70 {
+  border-color: rgb(var(--border) / 0.7);
+}
+.border-primary {
+  border-color: rgb(var(--primary) / 1);
+}
+.border-primary\/30 {
+  border-color: rgb(var(--primary) / 0.3);
+}
+.border-primary\/35 {
+  border-color: rgb(var(--primary) / 0.35);
+}
+.border-primary\/40 {
+  border-color: rgb(var(--primary) / 0.4);
+}
+.border-destructive\/40 {
+  border-color: rgb(var(--destructive) / 0.4);
+}
+.border-destructive\/60 {
+  border-color: rgb(var(--destructive) / 0.6);
+}
+.hover\:border-primary:hover {
+  border-color: rgb(var(--primary) / 1);
+}
+.hover\:border-primary\/50:hover {
+  border-color: rgb(var(--primary) / 0.5);
+}
+.hover\:border-destructive\/60:hover {
+  border-color: rgb(var(--destructive) / 0.6);
+}
+.focus\:border-primary:focus {
+  border-color: rgb(var(--primary) / 1);
+}
+.focus-within\:border-primary:focus-within {
+  border-color: rgb(var(--primary) / 1);
+}
+.focus\:border-destructive:focus {
+  border-color: rgb(var(--destructive) / 1);
+}
+.focus-within\:border-destructive:focus-within {
+  border-color: rgb(var(--destructive) / 1);
+}
+.divide-border > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgb(var(--border) / 1);
+}
+.divide-border\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: rgb(var(--border) / 0.6);
 }
 
-::-webkit-scrollbar-track {
-  background: #111b21;
+.focus-visible\:ring-primary:focus-visible {
+  --tw-ring-color: rgb(var(--primary) / 1);
 }
-
-::-webkit-scrollbar-thumb {
-  background: #2a3942;
-  border-radius: 9999px;
+.focus-visible\:ring-offset-canvas:focus-visible {
+  --tw-ring-offset-color: rgb(var(--bg) / 1);
+}
+.focus\:ring-primary\/30:focus {
+  --tw-ring-color: rgb(var(--primary) / 0.3);
+}
+.focus-within\:ring-primary\/30:focus-within {
+  --tw-ring-color: rgb(var(--primary) / 0.3);
+}
+.focus-within\:ring-destructive\/30:focus-within {
+  --tw-ring-color: rgb(var(--destructive) / 0.3);
 }
