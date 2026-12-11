@@ -49,6 +49,7 @@ Built with a unified TypeScript monorepo: **React Native (Expo SDK 52)**, **Reac
 | **Mobile App**        | React Native, Expo SDK 52, Expo Router, `expo-secure-store`, `MobileE2eeManager`, TypeScript |
 | **Web App**           | React 18, Vite, TailwindCSS, Lucide Icons, Firebase Auth SDK, `livekit-client`, `WebE2eeManager` |
 | **Admin Panel**       | Next.js 15 (App Router), React 18, TailwindCSS, Lucide Icons, Socket.IO Live Log Stream, Multi-Role RBAC |
+| **Product Website**   | Next.js 15 (App Router), React 18, TailwindCSS, CVA, React Hook Form, Zod, JSON-LD SEO, APK Distribution |
 | **Cryptography**      | `@noble/curves` (X25519/Ed25519), `@noble/hashes` (HKDF-SHA256), `@noble/ciphers` (AES-256-GCM / XChaCha20) |
 | **Backend**           | Node.js 20, Express.js, Socket.IO, Prisma ORM, Argon2id, Zod, `pino`, `prom-client`, `bullmq` |
 | **Database & Storage**| PostgreSQL 16 (Neon.tech / local PG `5433` / Docker), S3 / MinIO / R2 (`@aws-sdk/client-s3`) |
@@ -68,6 +69,7 @@ messenger/
 ├── render.yaml                  # Render.com service blueprint
 ├── apps/
 │   ├── admin/                   # Next.js 15 (App Router) Admin & Operations Console (port 3001)
+│   ├── website/                 # Next.js 15 (App Router) Product Website & Android APK Download Hub (port 3002)
 │   │   ├── src/
 │   │   │   ├── app/             # Overview, Users, Chats/Groups, Calls, Media, Devices, Live Debug Logs, Audit, Admins/RBAC, Settings
 │   │   │   ├── components/      # AdminShell (role-gated sidebar & layout)
@@ -177,6 +179,11 @@ pnpm dev:admin
 # Or build & run Admin Panel in production mode:
 pnpm build:admin && pnpm --filter @messenger/admin start
 
+# Start Next.js Product Website & APK Download Hub (Port 3002)
+pnpm dev:website
+# Or build & run Website in production mode:
+pnpm build:website && pnpm --filter @messenger/website start
+
 # Start Mobile Application (Expo Metro on Port 8081)
 pnpm dev:mobile
 # Auto-install Expo Go SDK 52 (via curl if missing), set adb reverse, and open Android emulator:
@@ -195,6 +202,11 @@ pnpm dev:web
 pnpm dev:admin
 # Or build & run Admin Panel in production mode:
 pnpm build:admin; if ($LASTEXITCODE -eq 0) { pnpm --filter @messenger/admin start }
+
+# Start Next.js Product Website & APK Download Hub (Port 3002)
+pnpm dev:website
+# Or build & run Website in production mode:
+pnpm build:website; if ($LASTEXITCODE -eq 0) { pnpm --filter @messenger/website start }
 
 # Start Mobile Application (Expo Metro on Port 8081)
 pnpm dev:mobile
@@ -254,6 +266,7 @@ All databases (local via `pnpm db:seed` and hosted on startup via `seedDemoAccou
 ### Web Browser & Admin Console
 - **Messenger Web Client**: [http://localhost:5173](http://localhost:5173)
 - **Next.js Admin Panel**: [http://localhost:3001](http://localhost:3001) (requires backend running on port `4000`)
+- **Product Website & APK Hub**: [http://localhost:3002](http://localhost:3002)
 
 ### Android Emulator / Device (Expo)
 On Android emulators, `apps/mobile/app/_layout.tsx` automatically rewrites `localhost` to `10.0.2.2` so local API and Socket.IO traffic reaches your host machine backend cleanly.
@@ -302,6 +315,7 @@ Verified suites cover:
 
 - **[AI Instructions & Project Rules](./AGENTS.md)** — Complete specification & context for future AI assistants
 - **[Admin Panel & Multi-Role RBAC Guide](./docs/admin-panel.md)** — Next.js Admin Console, RBAC permissions & Live Debug Logs
+- **[Product Website & Android APK Hub](./docs/website.md)** — Next.js 15 website, centralized design system, SEO/JSON-LD & APK releases
 - **[User Guide (Markdown)](./docs/USER_GUIDE.md)** & **[User Guide (PDF)](./docs/USER_GUIDE.pdf)**
 - **[Architecture Overview](./docs/architecture.md)** & **[System Architecture Diagram](./docs/architecture/SYSTEM_ARCHITECTURE.md)**
 - **[Technology Stack & Rationale](./docs/TECH_STACK.md)** & **[Technology Decisions](./docs/architecture/technology-decisions.md)**
