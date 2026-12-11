@@ -112,7 +112,7 @@ export class ConversationsService {
       }),
     ]);
 
-    const myFriendIds = new Set(friendships.map((f) => f.friendId));
+    const myFriendIds = new Set<string>(friendships.map((f: { friendId: string }) => f.friendId));
     const blockedIds = new Set<string>();
     for (const b of blocks) {
       blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
@@ -265,7 +265,7 @@ export class ConversationsService {
       }),
     ]);
 
-    const myFriendIds = new Set(friendships.map((f) => f.friendId));
+    const myFriendIds = new Set<string>(friendships.map((f: { friendId: string }) => f.friendId));
     const blockedIds = new Set<string>();
     for (const b of blocks) {
       blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
