@@ -1,6 +1,8 @@
 import { prisma } from '../../database/prisma.js';
 import {
   ConversationType,
+  FriendRequestStatus,
+  MAX_FRIENDS_LIMIT,
   MessageStatus,
   MessageType,
   MESSAGE_EDIT_WINDOW_MINUTES,
@@ -105,17 +107,10 @@ export class MessagesService {
 
     const conversation = participant.conversation;
 
-    // If private conversation, enforce mandatory friendship check
+    // If private conversation, enforce friendship / message-request & friend-limit rules
     if (conversation.type === ConversationType.PRIVATE) {
       const otherParticipant = conversation.participants.find((p) => p.userId !== senderId);
       if (otherParticipant) {
-        const isFriend = await prisma.friendship.findFirst({
-          where: { userId: senderId, friendId: otherParticipant.userId },
-        });
-        if (!isFriend) {
-          throw new Error('Cannot send messages to a user who is not in your friends list');
-        }
-
         const isBlocked = await prisma.blockedUser.findFirst({
           where: {
             OR: [
@@ -126,6 +121,41 @@ export class MessagesService {
         });
         if (isBlocked) {
           throw new Error('Cannot send messages to this user');
+        }
+
+        const isFriend = await prisma.friendship.findFirst({
+          where: { userId: senderId, friendId: otherParticipant.userId },
+        });
+        if (!isFriend) {
+          const pendingReq = await prisma.friendRequest.findFirst({
+            where: {
+              status: FriendRequestStatus.PENDING,
+              OR: [
+                { senderId, recipientId: otherParticipant.userId },
+                { senderId: otherParticipant.userId, recipientId: senderId },
+              ],
+            },
+          });
+
+          if (!pendingReq) {
+            throw new Error('Cannot send messages to a user who is not in your friends list');
+          }
+
+          if (pendingReq.recipientId === senderId) {
+            throw new Error('Accept the friend request first to reply to this user');
+          }
+
+          // Sender has an outgoing pending request: verify sender's friend limit is not full
+          const [senderRecord, senderFriendCount] = await Promise.all([
+            prisma.user.findUnique({ where: { id: senderId }, select: { maxFriends: true } }),
+            prisma.friendship.count({ where: { userId: senderId } }),
+          ]);
+          const senderMaxFriends = senderRecord?.maxFriends ?? MAX_FRIENDS_LIMIT;
+          if (senderFriendCount >= senderMaxFriends) {
+            throw new Error(
+              `You have reached your friend limit of ${senderMaxFriends} friends. You cannot message new people.`
+            );
+          }
         }
       }
     }

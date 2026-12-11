@@ -530,9 +530,9 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                 <TouchableOpacity
                   style={[
                     styles.quickBtn,
-                    (profileData?.isBlockedByMe || profileData?.hasBlockedMe) && { opacity: 0.5 },
+                    (!profileData?.isFriend || profileData?.isBlockedByMe || profileData?.hasBlockedMe) && { opacity: 0.45 },
                   ]}
-                  disabled={!!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
+                  disabled={!profileData?.isFriend || !!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
                   onPress={() => {
                     onClose();
                     onStartCall();

@@ -23,6 +23,7 @@ describe('Devices, Server-Blind Messages & SFU Escalation Services', () => {
   it('prevents non-friends from fetching another user E2EE prekey bundles', async () => {
     vi.spyOn(prisma.friendship, 'findFirst').mockResolvedValueOnce(null);
     vi.spyOn(prisma.conversation, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendRequest, 'findFirst').mockResolvedValueOnce(null);
 
     await expect(devicesService.getUserPreKeyBundles('user-1', 'stranger-2')).rejects.toThrow(
       /must be friends or share a group/

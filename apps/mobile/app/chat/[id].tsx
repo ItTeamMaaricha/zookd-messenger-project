@@ -31,6 +31,7 @@ import {
   MessageType,
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
   MESSAGE_EDIT_WINDOW_MINUTES,
+  MAX_FRIENDS_LIMIT,
   SOCKET_EVENTS,
   ThemePalette,
 } from '@messenger/shared';
@@ -65,6 +66,10 @@ import {
   Music,
   Image as ImageIcon,
   Maximize2,
+  UserPlus,
+  Ban,
+  Clock,
+  AlertTriangle,
 } from 'lucide-react-native';
 import { mobileE2ee, MobilePickedFile } from '../../lib/e2eeMobile';
 import { useMobileTheme } from '../../lib/theme';
@@ -771,9 +776,10 @@ export default function ChatScreen() {
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [relActionLoading, setRelActionLoading] = useState(false);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const { user } = useAuth();
+  const { user, refreshUser } = useAuth();
   const router = useRouter();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
@@ -1030,6 +1036,19 @@ export default function ChatScreen() {
       }
     );
 
+    const refreshRel = () => {
+      loadData();
+      refreshUser().catch(() => {});
+    };
+    const unRel1 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, refreshRel);
+    const unRel2 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, refreshRel);
+    const unRel3 = socketManager.on(SOCKET_EVENTS.FRIEND_REMOVED, refreshRel);
+    const unRel4 = socketManager.on(SOCKET_EVENTS.USER_BLOCKED, refreshRel);
+    const unRel5 = socketManager.on(SOCKET_EVENTS.USER_UNBLOCKED, refreshRel);
+    const unRel6 = socketManager.on(SOCKET_EVENTS.USER_FRIEND_LIMIT_UPDATED, () => {
+      refreshUser().catch(() => {});
+    });
+
     return () => {
       socketManager.leaveConversation(id);
       unReconnect();
@@ -1045,6 +1064,12 @@ export default function ChatScreen() {
       unTypingStart();
       unTypingStop();
       unConvDeleted();
+      unRel1();
+      unRel2();
+      unRel3();
+      unRel4();
+      unRel5();
+      unRel6();
       if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
@@ -1053,6 +1078,13 @@ export default function ChatScreen() {
 
   const isGroup = conversation?.type === ConversationType.GROUP;
   const otherParticipant = conversation?.participants.find((p) => p.userId !== user?.id);
+  const relationshipStatus = isGroup ? 'FRIENDS' : (conversation?.relationshipStatus || 'FRIENDS');
+  const isAcceptedFriend = isGroup || relationshipStatus === 'FRIENDS';
+  const isPendingReceived = !isGroup && relationshipStatus === 'PENDING_RECEIVED';
+  const isPendingSent = !isGroup && relationshipStatus === 'PENDING_SENT';
+  const userMaxFriends = user?.maxFriends ?? MAX_FRIENDS_LIMIT;
+  const isFriendLimitFull = (user?.friendCount ?? 0) >= userMaxFriends;
+  const canSendInChat = isAcceptedFriend || (isPendingSent && !isFriendLimitFull);
   const title = isGroup
     ? conversation?.name || 'Group Chat'
     : otherParticipant?.user?.profile?.displayName || 'Friend';
@@ -1093,6 +1125,10 @@ export default function ChatScreen() {
       }
       return;
     }
+    if (!isAcceptedFriend) {
+      setChatError('Accept the friend request to enable audio calls.');
+      return;
+    }
     if (!otherParticipant) {
       setChatError('Audio calling requires an active friend conversation.');
       return;
@@ -1131,6 +1167,71 @@ export default function ChatScreen() {
       router.back();
     } catch (err: any) {
       setChatError(err?.message || 'Failed to toggle archive');
+    }
+  };
+
+  const handleAcceptRequest = async () => {
+    if (!conversation?.friendRequestId) return;
+    setRelActionLoading(true);
+    try {
+      await apiClient.acceptFriendRequest(conversation.friendRequestId);
+      await Promise.all([loadData(), refreshUser()]);
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to accept friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleDeclineRequest = async () => {
+    if (!conversation?.friendRequestId) return;
+    setRelActionLoading(true);
+    try {
+      await apiClient.rejectFriendRequest(conversation.friendRequestId);
+      await loadData();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to decline friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleCancelPendingRequest = async () => {
+    if (!conversation?.friendRequestId) return;
+    setRelActionLoading(true);
+    try {
+      await apiClient.cancelFriendRequest(conversation.friendRequestId);
+      await loadData();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to cancel friend request');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleBlockOtherUser = async () => {
+    if (!otherParticipant) return;
+    setRelActionLoading(true);
+    try {
+      await apiClient.blockUser(otherParticipant.userId);
+      await Promise.all([loadData(), refreshUser()]);
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to block user');
+    } finally {
+      setRelActionLoading(false);
+    }
+  };
+
+  const handleSendNewFriendRequest = async () => {
+    if (!otherParticipant) return;
+    setRelActionLoading(true);
+    try {
+      await apiClient.sendFriendRequest(otherParticipant.userId);
+      await loadData();
+    } catch (err: any) {
+      setChatError(err?.message || 'Failed to send friend request');
+    } finally {
+      setRelActionLoading(false);
     }
   };
 
@@ -1595,6 +1696,14 @@ export default function ChatScreen() {
                   ? typingActivity
                   : isGroup
                   ? `${conversation?.participants.length || 0} members`
+                  : isPendingReceived
+                  ? 'Friend request received'
+                  : isPendingSent
+                  ? 'Friend request pending'
+                  : relationshipStatus === 'BLOCKED'
+                  ? 'Blocked'
+                  : relationshipStatus === 'REJECTED'
+                  ? 'Request declined'
                   : isOnline
                   ? 'online'
                   : 'offline'}
@@ -1604,7 +1713,11 @@ export default function ChatScreen() {
         </View>
 
         <View style={styles.headerActions}>
-          <TouchableOpacity style={styles.headerIconBtn} onPress={handleCall} accessibilityLabel="Audio Call">
+          <TouchableOpacity
+            style={[styles.headerIconBtn, !isAcceptedFriend && { opacity: 0.35 }]}
+            onPress={handleCall}
+            accessibilityLabel="Audio Call"
+          >
             {isGroup ? (
               <Users color={palette.primaryColor.primary} size={19} />
             ) : (
@@ -2020,7 +2133,191 @@ export default function ChatScreen() {
         </View>
       )}
 
-      {/* Bottom Input Bar */}
+      {/* Outgoing Request Info Strip */}
+      {isPendingSent && !isFriendLimitFull && (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 14,
+            paddingVertical: 8,
+            backgroundColor: palette.bgHeader,
+            borderTopWidth: 0.5,
+            borderTopColor: palette.border,
+            gap: 8,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+            <Clock color="#fbbf24" size={15} />
+            <Text style={{ color: palette.textSecondary, fontSize: 12, flex: 1 }} numberOfLines={2}>
+              Friend request sent to {title}. They can read your message(s) and reply once they accept.
+            </Text>
+          </View>
+          {conversation?.friendRequestId ? (
+            <TouchableOpacity
+              disabled={relActionLoading}
+              onPress={handleCancelPendingRequest}
+              style={{
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 999,
+                backgroundColor: palette.bgInput,
+              }}
+            >
+              <Text style={{ color: '#f87171', fontSize: 11, fontWeight: '600' }}>Cancel</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      )}
+
+      {/* Bottom Input Bar OR Friend Request Decision Banner */}
+      {isPendingReceived ? (
+        <View
+          style={{
+            backgroundColor: palette.bgHeader,
+            borderTopWidth: 0.5,
+            borderTopColor: palette.border,
+            paddingHorizontal: 14,
+            paddingTop: 14,
+            paddingBottom: Math.max(insets.bottom, 14),
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <UserPlus color={palette.primaryColor.primary} size={17} />
+            <Text style={{ color: palette.textPrimary, fontSize: 14, fontWeight: '600', flex: 1 }}>
+              {title} sent you a friend request
+            </Text>
+          </View>
+          <Text style={{ color: palette.textSecondary, fontSize: 12, lineHeight: 17 }}>
+            Accept this friend request to reply and unlock audio calling.
+          </Text>
+          {isFriendLimitFull && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                backgroundColor: 'rgba(239,68,68,0.12)',
+                borderRadius: 12,
+                padding: 10,
+              }}
+            >
+              <AlertTriangle color="#f87171" size={16} />
+              <Text style={{ color: '#fca5a5', fontSize: 12, flex: 1 }}>
+                Friend limit reached ({user?.friendCount || 0}/{userMaxFriends}). Remove a friend or ask an admin to increase your limit before accepting.
+              </Text>
+            </View>
+          )}
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <TouchableOpacity
+              disabled={relActionLoading || isFriendLimitFull || !conversation?.friendRequestId}
+              onPress={handleAcceptRequest}
+              style={{
+                flex: 1,
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                backgroundColor: palette.primaryColor.primary,
+                paddingVertical: 10,
+                borderRadius: 999,
+                opacity: relActionLoading || isFriendLimitFull || !conversation?.friendRequestId ? 0.45 : 1,
+              }}
+            >
+              <Check color="#ffffff" size={16} />
+              <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>Accept</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={relActionLoading || !conversation?.friendRequestId}
+              onPress={handleDeclineRequest}
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 10,
+                borderRadius: 999,
+                backgroundColor: palette.bgInput,
+              }}
+            >
+              <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '600' }}>Decline</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              disabled={relActionLoading}
+              onPress={handleBlockOtherUser}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderRadius: 999,
+                backgroundColor: 'rgba(239,68,68,0.15)',
+              }}
+            >
+              <Ban color="#f87171" size={14} />
+              <Text style={{ color: '#f87171', fontSize: 13, fontWeight: '600' }}>Block</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      ) : !canSendInChat ? (
+        <View
+          style={{
+            backgroundColor: palette.bgHeader,
+            borderTopWidth: 0.5,
+            borderTopColor: palette.border,
+            paddingHorizontal: 14,
+            paddingTop: 12,
+            paddingBottom: Math.max(insets.bottom, 12),
+            gap: 10,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <AlertTriangle color="#f87171" size={16} />
+            <Text style={{ color: '#fca5a5', fontSize: 12, flex: 1, lineHeight: 17 }}>
+              {isPendingSent && isFriendLimitFull
+                ? `Friend limit reached (${user?.friendCount || 0}/${userMaxFriends}). You cannot send messages to new people until you free a slot or an admin increases your limit.`
+                : relationshipStatus === 'REJECTED'
+                ? 'Friend request was declined. You cannot send messages in this chat.'
+                : relationshipStatus === 'BLOCKED'
+                ? 'Messaging is unavailable because one of you blocked the other.'
+                : `You are not friends with ${title}.`}
+            </Text>
+          </View>
+          {isPendingSent && isFriendLimitFull && conversation?.friendRequestId ? (
+            <TouchableOpacity
+              disabled={relActionLoading}
+              onPress={handleCancelPendingRequest}
+              style={{
+                alignSelf: 'flex-start',
+                paddingHorizontal: 14,
+                paddingVertical: 8,
+                borderRadius: 999,
+                backgroundColor: palette.bgInput,
+              }}
+            >
+              <Text style={{ color: '#f87171', fontSize: 12, fontWeight: '600' }}>Cancel Request</Text>
+            </TouchableOpacity>
+          ) : relationshipStatus === 'NONE' && !isFriendLimitFull ? (
+            <TouchableOpacity
+              disabled={relActionLoading}
+              onPress={handleSendNewFriendRequest}
+              style={{
+                alignSelf: 'flex-start',
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                borderRadius: 999,
+                backgroundColor: palette.primaryColor.primary,
+              }}
+            >
+              <UserPlus color="#ffffff" size={15} />
+              <Text style={{ color: '#ffffff', fontSize: 12, fontWeight: '700' }}>Add Friend</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+      ) : (
       <View style={[styles.inputContainer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
         {isRecording ? (
           <View style={styles.recordingBar}>
@@ -2077,6 +2374,7 @@ export default function ChatScreen() {
           </>
         )}
       </View>
+      )}
 
       {/* Attachment Type Picker Modal (Audio, Video, Image, Document) */}
       <Modal
@@ -2475,20 +2773,20 @@ const createStyles = (palette: ThemePalette) =>
     messagesList: { paddingHorizontal: 12, paddingVertical: 12 },
     bubble: {
       maxWidth: '84%',
-      paddingHorizontal: 13,
-      paddingTop: 9,
-      paddingBottom: 7,
-      borderRadius: 16,
+      paddingHorizontal: 14,
+      paddingTop: 10,
+      paddingBottom: 8,
+      borderRadius: 20,
     },
     bubbleMe: {
       backgroundColor: palette.bubbleOut,
       alignSelf: 'flex-end',
-      borderTopRightRadius: 4,
+      borderTopRightRadius: 6,
     },
     bubbleThem: {
       backgroundColor: palette.bubbleIn,
       alignSelf: 'flex-start',
-      borderTopLeftRadius: 4,
+      borderTopLeftRadius: 6,
       borderWidth: 1,
       borderColor: palette.border,
     },
@@ -2572,31 +2870,28 @@ const createStyles = (palette: ThemePalette) =>
     inputContainer: {
       flexDirection: 'row',
       alignItems: 'center',
-      paddingHorizontal: 8,
-      paddingTop: 8,
-      backgroundColor: palette.bgHeader,
-      borderTopWidth: 1,
-      borderTopColor: palette.border,
+      paddingHorizontal: 10,
+      paddingTop: 6,
+      backgroundColor: palette.bgChat,
     },
     composerIconBtn: { padding: 8 },
     inputWrapper: {
       flex: 1,
       backgroundColor: palette.bgInput,
-      borderRadius: 20,
-      borderWidth: 1,
-      borderColor: palette.border,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      marginRight: 6,
+      borderRadius: 28,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      marginRight: 8,
     },
     input: { color: palette.textPrimary, fontSize: 15, maxHeight: 100 },
     sendBtn: {
       backgroundColor: palette.primaryColor.primary,
-      width: 40,
-      height: 40,
-      borderRadius: 20,
+      width: 44,
+      height: 44,
+      borderRadius: 22,
       justifyContent: 'center',
       alignItems: 'center',
+      elevation: 2,
     },
     recordingBar: {
       flex: 1,

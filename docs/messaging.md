@@ -2,7 +2,11 @@
 
 ## Supported Messaging Capabilities
 - **1-on-1 & Group E2EE**: X3DH + Double Ratchet for 1-on-1 and Sender Keys + pairwise distribution for groups (`<= 200` members, friends-only).
-- **Friend-First Gate**: Private conversations and messages require an accepted bidirectional `Friendship` (`MAX_FRIENDS_LIMIT = 100`).
+- **Friend-Request Message Flow & Editable Friend Limits**:
+  - Strangers without an accepted `Friendship` or `PENDING` `FriendRequest` cannot start a private chat or fetch prekey bundles.
+  - When a sender adds a friend (`PENDING`), they can immediately click **Message** / **Add & Message** to open the 1-on-1 chat and send message(s). The conversation appears in real time for both participants (`Pending` badge for sender, `Request` badge + `Requests` filter chip for recipient).
+  - Until the recipient clicks **Accept** inside the chat (or Requests tab), the recipient can read incoming message(s) and choose **Accept**, **Decline**, or **Block**, while **replying and audio calling remain blocked** on both API and UI.
+  - Each user's `maxFriends` defaults to `100` (`MAX_FRIENDS_LIMIT = 100`) and is **editable per user by admins** (`PATCH /api/v1/admin/users/:id/friend-limit`). When `friendCount >= maxFriends`, users are blocked from adding new friends or messaging non-friends (existing accepted friends can always chat).
 - **Idempotency**: Every message carries a `clientGeneratedId` checked before insert so Socket.IO/HTTP retries never duplicate messages.
 - **Delivery, Read Receipts & Live Presence**: Real-time `SENT` (single grey tick), `DELIVERED` (double grey ticks via `message:delivered`), and `READ` (double blue ticks via `message:read`) statuses + per-participant `unreadCount` cleared automatically when opening or viewing an active chat, alongside live `user:online` / `user:offline` presence updates.
 - **Rich Actions**:

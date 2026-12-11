@@ -11,34 +11,34 @@ html[data-theme='dark'] {
   --wa-bubble-out-text-rgb: 233 237 239;
   --wa-bubble-out-muted: rgba(255, 255, 255, 0.65);
 
-  --wa-bg-chat-rgb: 11 20 26;
-  --wa-bg-panel-rgb: 17 27 33;
-  --wa-bg-header-rgb: 32 44 51;
-  --wa-bg-active-rgb: 42 57 66;
-  --wa-bg-hover-rgb: 32 44 51;
-  --wa-bg-input-rgb: 42 57 66;
-  --wa-bubble-in-rgb: 32 44 51;
-  --wa-text-primary-rgb: 233 237 239;
-  --wa-text-secondary-rgb: 134 150 160;
-  --wa-text-muted-rgb: 102 119 129;
-  --wa-border-rgb: 38 52 61;
+  --wa-bg-chat-rgb: 13 20 25;
+  --wa-bg-panel-rgb: 19 28 34;
+  --wa-bg-header-rgb: 27 38 46;
+  --wa-bg-active-rgb: 38 53 64;
+  --wa-bg-hover-rgb: 31 44 53;
+  --wa-bg-input-rgb: 35 49 59;
+  --wa-bubble-in-rgb: 28 39 48;
+  --wa-text-primary-rgb: 238 242 245;
+  --wa-text-secondary-rgb: 143 160 171;
+  --wa-text-muted-rgb: 110 128 140;
+  --wa-border-rgb: 40 54 64;
 }
 
 html[data-theme='light'] {
   --wa-bubble-out-text-rgb: 17 27 33;
   --wa-bubble-out-muted: #54656f;
 
-  --wa-bg-chat-rgb: 244 246 248;
+  --wa-bg-chat-rgb: 242 245 247;
   --wa-bg-panel-rgb: 255 255 255;
-  --wa-bg-header-rgb: 248 250 252;
-  --wa-bg-active-rgb: 238 242 245;
-  --wa-bg-hover-rgb: 241 245 249;
-  --wa-bg-input-rgb: 255 255 255;
+  --wa-bg-header-rgb: 247 249 251;
+  --wa-bg-active-rgb: 230 237 242;
+  --wa-bg-hover-rgb: 238 243 247;
+  --wa-bg-input-rgb: 237 242 246;
   --wa-bubble-in-rgb: 255 255 255;
-  --wa-text-primary-rgb: 17 27 33;
-  --wa-text-secondary-rgb: 84 101 111;
-  --wa-text-muted-rgb: 102 119 129;
-  --wa-border-rgb: 226 232 240;
+  --wa-text-primary-rgb: 15 23 42;
+  --wa-text-secondary-rgb: 71 85 105;
+  --wa-text-muted-rgb: 100 116 139;
+  --wa-border-rgb: 223 230 236;
 }
 
 html,

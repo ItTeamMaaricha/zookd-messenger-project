@@ -452,6 +452,7 @@ export class AuthService {
       subscriptionActivatedAt: user.subscriptionActivatedAt?.toISOString() || null,
       subscriptionExpiresAt: user.subscriptionExpiresAt?.toISOString() || null,
       subscriptionDisabledReason: user.subscriptionDisabledReason ?? null,
+      maxFriends: typeof user.maxFriends === 'number' ? user.maxFriends : 100,
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
       profile: user.profile

@@ -77,6 +77,16 @@ export class AdminController {
     }
   }
 
+  async updateUserFriendLimit(req: Request, res: Response): Promise<void> {
+    try {
+      const maxFriends = Number(req.body?.maxFriends);
+      const data = await adminService.updateUserFriendLimit(req.admin!, String(req.params.id), maxFriends, req.ip);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
   async deleteUser(req: Request, res: Response): Promise<void> {
     try {
       const data = await adminService.deleteUserPermanently(req.admin!, String(req.params.id), req.ip);

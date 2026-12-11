@@ -40,7 +40,7 @@ export default function ChatsScreen() {
   const [previewMap, setPreviewMap] = useState<Record<string, string>>({});
   const [typingMap, setTypingMap] = useState<Record<string, string | null>>({});
   const [search, setSearch] = useState('');
-  const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS'>('ALL');
+  const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS' | 'REQUESTS'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [menuConv, setMenuConv] = useState<Conversation | null>(null);
   const [confirmDeleteConv, setConfirmDeleteConv] = useState<Conversation | null>(null);
@@ -133,6 +133,12 @@ export default function ChatsScreen() {
         setConversations((prev) => prev.filter((c) => c.id !== conversationId));
       }
     );
+    const unRel1 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, () => loadConversations());
+    const unRel2 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, () => loadConversations());
+    const unRel3 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, () => loadConversations());
+    const unRel4 = socketManager.on(SOCKET_EVENTS.FRIEND_REMOVED, () => loadConversations());
+    const unRel5 = socketManager.on(SOCKET_EVENTS.USER_BLOCKED, () => loadConversations());
+    const unRel6 = socketManager.on(SOCKET_EVENTS.USER_UNBLOCKED, () => loadConversations());
     const unPrefsUpdated = socketManager.on(
       SOCKET_EVENTS.CONVERSATION_PREFERENCES_UPDATED,
       (payload: {
@@ -174,6 +180,12 @@ export default function ChatsScreen() {
       unOnline();
       unOffline();
       unConvDeleted();
+      unRel1();
+      unRel2();
+      unRel3();
+      unRel4();
+      unRel5();
+      unRel6();
       unPrefsUpdated();
     };
   }, [user?.id]);
@@ -310,7 +322,9 @@ export default function ChatsScreen() {
         const matchesFilter =
           filter === 'ALL' ||
           (filter === 'UNREAD' && ((c.unreadCount || 0) > 0 || Boolean(c.markedUnread))) ||
-          (filter === 'GROUPS' && isGroup);
+          (filter === 'GROUPS' && isGroup) ||
+          (filter === 'REQUESTS' &&
+            (c.relationshipStatus === 'PENDING_RECEIVED' || c.relationshipStatus === 'PENDING_SENT'));
         return matchesSearch && matchesFilter;
       })
       .sort((a, b) => {
@@ -335,8 +349,12 @@ export default function ChatsScreen() {
           />
         </View>
         <View style={styles.filterRow}>
-          {(['ALL', 'UNREAD', 'GROUPS'] as const).map((f) => {
+          {(['ALL', 'UNREAD', 'GROUPS', 'REQUESTS'] as const).map((f) => {
             const active = filter === f;
+            const reqCount =
+              f === 'REQUESTS'
+                ? conversations.filter((c) => c.relationshipStatus === 'PENDING_RECEIVED').length
+                : 0;
             return (
               <TouchableOpacity
                 key={f}
@@ -352,7 +370,15 @@ export default function ChatsScreen() {
                     active && { color: palette.primaryColor.primary, fontWeight: '600' },
                   ]}
                 >
-                  {f === 'ALL' ? 'All' : f === 'UNREAD' ? 'Unread' : 'Groups'}
+                  {f === 'ALL'
+                    ? 'All'
+                    : f === 'UNREAD'
+                    ? 'Unread'
+                    : f === 'GROUPS'
+                    ? 'Groups'
+                    : reqCount > 0
+                    ? `Requests (${reqCount})`
+                    : 'Requests'}
                 </Text>
               </TouchableOpacity>
             );
@@ -431,9 +457,20 @@ export default function ChatsScreen() {
               </View>
               <View style={styles.chatDetails}>
                 <View style={styles.chatHeader}>
-                  <Text style={styles.chatName} numberOfLines={1}>
-                    {title}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, marginRight: 8 }}>
+                    <Text style={[styles.chatName, { flex: 0, flexShrink: 1, marginRight: 0 }]} numberOfLines={1}>
+                      {title}
+                    </Text>
+                    {!isGroup && item.relationshipStatus === 'PENDING_RECEIVED' ? (
+                      <View style={{ backgroundColor: `${palette.primaryColor.primary}25`, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }}>
+                        <Text style={{ color: palette.primaryColor.primary, fontSize: 10, fontWeight: '700' }}>Request</Text>
+                      </View>
+                    ) : !isGroup && item.relationshipStatus === 'PENDING_SENT' ? (
+                      <View style={{ backgroundColor: 'rgba(245,158,11,0.18)', paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 }}>
+                        <Text style={{ color: '#fbbf24', fontSize: 10, fontWeight: '700' }}>Pending</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   {lastMsg && (
                     <Text
                       style={[
@@ -466,7 +503,13 @@ export default function ChatsScreen() {
                         )
                       )}
                       <Text style={styles.lastMessage} numberOfLines={1}>
-                        {lastMsg ? previewMap[item.id] ?? lastMsg.content : 'No messages yet'}
+                        {lastMsg
+                          ? previewMap[item.id] ?? lastMsg.content
+                          : item.relationshipStatus === 'PENDING_RECEIVED'
+                          ? 'Sent you a friend request'
+                          : item.relationshipStatus === 'PENDING_SENT'
+                          ? 'Request pending — send a message'
+                          : 'No messages yet'}
                       </Text>
                     </View>
                   )}
@@ -651,31 +694,31 @@ const createStyles = (palette: ThemePalette) =>
     searchBox: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      backgroundColor: palette.bgHeader,
-      borderWidth: 1,
-      borderColor: palette.border,
-      borderRadius: 12,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
+      gap: 10,
+      backgroundColor: palette.bgInput,
+      borderWidth: 0,
+      borderRadius: 28,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
     },
     searchInput: { flex: 1, color: palette.textPrimary, fontSize: 14 },
     filterRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
     filterChip: {
-      paddingHorizontal: 14,
-      paddingVertical: 6,
-      borderRadius: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 7,
+      borderRadius: 999,
       backgroundColor: palette.bgHeader,
       borderWidth: 1,
       borderColor: palette.border,
     },
-    filterText: { color: palette.textSecondary, fontSize: 12, fontWeight: '500' },
+    filterText: { color: palette.textSecondary, fontSize: 12, fontWeight: '600' },
     chatItem: {
       flexDirection: 'row',
-      paddingHorizontal: 16,
-      paddingVertical: 14,
-      borderBottomWidth: 1,
-      borderBottomColor: palette.border,
+      marginHorizontal: 10,
+      marginVertical: 2,
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      borderRadius: 18,
       alignItems: 'center',
     },
     avatar: {
@@ -729,11 +772,16 @@ const createStyles = (palette: ThemePalette) =>
       right: 20,
       bottom: 24,
       backgroundColor: palette.primaryColor.primary,
-      width: 54,
-      height: 54,
+      width: 56,
+      height: 56,
       borderRadius: 16,
       justifyContent: 'center',
       alignItems: 'center',
+      elevation: 4,
+      shadowColor: '#000',
+      shadowOpacity: 0.25,
+      shadowRadius: 8,
+      shadowOffset: { width: 0, height: 4 },
     },
     errorBanner: {
       backgroundColor: '#7f1d1d',

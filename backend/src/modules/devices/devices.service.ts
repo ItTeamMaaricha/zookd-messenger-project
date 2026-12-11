@@ -181,22 +181,32 @@ export class DevicesService {
    */
   async getUserPreKeyBundles(requesterId: string, targetUserId: string): Promise<RemotePreKeyBundle[]> {
     if (requesterId !== targetUserId) {
-      // Allow if friends OR sharing a group conversation
+      // Allow if friends, sharing a group/private conversation, or having a pending friend request
       const isFriend = await prisma.friendship.findFirst({
         where: { userId: requesterId, friendId: targetUserId },
       });
       if (!isFriend) {
-        const sharedGroup = await prisma.conversation.findFirst({
+        const sharedConvOrRequest = await prisma.conversation.findFirst({
           where: {
-            type: 'GROUP',
             AND: [
               { participants: { some: { userId: requesterId } } },
               { participants: { some: { userId: targetUserId } } },
             ],
           },
         });
-        if (!sharedGroup) {
-          throw new Error('You must be friends or share a group to fetch encryption keys for this user');
+        if (!sharedConvOrRequest) {
+          const pendingReq = await prisma.friendRequest.findFirst({
+            where: {
+              status: 'PENDING',
+              OR: [
+                { senderId: requesterId, recipientId: targetUserId },
+                { senderId: targetUserId, recipientId: requesterId },
+              ],
+            },
+          });
+          if (!pendingReq) {
+            throw new Error('You must be friends or share a group to fetch encryption keys for this user');
+          }
         }
       }
     }

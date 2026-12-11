@@ -31,7 +31,7 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
   const friendCount = user?.friendCount || 0;
 
   return (
-    <aside className="w-[68px] bg-wa-bg-header border-r border-wa-border flex flex-col items-center py-4 justify-between z-20 shrink-0 select-none">
+    <aside className="w-[76px] bg-wa-bg-header border-r border-wa-border flex flex-col items-center py-4 justify-between z-20 shrink-0 select-none">
       {/* Brand Logo & Primary Navigation */}
       <div className="flex flex-col items-center gap-6 w-full">
         {/* Zookd Messenger Brand Bubble Icon */}
@@ -42,21 +42,31 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
           <BrandLogo variant="icon" size={36} />
         </div>
 
-        <nav className="flex flex-col gap-1.5 w-full px-2">
-          {/* Chats Tab */}
+        <nav className="flex flex-col gap-2 w-full px-2">
+          {/* Chats Tab - Material You Pill Indicator */}
           <button
             onClick={() => setCurrentTab('CHATS')}
             title="Chats"
-            className={`w-full py-2.5 rounded-xl flex flex-col items-center justify-center relative transition-colors ${
-              currentTab === 'CHATS'
-                ? 'bg-wa-green/15 text-wa-green'
-                : 'text-wa-text-secondary hover:bg-wa-bg-active/70 hover:text-wa-text-primary'
-            }`}
+            className="w-full py-1.5 rounded-2xl flex flex-col items-center justify-center relative group transition-colors"
           >
-            <MessageSquare className="w-5 h-5" />
-            <span className="text-[10px] mt-1 font-medium tracking-tight">Chats</span>
+            <span
+              className={`w-12 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${
+                currentTab === 'CHATS'
+                  ? 'bg-wa-green/20 text-wa-green scale-100'
+                  : 'text-wa-text-secondary group-hover:bg-wa-bg-active/70 group-hover:text-wa-text-primary'
+              }`}
+            >
+              <MessageSquare className="w-[19px] h-[19px]" strokeWidth={currentTab === 'CHATS' ? 2.4 : 1.9} />
+            </span>
+            <span
+              className={`text-[11px] mt-1 tracking-tight ${
+                currentTab === 'CHATS' ? 'text-wa-text-primary font-semibold' : 'text-wa-text-secondary font-medium'
+              }`}
+            >
+              Chats
+            </span>
             {unreadCount > 0 && (
-              <span className="absolute top-2 right-2.5 w-2 h-2 rounded-full bg-wa-green" />
+              <span className="absolute top-1.5 right-3.5 w-2 h-2 rounded-full bg-wa-green ring-2 ring-wa-bg-header" />
             )}
           </button>
 
@@ -64,15 +74,25 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
           <button
             onClick={() => setCurrentTab('FRIENDS')}
             title="Friends & Contacts"
-            className={`w-full py-2.5 rounded-xl flex flex-col items-center justify-center relative transition-colors ${
-              currentTab === 'FRIENDS'
-                ? 'bg-wa-green/15 text-wa-green'
-                : 'text-wa-text-secondary hover:bg-wa-bg-active/70 hover:text-wa-text-primary'
-            }`}
+            className="w-full py-1.5 rounded-2xl flex flex-col items-center justify-center relative group transition-colors"
           >
-            <Users className="w-5 h-5" />
-            <span className="text-[10px] mt-1 font-medium tracking-tight">Friends</span>
-            <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-wa-bg-panel text-wa-text-secondary font-medium border border-wa-border mt-0.5 leading-none">
+            <span
+              className={`w-12 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${
+                currentTab === 'FRIENDS'
+                  ? 'bg-wa-green/20 text-wa-green'
+                  : 'text-wa-text-secondary group-hover:bg-wa-bg-active/70 group-hover:text-wa-text-primary'
+              }`}
+            >
+              <Users className="w-[19px] h-[19px]" strokeWidth={currentTab === 'FRIENDS' ? 2.4 : 1.9} />
+            </span>
+            <span
+              className={`text-[11px] mt-1 tracking-tight ${
+                currentTab === 'FRIENDS' ? 'text-wa-text-primary font-semibold' : 'text-wa-text-secondary font-medium'
+              }`}
+            >
+              Friends
+            </span>
+            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-wa-bg-panel text-wa-text-secondary font-semibold border border-wa-border mt-0.5 leading-none">
               {friendCount}/100
             </span>
           </button>
@@ -81,14 +101,24 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
           <button
             onClick={() => setCurrentTab('ARCHIVED')}
             title="Archived Chats"
-            className={`w-full py-2.5 rounded-xl flex flex-col items-center justify-center transition-colors ${
-              currentTab === 'ARCHIVED'
-                ? 'bg-wa-green/15 text-wa-green'
-                : 'text-wa-text-secondary hover:bg-wa-bg-active/70 hover:text-wa-text-primary'
-            }`}
+            className="w-full py-1.5 rounded-2xl flex flex-col items-center justify-center group transition-colors"
           >
-            <Archive className="w-5 h-5" />
-            <span className="text-[10px] mt-1 font-medium tracking-tight">Archived</span>
+            <span
+              className={`w-12 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${
+                currentTab === 'ARCHIVED'
+                  ? 'bg-wa-green/20 text-wa-green'
+                  : 'text-wa-text-secondary group-hover:bg-wa-bg-active/70 group-hover:text-wa-text-primary'
+              }`}
+            >
+              <Archive className="w-[19px] h-[19px]" strokeWidth={currentTab === 'ARCHIVED' ? 2.4 : 1.9} />
+            </span>
+            <span
+              className={`text-[11px] mt-1 tracking-tight ${
+                currentTab === 'ARCHIVED' ? 'text-wa-text-primary font-semibold' : 'text-wa-text-secondary font-medium'
+              }`}
+            >
+              Archived
+            </span>
           </button>
         </nav>
       </div>

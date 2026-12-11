@@ -171,13 +171,43 @@ export const updateProfileSchema = z.object({
   phoneNumberPrivacy: z.enum(['EVERYONE', 'FRIENDS_ONLY', 'NOBODY']).optional(),
   readReceiptsEnabled: z.boolean().optional(),
   themeMode: z.enum(['DARK', 'LIGHT', 'SYSTEM']).optional(),
-  primaryColor: z.enum(['emerald', 'ocean', 'indigo', 'violet', 'rose', 'amber']).optional(),
+  primaryColor: z
+    .enum([
+      'emerald',
+      'teal',
+      'ocean',
+      'sky',
+      'indigo',
+      'violet',
+      'fuchsia',
+      'pink',
+      'rose',
+      'coral',
+      'amber',
+      'slate',
+    ])
+    .optional(),
 });
 
 export const updateAppearanceSchema = z
   .object({
     themeMode: z.enum(['DARK', 'LIGHT', 'SYSTEM']).optional(),
-    primaryColor: z.enum(['emerald', 'ocean', 'indigo', 'violet', 'rose', 'amber']).optional(),
+    primaryColor: z
+      .enum([
+        'emerald',
+        'teal',
+        'ocean',
+        'sky',
+        'indigo',
+        'violet',
+        'fuchsia',
+        'pink',
+        'rose',
+        'coral',
+        'amber',
+        'slate',
+      ])
+      .optional(),
   })
   .refine((d) => d.themeMode !== undefined || d.primaryColor !== undefined, {
     message: 'Either themeMode or primaryColor is required',
@@ -363,6 +393,14 @@ export const deleteAccountConfirmSchema = z.object({
       message: `Must exactly enter "${ACCOUNT_DELETION_CONFIRM_PHRASE}" to confirm permanent deletion`,
     }),
   }),
+});
+
+export const adminUpdateFriendLimitSchema = z.object({
+  maxFriends: z
+    .number()
+    .int('Friend limit must be a whole number')
+    .min(0, 'Friend limit cannot be negative')
+    .max(10000, 'Friend limit cannot exceed 10,000'),
 });
 
 export const paginationSchema = z.object({

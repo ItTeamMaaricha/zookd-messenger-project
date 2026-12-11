@@ -1,6 +1,10 @@
-# Theming & Appearance Preferences (`System` / `Dark` / `Light` & Accent Colors)
+# Project-Wide Theming, Colors & Design Tokens Guide (`System` / `Dark` / `Light` & Multi-App Palettes)
 
-Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **6 curated Primary Accent Colors**, persisted per user in PostgreSQL and synchronized seamlessly across Web and Mobile. By default, accounts use WhatsApp-inspired **Dark Mode** (`#111b21` background) with **WhatsApp Emerald** (`#00a884`).
+> **Dedicated Theming Specification**  
+> This document is the single source of truth for **color palettes, Light/Dark/System appearance modes, surface tokens, and CSS theme variables across the entire Zookd Messenger ecosystem** (`apps/web`, `apps/mobile`, `apps/admin`, and `apps/website`).  
+> For component architecture, layout standardization, accessibility, motion, and cross-platform UI/UX rules, see **[Project-Wide UI/UX & Component Architecture Guidelines (`docs/ui-guidelines.md`)](./ui-guidelines.md)**.
+
+Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **12 curated Primary Accent Colors** (`emerald`, `teal`, `ocean`, `sky`, `indigo`, `violet`, `fuchsia`, `pink`, `rose`, `coral`, `amber`, `slate`) across **all four applications** (`apps/web`, `apps/mobile`, `apps/admin`, and `apps/website`). Messenger users persist their preferences in PostgreSQL across Web and Mobile, while `apps/admin` (defaults to `DARK` + `emerald`) and `apps/website` (defaults to `LIGHT` + `emerald`) persist mode & accent color preferences in `localStorage` and sync dynamically with OS `prefers-color-scheme`. In the UI across all four apps, Theme Mode is presented as clean icon-only controls (`Monitor` / `Moon` / `Sun`) and Accent Colors as visual circular swatches without text labels.
 
 ---
 
@@ -35,28 +39,34 @@ All color palettes, mode enums, validation schemas, and type definitions live in
 - **Zod Schemas**: [`packages/shared/src/schemas/index.ts`](../packages/shared/src/schemas/index.ts) (`updateProfileSchema`, `updateAppearanceSchema`)
 - **Standalone Web Mirror**: Synced into [`apps/web/src/shared/`](../apps/web/src/shared/) for self-contained Vercel builds.
 
-### Available Primary Accent Presets (`THEME_PRIMARY_COLORS`)
+### Available Primary Accent Presets (`THEME_PRIMARY_COLORS` — 12 Curated Colors)
 
-| `id` (`PrimaryColorId`) | Display Label | Primary | Primary Dark | Primary Light | Dark Mode Outgoing Bubble | Light Mode Outgoing Bubble |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`emerald`** *(default)* | WhatsApp Emerald | `#00a884` | `#008069` | `#25d366` | `#005c4b` | `#d9fdd3` |
-| **`ocean`** | Ocean Blue | `#0284c7` | `#0369a1` | `#38bdf8` | `#0c4a6e` | `#dbeafe` |
-| **`indigo`** | Royal Indigo | `#6366f1` | `#4f46e5` | `#818cf8` | `#312e81` | `#e0e7ff` |
-| **`violet`** | Electric Violet | `#9333ea` | `#7e22ce` | `#a855f7` | `#581c87` | `#f3e8ff` |
-| **`rose`** | Crimson Rose | `#e11d48` | `#be123c` | `#fb7185` | `#881337` | `#ffe4e6` |
-| **`amber`** | Warm Amber | `#d97706` | `#b45309` | `#f59e0b` | `#78350f` | `#fef3c7` |
+| `id` (`PrimaryColorId`) | Primary | Primary Dark | Primary Light | Dark Mode Outgoing Bubble | Light Mode Outgoing Bubble |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`emerald`** *(default)* | `#00a884` | `#008069` | `#25d366` | `#005c4b` | `#d9fdd3` |
+| **`teal`** | `#0d9488` | `#0f766e` | `#2dd4bf` | `#115e59` | `#ccfbf1` |
+| **`ocean`** | `#0284c7` | `#0369a1` | `#38bdf8` | `#0c4a6e` | `#dbeafe` |
+| **`sky`** | `#0ea5e9` | `#0284c7` | `#7dd3fc` | `#075985` | `#e0f2fe` |
+| **`indigo`** | `#6366f1` | `#4f46e5` | `#818cf8` | `#312e81` | `#e0e7ff` |
+| **`violet`** | `#9333ea` | `#7e22ce` | `#a855f7` | `#581c87` | `#f3e8ff` |
+| **`fuchsia`** | `#c026d3` | `#a21caf` | `#e879f9` | `#701a75` | `#fae8ff` |
+| **`pink`** | `#ec4899` | `#db2777` | `#f472b6` | `#831843` | `#fce7f3` |
+| **`rose`** | `#e11d48` | `#be123c` | `#fb7185` | `#881337` | `#ffe4e6` |
+| **`coral`** | `#f97316` | `#ea580c` | `#fb923c` | `#7c2d12` | `#ffedd5` |
+| **`amber`** | `#d97706` | `#b45309` | `#f59e0b` | `#78350f` | `#fef3c7` |
+| **`slate`** | `#64748b` | `#475569` | `#94a3b8` | `#334155` | `#e2e8f0` |
 
 ### Surface Tokens (`getThemePalette(mode, primaryColorId)`)
 
 | Token | Dark Mode (`DARK`) | Light Mode (`LIGHT`) | Purpose |
 | :--- | :--- | :--- | :--- |
-| `bgPanel` | `#111b21` | `#ffffff` | Main list, settings, modal, & auth backgrounds |
-| `bgChat` | `#0b141a` | `#efeae2` | Chat conversation wallpaper canvas |
-| `bgHeader` | `#202c33` | `#f0f2f5` | Top bars, tab bars, cards, & modal containers |
-| `bgActive` | `#2a3942` | `#e9edef` | Selected chat row & hover pill state |
-| `bgHover` | `#202c33` | `#f5f6f6` | Subtle list hover background |
-| `bgInput` | `#2a3942` | `#ffffff` | Composer & search input background |
-| `bubbleIn` | `#202c33` | `#ffffff` | Incoming message bubble background |
+| `bgPanel` | `#131c22` | `#fbfcfd` | Main list, settings, modal, & auth tonal surface |
+| `bgChat` | `#0d1419` | `#f2f5f7` | Chat conversation wallpaper canvas |
+| `bgHeader` | `#1b262e` | `#f6f8fa` | Top bars, tab bars, cards, & modal containers |
+| `bgActive` | `#263540` | `#e3eaef` | Selected chat row & tonal pill state |
+| `bgHover` | `#1f2c35` | `#edf2f6` | Subtle list hover background |
+| `bgInput` | `#23313b` | `#eef3f6` | Floating pill composer & search input background |
+| `bubbleIn` | `#1c2730` | `#ffffff` | Incoming message bubble background |
 | `bubbleOut` | `color.bubbleOutDark` | `color.bubbleOutLight` | Outgoing message bubble background |
 | `bubbleOutText` | `#e9edef` | `#111b21` | Ensures crisp contrast on both dark & light outgoing bubbles |
 | `bubbleOutMuted` | `rgba(255,255,255,0.65)` | `#54656f` | Outgoing timestamps & forwarded subtitles |
@@ -131,16 +141,29 @@ Using space-separated RGB channels (e.g., `--wa-primary-rgb: 0 168 132`) allows 
 
 ---
 
-## 6. How to Add a New Primary Color Preset
+## 6. Public Website (`apps/website`) & Admin Console (`apps/admin`) Themes
+
+Both Next.js applications implement the **exact same `SYSTEM` / `DARK` / `LIGHT` mode switching and 6-preset `THEME_PRIMARY_COLORS` accent palette** as Web & Mobile using space-separated RGB CSS custom properties + React Context providers:
+
+| Application | Theme Provider, Config & CSS Tokens | Default Mode & Accent | UI Switcher Location |
+| :--- | :--- | :--- | :--- |
+| **Public Website** (`apps/website`) | [`apps/website/src/context/ThemeContext.tsx`](../apps/website/src/context/ThemeContext.tsx), [`src/config/theme.ts`](../apps/website/src/config/theme.ts), [`src/styles/theme.css`](../apps/website/src/styles/theme.css) (`html[data-theme='light' \| 'dark']`) | `LIGHT` + `emerald` (`#00a884`) | [`ThemeControls`](../apps/website/src/components/layout/ThemeControls.tsx) in `SiteHeader` (desktop popover + mobile drawer) |
+| **Admin Console** (`apps/admin`) | [`apps/admin/src/context/ThemeContext.tsx`](../apps/admin/src/context/ThemeContext.tsx), [`src/config/theme.ts`](../apps/admin/src/config/theme.ts), [`src/styles/theme.css`](../apps/admin/src/styles/theme.css) (`html[data-theme='dark' \| 'light']`) | `DARK` + `emerald` (`#00a884`) | Sidebar quick mode toggle in [`AdminShell`](../apps/admin/src/components/layout/AdminShell.tsx) + full Appearance card in [`/settings`](../apps/admin/src/app/settings/page.tsx) |
+
+> Updating `--primary` or semantic surface tokens in `theme.css` / `theme.ts` or switching modes/accents via `useAdminTheme()` / `useWebsiteTheme()` updates every button, badge, alert, card, dialog, table, and brand mark across that application automatically without editing individual pages.
+
+---
+
+## 7. How to Add a New Primary Color Preset
 
 1. Add the new ID to `PrimaryColorId` and its palette object to `THEME_PRIMARY_COLORS` in [`packages/shared/src/constants/brand.ts`](../packages/shared/src/constants/brand.ts).
 2. Add the new ID to the `z.enum([...])` lists in [`packages/shared/src/schemas/index.ts`](../packages/shared/src/schemas/index.ts).
 3. Copy updated `packages/shared/src/*` into `apps/web/src/shared/` (and rebuild `@messenger/shared` via `pnpm --filter @messenger/shared build`).
-4. Both Web and Mobile Settings UIs automatically render the new swatch from `colorOptions` (`THEME_PRIMARY_COLORS`) with no component layout changes needed.
+4. Web (`SettingsModal`), Mobile (`SettingsScreen`), Admin (`/settings`), and Website (`ThemeControls`) automatically render the new swatch from `colorOptions` (`THEME_PRIMARY_COLORS`) with no component layout changes needed.
 
 ---
 
-## 7. Automated Verification
+## 8. Automated Verification
 
 - **Unit & Service Tests**: [`backend/tests/appearance-preferences.test.ts`](../backend/tests/appearance-preferences.test.ts) verifies schema validation (`updateAppearanceSchema`), all 6 presets in `getThemePalette()`, and `UsersService.updateAppearance()` persistence.
 - **Live End-to-End Audit**: [`backend/tests/modernized-e2e-audit.ts`](../backend/tests/modernized-e2e-audit.ts) tests `PATCH /api/v1/users/me/appearance` + `GET /api/v1/users/me` round-trip persistence against live PostgreSQL.
