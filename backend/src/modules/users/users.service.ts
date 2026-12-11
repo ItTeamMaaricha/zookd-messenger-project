@@ -3,6 +3,7 @@ import { storageService } from '../../services/storage.service.js';
 import {
   DEFAULT_PRIMARY_COLOR,
   DEFAULT_THEME_MODE,
+  MAX_FRIENDS_LIMIT,
   PrimaryColorId,
   SubscriptionStatus,
   ThemeMode,
@@ -76,6 +77,7 @@ export class UsersService {
       createdAt: user.createdAt.toISOString(),
       updatedAt: user.updatedAt.toISOString(),
       friendCount: user._count.friendships,
+      maxFriends: user.maxFriends ?? MAX_FRIENDS_LIMIT,
       profile: user.profile ? this.mapProfile(user.profile) : null,
     };
   }
@@ -341,12 +343,15 @@ export class UsersService {
       }
 
       let relationshipStatus: 'NONE' | 'FRIENDS' | 'REQUEST_SENT' | 'REQUEST_RECEIVED' = 'NONE';
+      let friendRequestId: string | null = null;
       if (isFriend) {
         relationshipStatus = 'FRIENDS';
       } else if (u.recvFriendRequests.length > 0) {
         relationshipStatus = 'REQUEST_SENT';
+        friendRequestId = u.recvFriendRequests[0].id;
       } else if (u.sentFriendRequests.length > 0) {
         relationshipStatus = 'REQUEST_RECEIVED';
+        friendRequestId = u.sentFriendRequests[0].id;
       }
 
       results.push({
@@ -354,6 +359,7 @@ export class UsersService {
         phoneNumber: canSeePhone ? u.phoneNumber : null,
         createdAt: u.createdAt.toISOString(),
         relationshipStatus,
+        friendRequestId,
         profile: u.profile
           ? {
               displayName: u.profile.displayName,

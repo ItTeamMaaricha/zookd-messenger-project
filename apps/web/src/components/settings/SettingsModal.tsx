@@ -353,7 +353,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     {
       id: 'privacy',
       title: 'Privacy',
-      subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${MAX_FRIENDS_LIMIT} friends`,
+      subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${user?.maxFriends ?? MAX_FRIENDS_LIMIT} friends`,
       icon: <Shield className="w-5 h-5 text-wa-green" />,
     },
     {
@@ -870,11 +870,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   <div>
                     <span className="text-sm font-medium text-wa-text-primary block">Maximum Friends Limit</span>
                     <span className="text-xs text-wa-text-secondary">
-                      Capacity: {user?.friendCount || 0} of {MAX_FRIENDS_LIMIT} allowed friends.
+                      Capacity: {user?.friendCount || 0} of {user?.maxFriends ?? MAX_FRIENDS_LIMIT} allowed friends.
                     </span>
                   </div>
-                  <span className="text-xs font-semibold text-wa-green px-2.5 py-1 bg-wa-green/15 rounded-lg">
-                    {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT}
+                  <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg ${(user?.friendCount || 0) >= (user?.maxFriends ?? MAX_FRIENDS_LIMIT) ? 'text-rose-400 bg-rose-500/15' : 'text-wa-green bg-wa-green/15'}`}>
+                    {user?.friendCount || 0} / {user?.maxFriends ?? MAX_FRIENDS_LIMIT}
                   </span>
                 </div>
               </div>

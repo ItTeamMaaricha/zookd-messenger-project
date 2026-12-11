@@ -72,6 +72,7 @@ export const SOCKET_EVENTS = {
   FRIEND_REMOVED: 'friend:removed',
   USER_BLOCKED: 'user:blocked',
   USER_UNBLOCKED: 'user:unblocked',
+  USER_FRIEND_LIMIT_UPDATED: 'user:friend_limit_updated',
 
   // Conversations
   CONVERSATION_DELETED_PERMANENTLY: 'conversation:deleted_permanently',

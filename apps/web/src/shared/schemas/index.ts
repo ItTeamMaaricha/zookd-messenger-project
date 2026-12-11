@@ -365,6 +365,14 @@ export const deleteAccountConfirmSchema = z.object({
   }),
 });
 
+export const adminUpdateFriendLimitSchema = z.object({
+  maxFriends: z
+    .number()
+    .int('Friend limit must be a whole number')
+    .min(0, 'Friend limit cannot be negative')
+    .max(10000, 'Friend limit cannot exceed 10,000'),
+});
+
 export const paginationSchema = z.object({
   cursor: z.string().uuid().optional(),
   limit: z.coerce.number().min(1).max(100).default(30),

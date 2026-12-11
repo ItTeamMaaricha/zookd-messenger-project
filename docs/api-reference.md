@@ -41,5 +41,6 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `POST /calls/:id/invite` — Invite friend to active call
 - `POST /calls/:id/token` — Mint LiveKit room JWT
 - `PATCH /calls/:id/state`, `GET /calls/history`
+- `PATCH /admin/users/:id/friend-limit` — Update user's custom `maxFriends` capacity (default `100`, `users:limit` permission)
 - `GET /admin/otps` — List generated OTP codes, status (`ACTIVE`/`USED`/`EXPIRED`/`SUPERSEDED`), purpose, and associated user identity (`otps:read`)
 - `POST /account-deletion/request`, `POST /account-deletion/confirm`, `GET /account-deletion/status/:jobId`

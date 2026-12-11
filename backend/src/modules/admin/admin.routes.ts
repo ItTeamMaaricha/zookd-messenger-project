@@ -22,6 +22,7 @@ router.get('/overview', requireAdminPermission('overview:read'), adminController
 router.get('/users', requireAdminPermission('users:read'), adminController.listUsers.bind(adminController));
 router.get('/users/:id', requireAdminPermission('users:read'), adminController.getUser.bind(adminController));
 router.patch('/users/:id/suspend', requireAdminPermission('users:suspend'), adminController.suspendUser.bind(adminController));
+router.patch('/users/:id/friend-limit', requireAdminPermission('users:limit'), adminController.updateUserFriendLimit.bind(adminController));
 router.post('/users/:id/revoke-sessions', requireAdminPermission('users:sessions'), adminController.revokeUserSessions.bind(adminController));
 router.delete('/users/:id', requireAdminPermission('users:delete'), adminController.deleteUser.bind(adminController));
 

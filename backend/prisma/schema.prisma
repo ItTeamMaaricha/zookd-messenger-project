@@ -17,6 +17,7 @@ model User {
   passwordHash               String?   @db.Text
   isSuspended                Boolean   @default(false)
   suspendedReason            String?   @db.VarChar(255)
+  maxFriends                 Int       @default(100)
   subscriptionStatus         String    @default("NONE") @db.VarChar(24) // NONE, REQUESTED, ACTIVE, EXPIRED, DISABLED
   subscriptionPlan           String?   @db.VarChar(64)
   subscriptionRequestedAt    DateTime?

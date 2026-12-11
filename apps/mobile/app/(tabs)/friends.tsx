@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { apiClient, socketManager } from '../../lib/app-services';
+import { useAuth } from '../../lib/app-context';
 import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
 import { Phone, UserMinus } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
@@ -21,12 +22,17 @@ export default function FriendsScreen() {
   const [incoming, setIncoming] = useState<FriendRequest[]>([]);
   const [outgoing, setOutgoing] = useState<FriendRequest[]>([]);
   const [friendCount, setFriendCount] = useState(0);
+  const { user, refreshUser } = useAuth();
+  const [maxLimit, setMaxLimit] = useState<number>(user?.maxFriends ?? MAX_FRIENDS_LIMIT);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
+
+  const effectiveLimit = maxLimit ?? user?.maxFriends ?? MAX_FRIENDS_LIMIT;
+  const isAtFriendLimit = friendCount >= effectiveLimit;
 
   const loadData = async () => {
     try {
@@ -38,6 +44,9 @@ export default function FriendsScreen() {
       if (friendsRes.success && friendsRes.data) {
         setFriends(friendsRes.data.friends);
         setFriendCount(friendsRes.data.count);
+        if (typeof friendsRes.data.maxLimit === 'number') {
+          setMaxLimit(friendsRes.data.maxLimit);
+        }
       }
       if (inRes.success && inRes.data) {
         setIncoming(inRes.data);
@@ -50,6 +59,28 @@ export default function FriendsScreen() {
 
   useEffect(() => {
     loadData();
+    const un1 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, () => loadData());
+    const un2 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, () => {
+      loadData();
+      refreshUser().catch(() => {});
+    });
+    const un3 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, () => loadData());
+    const un4 = socketManager.on(SOCKET_EVENTS.FRIEND_REMOVED, () => {
+      loadData();
+      refreshUser().catch(() => {});
+    });
+    const un5 = socketManager.on(SOCKET_EVENTS.USER_FRIEND_LIMIT_UPDATED, (p: any) => {
+      if (typeof p?.maxFriends === 'number') setMaxLimit(p.maxFriends);
+      loadData();
+      refreshUser().catch(() => {});
+    });
+    return () => {
+      un1();
+      un2();
+      un3();
+      un4();
+      un5();
+    };
   }, []);
 
   useFocusEffect(
@@ -76,11 +107,22 @@ export default function FriendsScreen() {
     }
   };
 
-  const handleAddFriend = async (recipientId: string) => {
+  const handleAddFriend = async (recipientId: string, openChatAfter = false) => {
+    if (isAtFriendLimit) {
+      showAlert(
+        'Friend Limit Reached',
+        `You have reached your friend limit of ${effectiveLimit} friends. You cannot add new friends or message new people.`
+      );
+      return;
+    }
     try {
       await apiClient.sendFriendRequest(recipientId);
-      showAlert('Success', 'Friend request dispatched!');
       await Promise.all([handleSearch(), loadData()]);
+      if (openChatAfter) {
+        await handleStartChat(recipientId);
+      } else {
+        showAlert('Success', 'Friend request dispatched! You can tap Message to say hi.');
+      }
     } catch (err: any) {
       showAlert('Error', err.message);
     }
@@ -173,23 +215,32 @@ export default function FriendsScreen() {
         />
       }
     >
-      {/* 100 Friends Limit Card */}
+      {/* Editable Friends Limit Card */}
       <View style={styles.capacityCard}>
         <View style={styles.capacityHeader}>
           <Text style={styles.capacityTitle}>CONTACTS CAPACITY</Text>
-          <Text style={styles.capacityCount}>
-            {friendCount} / {MAX_FRIENDS_LIMIT}
+          <Text style={[styles.capacityCount, isAtFriendLimit && { color: '#f87171' }]}>
+            {friendCount} / {effectiveLimit}
           </Text>
         </View>
         <View style={styles.progressBarBg}>
           <View
             style={[
               styles.progressBarFill,
-              { width: `${Math.min((friendCount / MAX_FRIENDS_LIMIT) * 100, 100)}%` },
-              friendCount >= 100 && { backgroundColor: '#ef4444' },
+              {
+                width: `${
+                  effectiveLimit > 0 ? Math.min((friendCount / effectiveLimit) * 100, 100) : 100
+                }%`,
+              },
+              isAtFriendLimit && { backgroundColor: '#ef4444' },
             ]}
           />
         </View>
+        {isAtFriendLimit && (
+          <Text style={{ color: '#f87171', fontSize: 12, marginTop: 8, lineHeight: 16 }}>
+            Friend limit reached ({effectiveLimit}/{effectiveLimit}). You cannot add or message new people until you remove a friend or an admin increases your limit.
+          </Text>
+        )}
       </View>
 
       {/* Search & Add Friend */}
@@ -221,15 +272,62 @@ export default function FriendsScreen() {
                 </Text>
               </View>
               {u.relationshipStatus === 'FRIENDS' ? (
-                <Text style={styles.badgeText}>Friends</Text>
-              ) : u.relationshipStatus === 'REQUEST_SENT' ? (
-                <Text style={styles.badgeText}>Sent</Text>
-              ) : u.relationshipStatus === 'REQUEST_RECEIVED' ? (
-                <Text style={styles.badgeText}>Pending</Text>
-              ) : (
-                <TouchableOpacity style={styles.actionBtnSmall} onPress={() => handleAddFriend(u.id)}>
-                  <Text style={styles.actionBtnText}>Add</Text>
+                <TouchableOpacity style={styles.actionBtnSmall} onPress={() => handleStartChat(u.id)}>
+                  <Text style={styles.actionBtnText}>Chat</Text>
                 </TouchableOpacity>
+              ) : u.relationshipStatus === 'REQUEST_SENT' ? (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.actionBtnSmall, isAtFriendLimit && { opacity: 0.4 }]}
+                    disabled={isAtFriendLimit}
+                    onPress={() => handleStartChat(u.id)}
+                  >
+                    <Text style={styles.actionBtnText}>Message</Text>
+                  </TouchableOpacity>
+                  {u.friendRequestId ? (
+                    <TouchableOpacity
+                      style={styles.rejectBtnSmall}
+                      onPress={() => handleCancelRequest(u.friendRequestId)}
+                    >
+                      <Text style={styles.rejectBtnText}>Cancel</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ) : u.relationshipStatus === 'REQUEST_RECEIVED' ? (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  {u.friendRequestId ? (
+                    <TouchableOpacity
+                      style={[styles.actionBtnSmall, isAtFriendLimit && { opacity: 0.4 }]}
+                      disabled={isAtFriendLimit}
+                      onPress={() => handleAcceptRequest(u.friendRequestId)}
+                    >
+                      <Text style={styles.actionBtnText}>Accept</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  <TouchableOpacity
+                    style={styles.rejectBtnSmall}
+                    onPress={() => handleStartChat(u.id)}
+                  >
+                    <Text style={[styles.rejectBtnText, { color: palette.textPrimary }]}>Open</Text>
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={{ flexDirection: 'row', gap: 6 }}>
+                  <TouchableOpacity
+                    style={[styles.rejectBtnSmall, isAtFriendLimit && { opacity: 0.4 }]}
+                    disabled={isAtFriendLimit}
+                    onPress={() => handleAddFriend(u.id, false)}
+                  >
+                    <Text style={[styles.rejectBtnText, { color: palette.primaryColor.primary }]}>Add</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.actionBtnSmall, isAtFriendLimit && { opacity: 0.4 }]}
+                    disabled={isAtFriendLimit}
+                    onPress={() => handleAddFriend(u.id, true)}
+                  >
+                    <Text style={styles.actionBtnText}>Message</Text>
+                  </TouchableOpacity>
+                </View>
               )}
             </View>
           ))}
@@ -246,8 +344,15 @@ export default function FriendsScreen() {
                 <Text style={styles.friendName}>{r.sender?.profile?.displayName}</Text>
                 <Text style={styles.friendUsername}>@{r.sender?.profile?.username}</Text>
               </View>
-              <View style={{ flexDirection: 'row', gap: 8 }}>
-                <TouchableOpacity style={styles.actionBtnSmall} onPress={() => handleAcceptRequest(r.id)}>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity style={styles.rejectBtnSmall} onPress={() => handleStartChat(r.senderId)}>
+                  <Text style={[styles.rejectBtnText, { color: palette.textPrimary }]}>Chat</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.actionBtnSmall, isAtFriendLimit && { opacity: 0.4 }]}
+                  disabled={isAtFriendLimit}
+                  onPress={() => handleAcceptRequest(r.id)}
+                >
                   <Text style={styles.actionBtnText}>Accept</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -272,9 +377,18 @@ export default function FriendsScreen() {
                 <Text style={styles.friendName}>{r.recipient?.profile?.displayName}</Text>
                 <Text style={styles.friendUsername}>@{r.recipient?.profile?.username}</Text>
               </View>
-              <TouchableOpacity style={styles.rejectBtnSmall} onPress={() => handleCancelRequest(r.id)}>
-                <Text style={styles.rejectBtnText}>Cancel</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                <TouchableOpacity
+                  style={[styles.actionBtnSmall, isAtFriendLimit && { opacity: 0.4 }]}
+                  disabled={isAtFriendLimit}
+                  onPress={() => handleStartChat(r.recipientId)}
+                >
+                  <Text style={styles.actionBtnText}>Message</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.rejectBtnSmall} onPress={() => handleCancelRequest(r.id)}>
+                  <Text style={styles.rejectBtnText}>Cancel</Text>
+                </TouchableOpacity>
+              </View>
             </View>
           ))}
         </View>
@@ -335,8 +449,8 @@ const createStyles = (palette: ThemePalette) =>
     container: { flex: 1, backgroundColor: palette.bgPanel, padding: 16 },
     capacityCard: {
       backgroundColor: palette.bgHeader,
-      padding: 14,
-      borderRadius: 12,
+      padding: 16,
+      borderRadius: 20,
       borderWidth: 0.5,
       borderColor: palette.border,
       marginBottom: 14,
@@ -349,19 +463,17 @@ const createStyles = (palette: ThemePalette) =>
     searchBar: { flexDirection: 'row', gap: 8, marginBottom: 16 },
     searchInput: {
       flex: 1,
-      backgroundColor: palette.bgHeader,
-      borderRadius: 10,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
+      backgroundColor: palette.bgInput,
+      borderRadius: 28,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
       color: palette.textPrimary,
-      borderWidth: 0.5,
-      borderColor: palette.border,
     },
     searchButton: {
       backgroundColor: palette.primaryColor.primary,
-      paddingHorizontal: 16,
+      paddingHorizontal: 18,
       justifyContent: 'center',
-      borderRadius: 10,
+      borderRadius: 24,
     },
     searchButtonText: { color: '#ffffff', fontWeight: 'bold', fontSize: 13 },
     section: { marginBottom: 18 },
@@ -371,9 +483,9 @@ const createStyles = (palette: ThemePalette) =>
       justifyContent: 'space-between',
       alignItems: 'center',
       backgroundColor: palette.bgHeader,
-      padding: 12,
-      borderRadius: 10,
-      marginBottom: 6,
+      padding: 14,
+      borderRadius: 18,
+      marginBottom: 8,
     },
     friendItem: {
       flexDirection: 'row',
@@ -400,15 +512,15 @@ const createStyles = (palette: ThemePalette) =>
     actionBtnSmall: {
       backgroundColor: palette.primaryColor.primary,
       paddingHorizontal: 14,
-      paddingVertical: 6,
-      borderRadius: 8,
+      paddingVertical: 7,
+      borderRadius: 20,
     },
     actionBtnText: { color: '#ffffff', fontSize: 12, fontWeight: 'bold' },
     rejectBtnSmall: {
       backgroundColor: palette.bgInput,
       paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 8,
+      paddingVertical: 7,
+      borderRadius: 20,
     },
     rejectBtnText: { color: '#f87171', fontSize: 12, fontWeight: '600' },
     callBtn: {

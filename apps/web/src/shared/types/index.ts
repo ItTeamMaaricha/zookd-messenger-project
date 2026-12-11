@@ -23,6 +23,7 @@ export interface User {
   updatedAt: string;
   profile?: UserProfile | null;
   friendCount?: number;
+  maxFriends?: number;
 }
 
 export interface UserProfile {
@@ -187,6 +188,14 @@ export interface Message {
   };
 }
 
+export type ConversationRelationshipStatus =
+  | 'NONE'
+  | 'FRIENDS'
+  | 'PENDING_SENT'
+  | 'PENDING_RECEIVED'
+  | 'REJECTED'
+  | 'BLOCKED';
+
 export interface Conversation {
   id: string;
   type: ConversationType;
@@ -202,6 +211,9 @@ export interface Conversation {
   isPinned?: boolean;
   isMuted?: boolean;
   markedUnread?: boolean;
+  relationshipStatus?: ConversationRelationshipStatus;
+  friendRequestId?: string | null;
+  friendRequestSenderId?: string | null;
 }
 
 export interface GroupMember {

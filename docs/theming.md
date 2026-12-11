@@ -1,6 +1,10 @@
-# Theming & Appearance Preferences (`System` / `Dark` / `Light` & Accent Colors)
+# Project-Wide Theming, Colors & Design Tokens Guide (`System` / `Dark` / `Light` & Multi-App Palettes)
 
-Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **6 curated Primary Accent Colors**, persisted per user in PostgreSQL and synchronized seamlessly across Web and Mobile. By default, accounts use WhatsApp-inspired **Dark Mode** (`#111b21` background) with **WhatsApp Emerald** (`#00a884`).
+> **Dedicated Theming Specification**  
+> This document is the single source of truth for **color palettes, Light/Dark/System appearance modes, surface tokens, and CSS theme variables across the entire Zookd Messenger ecosystem** (`apps/web`, `apps/mobile`, `apps/admin`, and `apps/website`).  
+> For component architecture, layout standardization, accessibility, motion, and cross-platform UI/UX rules, see **[Project-Wide UI/UX & Component Architecture Guidelines (`docs/ui-guidelines.md`)](./ui-guidelines.md)**.
+
+Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **6 curated Primary Accent Colors** for Messenger users (`apps/web` & `apps/mobile`), persisted per user in PostgreSQL and synchronized seamlessly across Web and Mobile. By default, Messenger accounts use WhatsApp-inspired **Dark Mode** (`#0d1419` / `#131c22` surfaces) with **WhatsApp Emerald** (`#00a884`). Meanwhile, `apps/website` and `apps/admin` share the same `#00a884` emerald brand identity via their own centralized CSS custom property theme files.
 
 ---
 
@@ -50,13 +54,13 @@ All color palettes, mode enums, validation schemas, and type definitions live in
 
 | Token | Dark Mode (`DARK`) | Light Mode (`LIGHT`) | Purpose |
 | :--- | :--- | :--- | :--- |
-| `bgPanel` | `#111b21` | `#ffffff` | Main list, settings, modal, & auth backgrounds |
-| `bgChat` | `#0b141a` | `#efeae2` | Chat conversation wallpaper canvas |
-| `bgHeader` | `#202c33` | `#f0f2f5` | Top bars, tab bars, cards, & modal containers |
-| `bgActive` | `#2a3942` | `#e9edef` | Selected chat row & hover pill state |
-| `bgHover` | `#202c33` | `#f5f6f6` | Subtle list hover background |
-| `bgInput` | `#2a3942` | `#ffffff` | Composer & search input background |
-| `bubbleIn` | `#202c33` | `#ffffff` | Incoming message bubble background |
+| `bgPanel` | `#131c22` | `#fbfcfd` | Main list, settings, modal, & auth tonal surface |
+| `bgChat` | `#0d1419` | `#f2f5f7` | Chat conversation wallpaper canvas |
+| `bgHeader` | `#1b262e` | `#f6f8fa` | Top bars, tab bars, cards, & modal containers |
+| `bgActive` | `#263540` | `#e3eaef` | Selected chat row & tonal pill state |
+| `bgHover` | `#1f2c35` | `#edf2f6` | Subtle list hover background |
+| `bgInput` | `#23313b` | `#eef3f6` | Floating pill composer & search input background |
+| `bubbleIn` | `#1c2730` | `#ffffff` | Incoming message bubble background |
 | `bubbleOut` | `color.bubbleOutDark` | `color.bubbleOutLight` | Outgoing message bubble background |
 | `bubbleOutText` | `#e9edef` | `#111b21` | Ensures crisp contrast on both dark & light outgoing bubbles |
 | `bubbleOutMuted` | `rgba(255,255,255,0.65)` | `#54656f` | Outgoing timestamps & forwarded subtitles |
@@ -131,7 +135,20 @@ Using space-separated RGB channels (e.g., `--wa-primary-rgb: 0 168 132`) allows 
 
 ---
 
-## 6. How to Add a New Primary Color Preset
+## 6. Public Website (`apps/website`) & Admin Console (`apps/admin`) Themes
+
+Both Next.js applications use space-separated RGB CSS custom properties + TypeScript config files so every reusable `@/components/ui` primitive references semantic tokens (`rgb(var(--primary))`, `rgb(var(--surface))`, `rgb(var(--border))`) rather than hardcoded hex colors:
+
+| Application | Theme Config & CSS Tokens | Default Surface Mode | Brand Primary (`--primary`) |
+| :--- | :--- | :--- | :--- |
+| **Public Website** (`apps/website`) | [`apps/website/src/config/theme.ts`](../apps/website/src/config/theme.ts) & [`apps/website/src/styles/theme.css`](../apps/website/src/styles/theme.css) | Clean Editorial Light Mode (`--background: 255 255 255`, `--card: 248 250 252`, `--border: 226 232 240`) | `0 168 132` (`#00a884`, Accent `#0ea5e9`) |
+| **Admin Console** (`apps/admin`) | [`apps/admin/src/config/theme.ts`](../apps/admin/src/config/theme.ts) & [`apps/admin/src/styles/theme.css`](../apps/admin/src/styles/theme.css) | Dark Operations Canvas (`--bg: 11 20 26`, `--surface: 17 27 33`, `--card: 23 34 42`, `--border: 38 52 61`) | `0 168 132` (`#00a884`, Hover `#06cf9c`) |
+
+> Updating `--primary` or semantic surface tokens in `theme.css` / `theme.ts` updates every button, badge, alert, card, dialog, table, and status chip across that application automatically without editing individual pages.
+
+---
+
+## 7. How to Add a New Primary Color Preset
 
 1. Add the new ID to `PrimaryColorId` and its palette object to `THEME_PRIMARY_COLORS` in [`packages/shared/src/constants/brand.ts`](../packages/shared/src/constants/brand.ts).
 2. Add the new ID to the `z.enum([...])` lists in [`packages/shared/src/schemas/index.ts`](../packages/shared/src/schemas/index.ts).
@@ -140,7 +157,7 @@ Using space-separated RGB channels (e.g., `--wa-primary-rgb: 0 168 132`) allows 
 
 ---
 
-## 7. Automated Verification
+## 8. Automated Verification
 
 - **Unit & Service Tests**: [`backend/tests/appearance-preferences.test.ts`](../backend/tests/appearance-preferences.test.ts) verifies schema validation (`updateAppearanceSchema`), all 6 presets in `getThemePalette()`, and `UsersService.updateAppearance()` persistence.
 - **Live End-to-End Audit**: [`backend/tests/modernized-e2e-audit.ts`](../backend/tests/modernized-e2e-audit.ts) tests `PATCH /api/v1/users/me/appearance` + `GET /api/v1/users/me` round-trip persistence against live PostgreSQL.

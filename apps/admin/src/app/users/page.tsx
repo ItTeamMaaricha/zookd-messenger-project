@@ -1,8 +1,26 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import { Ban, CheckCircle2, Eye, KeyRound, Search, Trash2, UserX, X } from 'lucide-react';
-import { AdminShell } from '@/components/AdminShell';
+import { Ban, Eye, KeyRound, Pencil, Trash2, Users, UserX } from 'lucide-react';
+import { AdminShell } from '@/components/layout/AdminShell';
+import { FilterBar } from '@/components/sections/FilterBar';
+import { StatusBadge } from '@/components/shared/StatusBadge';
+import {
+  Alert,
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  DataTable,
+  type DataTableColumn,
+  Dialog,
+  Field,
+  InfoTile,
+  Input,
+  Progress,
+  Select,
+} from '@/components/ui';
 import { useAdminAuth } from '@/context/AdminAuthContext';
 import { adminFetch } from '@/lib/api';
 
@@ -14,7 +32,14 @@ export default function UsersPage() {
   const [status, setStatus] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [selectedUser, setSelectedUser] = useState<any>(null);
-  const [feedback, setFeedback] = useState('');
+  const [limitInput, setLimitInput] = useState<string>('100');
+  const [savingLimit, setSavingLimit] = useState(false);
+  const [feedback, setFeedback] = useState<{ text: string; tone: 'success' | 'destructive' } | null>(null);
+
+  // Confirm dialogs replacing window.prompt
+  const [suspendTarget, setSuspendTarget] = useState<any>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any>(null);
+  const [editLimitTarget, setEditLimitTarget] = useState<any>(null);
 
   const load = async () => {
     setLoading(true);
@@ -24,7 +49,7 @@ export default function UsersPage() {
       setUsers(data.users);
       setTotal(data.total);
     } catch (err: any) {
-      setFeedback(err.message);
+      setFeedback({ text: err.message, tone: 'destructive' });
     } finally {
       setLoading(false);
     }
@@ -36,290 +61,473 @@ export default function UsersPage() {
 
   const openDetails = async (id: string) => {
     try {
-      const detail = await adminFetch(`/users/${id}`);
+      const detail = await adminFetch<any>(`/users/${id}`);
       setSelectedUser(detail);
+      setLimitInput(String(detail.maxFriends ?? 100));
     } catch (err: any) {
-      setFeedback(err.message);
+      setFeedback({ text: err.message, tone: 'destructive' });
     }
   };
 
-  const toggleSuspend = async (u: any) => {
-    const nextState = !u.isSuspended;
-    const reason = nextState ? window.prompt('Suspension reason:', 'Policy violation') || 'Suspended by admin' : undefined;
-    if (nextState && !reason) return;
+  const saveFriendLimit = async (userId: string, newLimit: number, label: string) => {
+    const parsed = Math.floor(Number(newLimit));
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 10000) {
+      setFeedback({ text: 'Friend limit must be a whole number between 0 and 10,000.', tone: 'destructive' });
+      return;
+    }
+    setSavingLimit(true);
     try {
-      await adminFetch(`/users/${u.id}/suspend`, {
+      await adminFetch(`/users/${userId}/friend-limit`, {
         method: 'PATCH',
-        body: JSON.stringify({ isSuspended: nextState, reason }),
+        body: JSON.stringify({ maxFriends: parsed }),
       });
-      setFeedback(`User ${u.phoneNumber} ${nextState ? 'suspended' : 'unsuspended'}.`);
-      load();
-      if (selectedUser?.id === u.id) openDetails(u.id);
+      setFeedback({ text: `Updated friend limit for ${label} to ${parsed} friends.`, tone: 'success' });
+      await load();
+      if (selectedUser?.id === userId) {
+        await openDetails(userId);
+      }
+      setEditLimitTarget(null);
     } catch (err: any) {
-      setFeedback(err.message);
+      setFeedback({ text: err.message, tone: 'destructive' });
+    } finally {
+      setSavingLimit(false);
+    }
+  };
+
+  const handleConfirmSuspend = async (reason?: string) => {
+    if (!suspendTarget) return;
+    const nextState = !suspendTarget.isSuspended;
+    try {
+      await adminFetch(`/users/${suspendTarget.id}/suspend`, {
+        method: 'PATCH',
+        body: JSON.stringify({ isSuspended: nextState, reason: reason || 'Policy violation' }),
+      });
+      setFeedback({
+        text: `User ${suspendTarget.phoneNumber} ${nextState ? 'suspended' : 'unsuspended'}.`,
+        tone: 'success',
+      });
+      const targetId = suspendTarget.id;
+      setSuspendTarget(null);
+      await load();
+      if (selectedUser?.id === targetId) openDetails(targetId);
+    } catch (err: any) {
+      setFeedback({ text: err.message, tone: 'destructive' });
     }
   };
 
   const revokeSessions = async (u: any) => {
     try {
       const res = await adminFetch<{ deletedSessions: number }>(`/users/${u.id}/revoke-sessions`, { method: 'POST' });
-      setFeedback(`Revoked ${res.deletedSessions} active session(s) for ${u.phoneNumber}.`);
+      setFeedback({
+        text: `Revoked ${res.deletedSessions} active session(s) for ${u.phoneNumber}.`,
+        tone: 'success',
+      });
       if (selectedUser?.id === u.id) openDetails(u.id);
     } catch (err: any) {
-      setFeedback(err.message);
+      setFeedback({ text: err.message, tone: 'destructive' });
     }
   };
 
-  const permanentDelete = async (u: any) => {
-    const confirm = window.prompt(
-      `PERMANENT ZERO-PII DELETE for ${u.phoneNumber}.\nType DELETE to permanently destroy this account:`
-    );
-    if (confirm !== 'DELETE') return;
+  const handleConfirmPermanentDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      const res = await adminFetch<{ jobId: string }>(`/users/${u.id}`, { method: 'DELETE' });
-      setFeedback(`Account permanently purged (Audit Job ID: ${res.jobId}).`);
-      setSelectedUser(null);
+      const res = await adminFetch<{ jobId: string }>(`/users/${deleteTarget.id}`, { method: 'DELETE' });
+      setFeedback({
+        text: `Account permanently purged (Audit Job ID: ${res.jobId}).`,
+        tone: 'success',
+      });
+      if (selectedUser?.id === deleteTarget.id) setSelectedUser(null);
+      setDeleteTarget(null);
       load();
     } catch (err: any) {
-      setFeedback(err.message);
+      setFeedback({ text: err.message, tone: 'destructive' });
     }
   };
 
-  return (
-    <AdminShell title="Messenger Users" subtitle={`Total matching accounts: ${total} (100-friend cap enforced)`}>
-      {feedback && (
-        <div className="flex items-center justify-between rounded-xl border border-zookd-accent/40 bg-zookd-accent/10 px-4 py-2.5 text-xs text-emerald-200">
-          <span>{feedback}</span>
-          <button onClick={() => setFeedback('')} className="text-zookd-muted hover:text-white">
-            <X className="h-4 w-4" />
-          </button>
+  const columns: DataTableColumn<any>[] = [
+    {
+      key: 'user',
+      header: 'User',
+      render: (u) => (
+        <div>
+          <div className="font-medium text-foreground">{u.profile?.displayName || 'Unnamed'}</div>
+          <div className="text-[11px] text-muted-foreground">@{u.profile?.username || '—'}</div>
         </div>
+      ),
+    },
+    {
+      key: 'phone',
+      header: 'Phone (E.164)',
+      render: (u) => <span className="font-mono text-xs text-foreground">{u.phoneNumber}</span>,
+    },
+    {
+      key: 'friends',
+      header: 'Friends / Limit',
+      render: (u) => {
+        const fCount = u._count?.friendships || 0;
+        const fLimit = u.maxFriends ?? 100;
+        const atCap = fCount >= fLimit;
+        return (
+          <div className="inline-flex items-center gap-2">
+            <span className={atCap ? 'font-semibold text-rose-300' : 'font-semibold text-foreground'}>
+              {fCount} / {fLimit}
+            </span>
+            {atCap && (
+              <Badge variant="destructive" size="sm">
+                Full
+              </Badge>
+            )}
+            {hasPermission('users:limit') && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                title="Edit user friend limit"
+                onClick={() => {
+                  setLimitInput(String(fLimit));
+                  setEditLimitTarget(u);
+                }}
+              >
+                <Pencil className="h-3 w-3" />
+              </Button>
+            )}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'devices',
+      header: 'Devices / Sessions',
+      render: (u) => (
+        <span className="text-muted-foreground">
+          {u._count?.devices || 0} E2EE • {u._count?.sessions || 0} sessions
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (u) =>
+        u.isSuspended ? (
+          <StatusBadge status="SUSPENDED" />
+        ) : u.profile?.isOnline ? (
+          <StatusBadge status="ONLINE" />
+        ) : (
+          <StatusBadge status="OFFLINE" />
+        ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      align: 'right',
+      render: (u) => (
+        <div className="inline-flex items-center gap-1.5">
+          <Button variant="icon" size="icon" title="Inspect User" onClick={() => openDetails(u.id)}>
+            <Eye className="h-3.5 w-3.5" />
+          </Button>
+          {hasPermission('users:sessions') && (
+            <Button
+              variant="icon"
+              size="icon"
+              className="text-amber-300 hover:bg-amber-500/10"
+              title="Revoke All Sessions"
+              onClick={() => revokeSessions(u)}
+            >
+              <KeyRound className="h-3.5 w-3.5" />
+            </Button>
+          )}
+          {hasPermission('users:suspend') && (
+            <Button
+              variant="icon"
+              size="icon"
+              className="text-sky-300 hover:bg-sky-500/10"
+              title={u.isSuspended ? 'Unsuspend User' : 'Suspend User'}
+              onClick={() => setSuspendTarget(u)}
+            >
+              {u.isSuspended ? <Ban className="h-3.5 w-3.5" /> : <UserX className="h-3.5 w-3.5" />}
+            </Button>
+          )}
+          {hasPermission('users:delete') && (
+            <Button
+              variant="destructive"
+              size="icon"
+              title="Permanent Zero-PII Delete"
+              onClick={() => setDeleteTarget(u)}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <AdminShell
+      title="Messenger Users"
+      subtitle={`Total matching accounts: ${total} (Default 100-friend cap, editable per user)`}
+    >
+      {feedback && (
+        <Alert variant={feedback.tone} onClose={() => setFeedback(null)}>
+          {feedback.text}
+        </Alert>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            load();
-          }}
-          className="flex flex-1 min-w-[240px] items-center gap-2"
-        >
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-zookd-muted" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search phone, @username, or display name..."
-              className="w-full rounded-lg border border-zookd-border bg-zookd-panel pl-9 pr-3 py-2 text-sm focus:border-zookd-accent focus:outline-none"
-            />
-          </div>
-          <button type="submit" className="rounded-lg bg-zookd-accent px-4 py-2 text-xs font-semibold text-slate-950">
-            Search
-          </button>
-        </form>
-
-        <select
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          className="rounded-lg border border-zookd-border bg-zookd-panel px-3 py-2 text-sm text-zookd-text"
-        >
+      <FilterBar
+        search={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search phone, @username, UUID, or display name..."
+        onSubmit={load}
+      >
+        <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by status">
           <option value="ALL">All Statuses</option>
           <option value="ONLINE">Online Now</option>
           <option value="ACTIVE">Active</option>
           <option value="SUSPENDED">Suspended</option>
-        </select>
-      </div>
+        </Select>
+      </FilterBar>
 
-      <div className="overflow-x-auto rounded-xl border border-zookd-border bg-zookd-panel">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b border-zookd-border bg-zookd-card text-xs uppercase text-zookd-muted">
-            <tr>
-              <th className="px-4 py-3">User</th>
-              <th className="px-4 py-3">Phone (E.164)</th>
-              <th className="px-4 py-3">Friends (/100)</th>
-              <th className="px-4 py-3">Devices / Sessions</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zookd-border">
-            {loading ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-zookd-muted">
-                  Loading users...
-                </td>
-              </tr>
-            ) : users.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-zookd-muted">
-                  No users found.
-                </td>
-              </tr>
-            ) : (
-              users.map((u) => (
-                <tr key={u.id} className="hover:bg-zookd-card/50">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-zookd-text">{u.profile?.displayName || 'Unnamed'}</div>
-                    <div className="text-xs text-zookd-muted">@{u.profile?.username || '—'}</div>
-                  </td>
-                  <td className="px-4 py-3 font-mono text-xs">{u.phoneNumber}</td>
-                  <td className="px-4 py-3 text-xs">
-                    <span className="font-semibold">{u._count?.friendships || 0}</span> / 100
-                  </td>
-                  <td className="px-4 py-3 text-xs text-zookd-muted">
-                    {u._count?.devices || 0} E2EE • {u._count?.sessions || 0} sessions
-                  </td>
-                  <td className="px-4 py-3">
-                    {u.isSuspended ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/20 px-2.5 py-0.5 text-xs text-rose-300">
-                        <Ban className="h-3 w-3" /> Suspended
-                      </span>
-                    ) : u.profile?.isOnline ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2.5 py-0.5 text-xs text-emerald-300">
-                        <CheckCircle2 className="h-3 w-3" /> Online
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-slate-700/60 px-2.5 py-0.5 text-xs text-slate-300">
-                        Offline
-                      </span>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    <div className="inline-flex items-center gap-1.5">
-                      <button
-                        onClick={() => openDetails(u.id)}
-                        title="Inspect User"
-                        className="rounded-lg border border-zookd-border p-1.5 text-zookd-muted hover:text-zookd-text"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                      </button>
-                      {hasPermission('users:sessions') && (
-                        <button
-                          onClick={() => revokeSessions(u)}
-                          title="Revoke All Sessions"
-                          className="rounded-lg border border-zookd-border p-1.5 text-amber-300 hover:bg-amber-500/10"
-                        >
-                          <KeyRound className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {hasPermission('users:suspend') && (
-                        <button
-                          onClick={() => toggleSuspend(u)}
-                          title={u.isSuspended ? 'Unsuspend User' : 'Suspend User'}
-                          className="rounded-lg border border-zookd-border p-1.5 text-sky-300 hover:bg-sky-500/10"
-                        >
-                          <UserX className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {hasPermission('users:delete') && (
-                        <button
-                          onClick={() => permanentDelete(u)}
-                          title="Permanent Zero-PII Delete"
-                          className="rounded-lg border border-rose-500/40 p-1.5 text-rose-300 hover:bg-rose-500/10"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+      <DataTable
+        columns={columns}
+        data={users}
+        rowKey={(u) => u.id}
+        loading={loading}
+        emptyTitle="No users found"
+        emptyDescription="Try clearing your search or status filter."
+      />
+
+      {/* User Inspection Dialog */}
+      <Dialog
+        open={Boolean(selectedUser)}
+        onClose={() => setSelectedUser(null)}
+        title={selectedUser?.profile?.displayName || selectedUser?.phoneNumber || 'User Details'}
+        description={selectedUser ? `${selectedUser.id} • ${selectedUser.phoneNumber}` : undefined}
+        size="lg"
+      >
+        {selectedUser && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <InfoTile
+                label="Friends"
+                value={`${selectedUser._count?.friendships || 0} / ${selectedUser.maxFriends ?? 100}`}
+                tone={
+                  (selectedUser._count?.friendships || 0) >= (selectedUser.maxFriends ?? 100)
+                    ? 'destructive'
+                    : 'default'
+                }
+              />
+              <InfoTile label="Messages Sent" value={selectedUser._count?.messages || 0} />
+              <InfoTile label="Chats" value={selectedUser._count?.conversations || 0} />
+              <InfoTile
+                label="Theme"
+                value={`${selectedUser.profile?.themeMode || 'DARK'} / ${selectedUser.profile?.primaryColor || 'emerald'}`}
+              />
+            </div>
+
+            {hasPermission('users:limit') && (
+              <Card variant="compact">
+                <CardContent className="p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      <Users className="h-3.5 w-3.5 text-primary" />
+                      Editable Friend Limit (Default: 100)
                     </div>
-                  </td>
-                </tr>
-              ))
+                    <span className="text-xs text-muted-foreground">
+                      Current usage: {selectedUser._count?.friendships || 0} / {selectedUser.maxFriends ?? 100}
+                    </span>
+                  </div>
+                  <Progress
+                    value={selectedUser._count?.friendships || 0}
+                    max={selectedUser.maxFriends ?? 100}
+                    tone={
+                      (selectedUser._count?.friendships || 0) >= (selectedUser.maxFriends ?? 100)
+                        ? 'destructive'
+                        : 'primary'
+                    }
+                  />
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      saveFriendLimit(
+                        selectedUser.id,
+                        Number(limitInput),
+                        selectedUser.profile?.displayName || selectedUser.phoneNumber
+                      );
+                    }}
+                    className="flex flex-wrap items-center gap-2"
+                  >
+                    <Input
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={limitInput}
+                      onChange={(e) => setLimitInput(e.target.value)}
+                      containerClassName="w-28"
+                      className="font-mono"
+                    />
+                    <Button type="submit" size="sm" loading={savingLimit}>
+                      Save Limit
+                    </Button>
+                    <div className="flex flex-wrap items-center gap-1 ml-auto">
+                      {[10, 50, 100, 250, 500].map((preset) => (
+                        <Button
+                          key={preset}
+                          type="button"
+                          size="xs"
+                          variant={Number(limitInput) === preset ? 'soft' : 'outline'}
+                          onClick={() => setLimitInput(String(preset))}
+                        >
+                          {preset}
+                        </Button>
+                      ))}
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
             )}
-          </tbody>
-        </table>
-      </div>
 
-      {selectedUser && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-2xl border border-zookd-border bg-zookd-panel p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-zookd-border pb-3">
-              <div>
-                <h2 className="text-lg font-semibold">{selectedUser.profile?.displayName || selectedUser.phoneNumber}</h2>
-                <p className="text-xs text-zookd-muted font-mono">
-                  {selectedUser.id} • {selectedUser.phoneNumber}
-                </p>
-              </div>
-              <button onClick={() => setSelectedUser(null)} className="text-zookd-muted hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+              <InfoTile label="Phone Privacy" value={selectedUser.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY'} />
+              <InfoTile label="Last Seen" value={selectedUser.profile?.lastSeenPrivacy || 'EVERYONE'} />
+              <InfoTile
+                label="Online Visible"
+                value={selectedUser.profile?.isOnlineVisible === false ? 'No' : 'Yes'}
+              />
+              <InfoTile
+                label="Read Receipts"
+                value={selectedUser.profile?.readReceiptsEnabled === false ? 'Off' : 'On'}
+              />
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-lg bg-zookd-card p-3">
-                <div className="text-zookd-muted">Friends</div>
-                <div className="text-base font-bold">{selectedUser._count?.friendships || 0} / 100</div>
-              </div>
-              <div className="rounded-lg bg-zookd-card p-3">
-                <div className="text-zookd-muted">Messages Sent</div>
-                <div className="text-base font-bold">{selectedUser._count?.messages || 0}</div>
-              </div>
-              <div className="rounded-lg bg-zookd-card p-3">
-                <div className="text-zookd-muted">Chats</div>
-                <div className="text-base font-bold">{selectedUser._count?.conversations || 0}</div>
-              </div>
-              <div className="rounded-lg bg-zookd-card p-3">
-                <div className="text-zookd-muted">Theme</div>
-                <div className="text-base font-bold">
-                  {selectedUser.profile?.themeMode || 'DARK'} / {selectedUser.profile?.primaryColor || 'emerald'}
-                </div>
-              </div>
-            </div>
-
-            <div className="rounded-lg bg-zookd-card p-3 text-xs flex flex-wrap gap-4">
-              <div>
-                <span className="text-zookd-muted">Phone Privacy: </span>
-                <span className="font-semibold">{selectedUser.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY'}</span>
-              </div>
-              <div>
-                <span className="text-zookd-muted">Last Seen: </span>
-                <span className="font-semibold">{selectedUser.profile?.lastSeenPrivacy || 'EVERYONE'}</span>
-              </div>
-              <div>
-                <span className="text-zookd-muted">Online Visible: </span>
-                <span className="font-semibold">{selectedUser.profile?.isOnlineVisible === false ? 'No' : 'Yes'}</span>
-              </div>
-              <div>
-                <span className="text-zookd-muted">Read Receipts: </span>
-                <span className="font-semibold">{selectedUser.profile?.readReceiptsEnabled === false ? 'Off' : 'On'}</span>
-              </div>
-            </div>
-
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zookd-muted mb-2">
+            <div className="space-y-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 E2EE Devices ({selectedUser.devices?.length || 0})
               </h3>
               <div className="space-y-1.5 text-xs">
                 {selectedUser.devices?.map((d: any) => (
-                  <div key={d.id} className="flex items-center justify-between rounded-lg bg-zookd-card px-3 py-2">
+                  <Card key={d.id} variant="compact" className="flex items-center justify-between px-3 py-2">
                     <div>
-                      <span className="font-medium">{d.deviceName}</span> ({d.platform}) • Reg #{d.registrationId}
+                      <span className="font-medium text-foreground">{d.deviceName}</span> ({d.platform}) • Reg #
+                      {d.registrationId}
                     </div>
-                    <span className={d.isRevoked ? 'text-rose-400' : 'text-emerald-400'}>
-                      {d.isRevoked ? 'Revoked' : `${d._count?.oneTimePreKeys || 0} OTPKs`}
-                    </span>
-                  </div>
+                    <StatusBadge
+                      status={d.isRevoked ? 'REVOKED' : 'ACTIVE'}
+                      label={d.isRevoked ? 'Revoked' : `${d._count?.oneTimePreKeys || 0} OTPKs`}
+                      size="sm"
+                    />
+                  </Card>
                 ))}
               </div>
             </div>
 
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zookd-muted mb-2">
+            <div className="space-y-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                 Active Sessions ({selectedUser.sessions?.length || 0})
               </h3>
               <div className="space-y-1.5 text-xs">
                 {selectedUser.sessions?.map((s: any) => (
-                  <div key={s.id} className="flex items-center justify-between rounded-lg bg-zookd-card px-3 py-2">
-                    <span>
+                  <Card key={s.id} variant="compact" className="flex items-center justify-between px-3 py-2">
+                    <span className="text-foreground">
                       {s.platform || 'unknown'} • {s.deviceName || 'Client'}
                     </span>
-                    <span className="text-zookd-muted">Expires {new Date(s.expiresAt).toLocaleDateString()}</span>
-                  </div>
+                    <span className="text-muted-foreground">
+                      Expires {new Date(s.expiresAt).toLocaleDateString()}
+                    </span>
+                  </Card>
                 ))}
               </div>
             </div>
           </div>
+        )}
+      </Dialog>
+
+      {/* Quick Edit Friend Limit Dialog */}
+      <Dialog
+        open={Boolean(editLimitTarget)}
+        onClose={() => setEditLimitTarget(null)}
+        title="Edit User Friend Limit"
+        description={editLimitTarget ? `${editLimitTarget.profile?.displayName || editLimitTarget.phoneNumber}` : undefined}
+        size="sm"
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setEditLimitTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              loading={savingLimit}
+              onClick={() =>
+                editLimitTarget &&
+                saveFriendLimit(
+                  editLimitTarget.id,
+                  Number(limitInput),
+                  editLimitTarget.profile?.displayName || editLimitTarget.phoneNumber
+                )
+              }
+            >
+              Save Limit
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <Field
+            label="Maximum Allowed Friends (0 – 10,000)"
+            helperText="Default limit is 100. Changes apply immediately via Socket.IO."
+          >
+            <Input
+              type="number"
+              min={0}
+              max={10000}
+              value={limitInput}
+              onChange={(e) => setLimitInput(e.target.value)}
+              className="font-mono"
+            />
+          </Field>
+          <div className="flex flex-wrap gap-1.5">
+            {[10, 50, 100, 250, 500].map((preset) => (
+              <Button
+                key={preset}
+                type="button"
+                size="xs"
+                variant={Number(limitInput) === preset ? 'soft' : 'outline'}
+                onClick={() => setLimitInput(String(preset))}
+              >
+                {preset}
+              </Button>
+            ))}
+          </div>
         </div>
-      )}
+      </Dialog>
+
+      {/* Suspend / Unsuspend Confirm Dialog */}
+      <ConfirmDialog
+        open={Boolean(suspendTarget)}
+        onClose={() => setSuspendTarget(null)}
+        onConfirm={handleConfirmSuspend}
+        title={suspendTarget?.isSuspended ? 'Unsuspend User' : 'Suspend User'}
+        description={
+          suspendTarget?.isSuspended
+            ? `Restore messenger access for ${suspendTarget.phoneNumber}?`
+            : `Suspend ${suspendTarget?.phoneNumber} and immediately evict all active sessions & sockets.`
+        }
+        confirmLabel={suspendTarget?.isSuspended ? 'Unsuspend' : 'Suspend User'}
+        confirmVariant={suspendTarget?.isSuspended ? 'primary' : 'destructive'}
+        promptLabel={suspendTarget?.isSuspended ? undefined : 'Suspension Reason'}
+        defaultPromptValue="Policy violation"
+      />
+
+      {/* Permanent Zero-PII Delete Confirm Dialog */}
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmPermanentDelete}
+        title="Permanent Zero-PII Account Deletion"
+        description={`Irreversibly destroy all personal data, messages, friendships, devices, and uploaded media for ${deleteTarget?.phoneNumber}. This action cannot be undone.`}
+        confirmLabel="Permanently Delete"
+        confirmVariant="destructive"
+        requireExactText="DELETE"
+      />
     </AdminShell>
   );
 }

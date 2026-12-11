@@ -32,12 +32,12 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
     const defaultPalette = getThemePalette();
     expect(defaultPalette.mode).toBe(DEFAULT_THEME_MODE);
     expect(defaultPalette.primaryColor.id).toBe(DEFAULT_PRIMARY_COLOR);
-    expect(defaultPalette.bgPanel).toBe('#111b21');
+    expect(defaultPalette.bgPanel).toBe('#131c22');
 
     const lightOcean = getThemePalette('LIGHT', 'ocean');
     expect(lightOcean.isDark).toBe(false);
-    expect(lightOcean.bgPanel).toBe('#ffffff');
-    expect(lightOcean.bgChat).toBe('#f4f6f8');
+    expect(lightOcean.bgPanel).toBe('#fbfcfd');
+    expect(lightOcean.bgChat).toBe('#f2f5f7');
     expect(lightOcean.primaryColor.primary).toBe(getPrimaryColorOption('ocean').primary);
     expect(lightOcean.bubbleOut).toBe('#dbeafe');
     expect(lightOcean.bubbleOutText).toBe('#111b21');
@@ -46,13 +46,13 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
     expect(systemLight.mode).toBe('SYSTEM');
     expect(systemLight.resolvedMode).toBe('LIGHT');
     expect(systemLight.isDark).toBe(false);
-    expect(systemLight.bgPanel).toBe('#ffffff');
+    expect(systemLight.bgPanel).toBe('#fbfcfd');
 
     const systemDark = getThemePalette('SYSTEM', 'violet', true);
     expect(systemDark.mode).toBe('SYSTEM');
     expect(systemDark.resolvedMode).toBe('DARK');
     expect(systemDark.isDark).toBe(true);
-    expect(systemDark.bgPanel).toBe('#111b21');
+    expect(systemDark.bgPanel).toBe('#131c22');
   });
 
   it('persists and maps user appearance preferences (including SYSTEM) in UsersService', async () => {

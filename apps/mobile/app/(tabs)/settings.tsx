@@ -375,7 +375,7 @@ export default function SettingsScreen() {
     {
       id: 'privacy',
       title: 'Privacy',
-      subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${MAX_FRIENDS_LIMIT} friends`,
+      subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${user?.maxFriends ?? MAX_FRIENDS_LIMIT} friends`,
       icon: <Shield color={palette.primaryColor.primary} size={19} />,
     },
     {
@@ -796,7 +796,7 @@ export default function SettingsScreen() {
               <View style={{ flex: 1 }}>
                 <Text style={styles.cardTitle}>CONTACTS LIMIT</Text>
                 <Text style={styles.cardValue}>
-                  {user?.friendCount || 0} / {MAX_FRIENDS_LIMIT} Friends
+                  {user?.friendCount || 0} / {user?.maxFriends ?? MAX_FRIENDS_LIMIT} Friends
                 </Text>
               </View>
             </View>
@@ -958,7 +958,7 @@ const createStyles = (palette: ThemePalette) =>
     card: {
       backgroundColor: palette.bgHeader,
       padding: 16,
-      borderRadius: 14,
+      borderRadius: 20,
       borderWidth: 0.5,
       borderColor: palette.border,
       marginBottom: 14,
@@ -968,7 +968,7 @@ const createStyles = (palette: ThemePalette) =>
     },
     menuList: {
       backgroundColor: palette.bgHeader,
-      borderRadius: 14,
+      borderRadius: 20,
       borderWidth: 0.5,
       borderColor: palette.border,
       overflow: 'hidden',
@@ -985,9 +985,9 @@ const createStyles = (palette: ThemePalette) =>
       borderBottomColor: palette.border,
     },
     menuIconWrap: {
-      width: 38,
-      height: 38,
-      borderRadius: 10,
+      width: 40,
+      height: 40,
+      borderRadius: 12,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -1013,7 +1013,7 @@ const createStyles = (palette: ThemePalette) =>
     sectionCard: {
       backgroundColor: palette.bgHeader,
       padding: 16,
-      borderRadius: 14,
+      borderRadius: 20,
       borderWidth: 0.5,
       borderColor: palette.border,
       marginBottom: 14,
