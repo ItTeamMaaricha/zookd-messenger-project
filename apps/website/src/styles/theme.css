@@ -1,4 +1,6 @@
-:root {
+:root,
+html[data-theme='light'] {
+  color-scheme: light;
   --background: 255 255 255;
   --foreground: 15 23 42;
   --card: 248 250 252;
@@ -23,6 +25,25 @@
   --radius-xl: 1rem;
 }
 
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --background: 11 20 26;
+  --foreground: 233 237 239;
+  --card: 17 27 33;
+  --card-foreground: 233 237 239;
+  --secondary: 23 34 42;
+  --secondary-foreground: 233 237 239;
+  --muted: 23 34 42;
+  --muted-foreground: 134 150 160;
+  --accent: 56 189 248;
+  --accent-foreground: 11 20 26;
+  --border: 38 52 61;
+  --success: 16 185 129;
+  --warning: 245 158 11;
+  --destructive: 244 63 94;
+  --destructive-foreground: 255 255 255;
+}
+
 html {
   scroll-behavior: smooth;
 }
@@ -31,6 +52,7 @@ body {
   background-color: rgb(var(--background));
   color: rgb(var(--foreground));
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 @media (prefers-reduced-motion: reduce) {

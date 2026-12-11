@@ -15,8 +15,8 @@ export function ZookdAdminLogo({ size = 36 }: { size?: number }) {
     >
       <defs>
         <linearGradient id="zookdAdminGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor={BRAND_CONFIG.colors.primaryLight} />
-          <stop offset="100%" stopColor={BRAND_CONFIG.colors.primary} />
+          <stop offset="0%" stopColor="rgb(var(--primary-hover))" />
+          <stop offset="100%" stopColor="rgb(var(--primary))" />
         </linearGradient>
       </defs>
       <path d={BRAND_CONFIG.logoSvg.path} fill="url(#zookdAdminGrad)" />

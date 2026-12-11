@@ -1,4 +1,5 @@
-:root {
+:root,
+html[data-theme='dark'] {
   color-scheme: dark;
   --bg: 11 20 26;
   --surface: 17 27 33;
@@ -20,10 +21,29 @@
   --radius-xl: 1rem;
 }
 
+html[data-theme='light'] {
+  color-scheme: light;
+  --bg: 242 245 247;
+  --surface: 251 252 253;
+  --card: 255 255 255;
+  --surface-2: 241 245 249;
+  --hover: 227 234 239;
+  --border: 209 215 219;
+  --primary: 0 168 132;
+  --primary-hover: 0 128 105;
+  --foreground: 17 27 33;
+  --muted-fg: 84 101 111;
+  --success: 16 185 129;
+  --warning: 217 119 6;
+  --destructive: 225 29 72;
+  --info: 2 132 199;
+}
+
 body {
   background-color: rgb(var(--bg));
   color: rgb(var(--foreground));
   font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 ::-webkit-scrollbar {

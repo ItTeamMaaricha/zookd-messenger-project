@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils/cn';
 import { Button } from '@/components/ui';
 import { BrandMark } from './BrandMark';
 import { PageContainer } from './PageContainer';
+import { ThemeControls } from './ThemeControls';
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -43,6 +44,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden md:flex items-center gap-2.5">
+          <ThemeControls />
           <Button variant="outline" size="sm" href={siteConfig.webAppUrl} external>
             Launch Web App
           </Button>
@@ -92,6 +94,7 @@ export function SiteHeader() {
               Get Android APK
             </Button>
           </div>
+          <ThemeControls compact />
         </div>
       )}
     </header>

@@ -3,8 +3,9 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LogOut, Menu, X } from 'lucide-react';
+import { LogOut, Menu, Monitor, Moon, Sun, X } from 'lucide-react';
 import { useAdminAuth } from '@/context/AdminAuthContext';
+import { useAdminTheme } from '@/context/ThemeContext';
 import { ZookdAdminLogo } from '@/components/ZookdAdminLogo';
 import { ADMIN_NAV_GROUPS, ADMIN_NAV_ITEMS } from '@/config/navigation';
 import { Breadcrumb, Button, Spinner } from '@/components/ui';
@@ -66,6 +67,7 @@ export function AdminShell({
   children: React.ReactNode;
 }) {
   const { admin, loading, hasPermission, logout } = useAdminAuth();
+  const { themeMode, setThemeMode } = useAdminTheme();
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -140,6 +142,27 @@ export function AdminShell({
       </nav>
 
       <div className="border-t border-border p-4 space-y-3">
+        <div className="flex items-center justify-between gap-1 rounded-xl border border-border/70 bg-card p-1">
+          {(
+            [
+              { id: 'SYSTEM', label: 'System', Icon: Monitor },
+              { id: 'DARK', label: 'Dark', Icon: Moon },
+              { id: 'LIGHT', label: 'Light', Icon: Sun },
+            ] as const
+          ).map(({ id, label, Icon }) => (
+            <Button
+              key={id}
+              variant={themeMode === id ? 'soft' : 'ghost'}
+              size="xs"
+              className="flex-1"
+              onClick={() => setThemeMode(id)}
+              title={`Theme: ${label}`}
+              aria-label={`Switch theme to ${label}`}
+            >
+              <Icon className="h-4 w-4" />
+            </Button>
+          ))}
+        </div>
         <div className="rounded-xl border border-border/70 bg-card p-3 space-y-1.5">
           <div className="truncate text-sm font-medium text-foreground">{admin.name}</div>
           <div className="truncate text-xs text-muted-foreground">{admin.email}</div>

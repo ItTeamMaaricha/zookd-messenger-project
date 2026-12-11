@@ -614,6 +614,7 @@ export default function SettingsScreen() {
             <Text style={styles.subLabel}>Theme Mode</Text>
             <View style={styles.modeRow}>
               <TouchableOpacity
+                accessibilityLabel="System theme mode"
                 style={[
                   styles.modeBtn,
                   themeMode === 'SYSTEM' && {
@@ -625,12 +626,12 @@ export default function SettingsScreen() {
               >
                 <Monitor
                   color={themeMode === 'SYSTEM' ? palette.primaryColor.primary : palette.textSecondary}
-                  size={15}
+                  size={18}
                 />
-                <Text style={styles.modeBtnText}>System</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityLabel="Dark theme mode"
                 style={[
                   styles.modeBtn,
                   themeMode === 'DARK' && {
@@ -642,12 +643,12 @@ export default function SettingsScreen() {
               >
                 <Moon
                   color={themeMode === 'DARK' ? palette.primaryColor.primary : palette.textSecondary}
-                  size={15}
+                  size={18}
                 />
-                <Text style={styles.modeBtnText}>Dark</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
+                accessibilityLabel="Light theme mode"
                 style={[
                   styles.modeBtn,
                   themeMode === 'LIGHT' && {
@@ -659,39 +660,36 @@ export default function SettingsScreen() {
               >
                 <Sun
                   color={themeMode === 'LIGHT' ? palette.primaryColor.primary : palette.textSecondary}
-                  size={15}
+                  size={18}
                 />
-                <Text style={styles.modeBtnText}>Light</Text>
               </TouchableOpacity>
             </View>
-            {themeMode === 'SYSTEM' && (
-              <Text style={[styles.subLabel, { marginTop: 6, marginBottom: 0, fontSize: 11 }]}>
-                Following device appearance ({resolvedThemeMode === 'LIGHT' ? 'Light' : 'Dark'})
-              </Text>
-            )}
 
             <Text style={[styles.subLabel, { marginTop: 14 }]}>Primary Color</Text>
-            <View style={styles.swatchGrid}>
+            <View style={[styles.swatchGrid, { gap: 10 }]}>
               {colorOptions.map((opt) => {
                 const selected = primaryColor === opt.id;
                 return (
                   <TouchableOpacity
                     key={opt.id}
+                    accessibilityLabel={opt.label}
                     style={[
-                      styles.swatchChip,
-                      selected && {
-                        borderColor: palette.primaryColor.primary,
-                        backgroundColor: `${palette.primaryColor.primary}1A`,
+                      {
+                        width: 44,
+                        height: 44,
+                        borderRadius: 14,
+                        borderWidth: 1.5,
+                        borderColor: selected ? palette.primaryColor.primary : palette.border,
+                        backgroundColor: selected ? `${palette.primaryColor.primary}1A` : palette.bgChat,
+                        alignItems: 'center',
+                        justifyContent: 'center',
                       },
                     ]}
                     onPress={() => handleAppearance(() => setPrimaryColor(opt.id))}
                   >
-                    <View style={[styles.swatchDot, { backgroundColor: opt.primary }]}>
-                      {selected && <Check color="#ffffff" size={12} />}
+                    <View style={[styles.swatchDot, { width: 26, height: 26, borderRadius: 13, backgroundColor: opt.primary }]}>
+                      {selected && <Check color="#ffffff" size={14} />}
                     </View>
-                    <Text style={styles.swatchLabel} numberOfLines={1}>
-                      {opt.label}
-                    </Text>
                   </TouchableOpacity>
                 );
               })}

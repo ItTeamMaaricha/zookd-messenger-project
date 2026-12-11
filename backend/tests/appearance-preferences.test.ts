@@ -22,13 +22,15 @@ describe('Appearance Preferences (Dark/Light Theme & Primary Colors)', () => {
     expect(updateAppearanceSchema.safeParse({ themeMode: 'DARK' }).success).toBe(true);
     expect(updateAppearanceSchema.safeParse({ themeMode: 'SYSTEM' }).success).toBe(true);
     expect(updateAppearanceSchema.safeParse({ primaryColor: 'rose' }).success).toBe(true);
+    expect(updateAppearanceSchema.safeParse({ primaryColor: 'teal' }).success).toBe(true);
+    expect(updateAppearanceSchema.safeParse({ primaryColor: 'coral' }).success).toBe(true);
     expect(updateAppearanceSchema.safeParse({}).success).toBe(false);
     expect(updateAppearanceSchema.safeParse({ themeMode: 'SEPIA' }).success).toBe(false);
     expect(updateAppearanceSchema.safeParse({ primaryColor: 'neon-pink' }).success).toBe(false);
   });
 
-  it('generates distinct palettes for dark, light, and system modes with all 6 primary color options', () => {
-    expect(THEME_PRIMARY_COLORS).toHaveLength(6);
+  it('generates distinct palettes for dark, light, and system modes with all 12 primary color options', () => {
+    expect(THEME_PRIMARY_COLORS).toHaveLength(12);
     const defaultPalette = getThemePalette();
     expect(defaultPalette.mode).toBe(DEFAULT_THEME_MODE);
     expect(defaultPalette.primaryColor.id).toBe(DEFAULT_PRIMARY_COLOR);

@@ -171,13 +171,43 @@ export const updateProfileSchema = z.object({
   phoneNumberPrivacy: z.enum(['EVERYONE', 'FRIENDS_ONLY', 'NOBODY']).optional(),
   readReceiptsEnabled: z.boolean().optional(),
   themeMode: z.enum(['DARK', 'LIGHT', 'SYSTEM']).optional(),
-  primaryColor: z.enum(['emerald', 'ocean', 'indigo', 'violet', 'rose', 'amber']).optional(),
+  primaryColor: z
+    .enum([
+      'emerald',
+      'teal',
+      'ocean',
+      'sky',
+      'indigo',
+      'violet',
+      'fuchsia',
+      'pink',
+      'rose',
+      'coral',
+      'amber',
+      'slate',
+    ])
+    .optional(),
 });
 
 export const updateAppearanceSchema = z
   .object({
     themeMode: z.enum(['DARK', 'LIGHT', 'SYSTEM']).optional(),
-    primaryColor: z.enum(['emerald', 'ocean', 'indigo', 'violet', 'rose', 'amber']).optional(),
+    primaryColor: z
+      .enum([
+        'emerald',
+        'teal',
+        'ocean',
+        'sky',
+        'indigo',
+        'violet',
+        'fuchsia',
+        'pink',
+        'rose',
+        'coral',
+        'amber',
+        'slate',
+      ])
+      .optional(),
   })
   .refine((d) => d.themeMode !== undefined || d.primaryColor !== undefined, {
     message: 'Either themeMode or primaryColor is required',

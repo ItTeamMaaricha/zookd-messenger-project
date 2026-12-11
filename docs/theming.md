@@ -4,7 +4,7 @@
 > This document is the single source of truth for **color palettes, Light/Dark/System appearance modes, surface tokens, and CSS theme variables across the entire Zookd Messenger ecosystem** (`apps/web`, `apps/mobile`, `apps/admin`, and `apps/website`).  
 > For component architecture, layout standardization, accessibility, motion, and cross-platform UI/UX rules, see **[Project-Wide UI/UX & Component Architecture Guidelines (`docs/ui-guidelines.md`)](./ui-guidelines.md)**.
 
-Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **6 curated Primary Accent Colors** for Messenger users (`apps/web` & `apps/mobile`), persisted per user in PostgreSQL and synchronized seamlessly across Web and Mobile. By default, Messenger accounts use WhatsApp-inspired **Dark Mode** (`#0d1419` / `#131c22` surfaces) with **WhatsApp Emerald** (`#00a884`). Meanwhile, `apps/website` and `apps/admin` share the same `#00a884` emerald brand identity via their own centralized CSS custom property theme files.
+Zookd Messenger supports **System (Auto)**, **Dark Mode**, and **Light Mode** paired with **12 curated Primary Accent Colors** (`emerald`, `teal`, `ocean`, `sky`, `indigo`, `violet`, `fuchsia`, `pink`, `rose`, `coral`, `amber`, `slate`) across **all four applications** (`apps/web`, `apps/mobile`, `apps/admin`, and `apps/website`). Messenger users persist their preferences in PostgreSQL across Web and Mobile, while `apps/admin` (defaults to `DARK` + `emerald`) and `apps/website` (defaults to `LIGHT` + `emerald`) persist mode & accent color preferences in `localStorage` and sync dynamically with OS `prefers-color-scheme`. In the UI across all four apps, Theme Mode is presented as clean icon-only controls (`Monitor` / `Moon` / `Sun`) and Accent Colors as visual circular swatches without text labels.
 
 ---
 
@@ -39,16 +39,22 @@ All color palettes, mode enums, validation schemas, and type definitions live in
 - **Zod Schemas**: [`packages/shared/src/schemas/index.ts`](../packages/shared/src/schemas/index.ts) (`updateProfileSchema`, `updateAppearanceSchema`)
 - **Standalone Web Mirror**: Synced into [`apps/web/src/shared/`](../apps/web/src/shared/) for self-contained Vercel builds.
 
-### Available Primary Accent Presets (`THEME_PRIMARY_COLORS`)
+### Available Primary Accent Presets (`THEME_PRIMARY_COLORS` — 12 Curated Colors)
 
-| `id` (`PrimaryColorId`) | Display Label | Primary | Primary Dark | Primary Light | Dark Mode Outgoing Bubble | Light Mode Outgoing Bubble |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **`emerald`** *(default)* | WhatsApp Emerald | `#00a884` | `#008069` | `#25d366` | `#005c4b` | `#d9fdd3` |
-| **`ocean`** | Ocean Blue | `#0284c7` | `#0369a1` | `#38bdf8` | `#0c4a6e` | `#dbeafe` |
-| **`indigo`** | Royal Indigo | `#6366f1` | `#4f46e5` | `#818cf8` | `#312e81` | `#e0e7ff` |
-| **`violet`** | Electric Violet | `#9333ea` | `#7e22ce` | `#a855f7` | `#581c87` | `#f3e8ff` |
-| **`rose`** | Crimson Rose | `#e11d48` | `#be123c` | `#fb7185` | `#881337` | `#ffe4e6` |
-| **`amber`** | Warm Amber | `#d97706` | `#b45309` | `#f59e0b` | `#78350f` | `#fef3c7` |
+| `id` (`PrimaryColorId`) | Primary | Primary Dark | Primary Light | Dark Mode Outgoing Bubble | Light Mode Outgoing Bubble |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **`emerald`** *(default)* | `#00a884` | `#008069` | `#25d366` | `#005c4b` | `#d9fdd3` |
+| **`teal`** | `#0d9488` | `#0f766e` | `#2dd4bf` | `#115e59` | `#ccfbf1` |
+| **`ocean`** | `#0284c7` | `#0369a1` | `#38bdf8` | `#0c4a6e` | `#dbeafe` |
+| **`sky`** | `#0ea5e9` | `#0284c7` | `#7dd3fc` | `#075985` | `#e0f2fe` |
+| **`indigo`** | `#6366f1` | `#4f46e5` | `#818cf8` | `#312e81` | `#e0e7ff` |
+| **`violet`** | `#9333ea` | `#7e22ce` | `#a855f7` | `#581c87` | `#f3e8ff` |
+| **`fuchsia`** | `#c026d3` | `#a21caf` | `#e879f9` | `#701a75` | `#fae8ff` |
+| **`pink`** | `#ec4899` | `#db2777` | `#f472b6` | `#831843` | `#fce7f3` |
+| **`rose`** | `#e11d48` | `#be123c` | `#fb7185` | `#881337` | `#ffe4e6` |
+| **`coral`** | `#f97316` | `#ea580c` | `#fb923c` | `#7c2d12` | `#ffedd5` |
+| **`amber`** | `#d97706` | `#b45309` | `#f59e0b` | `#78350f` | `#fef3c7` |
+| **`slate`** | `#64748b` | `#475569` | `#94a3b8` | `#334155` | `#e2e8f0` |
 
 ### Surface Tokens (`getThemePalette(mode, primaryColorId)`)
 
@@ -137,14 +143,14 @@ Using space-separated RGB channels (e.g., `--wa-primary-rgb: 0 168 132`) allows 
 
 ## 6. Public Website (`apps/website`) & Admin Console (`apps/admin`) Themes
 
-Both Next.js applications use space-separated RGB CSS custom properties + TypeScript config files so every reusable `@/components/ui` primitive references semantic tokens (`rgb(var(--primary))`, `rgb(var(--surface))`, `rgb(var(--border))`) rather than hardcoded hex colors:
+Both Next.js applications implement the **exact same `SYSTEM` / `DARK` / `LIGHT` mode switching and 6-preset `THEME_PRIMARY_COLORS` accent palette** as Web & Mobile using space-separated RGB CSS custom properties + React Context providers:
 
-| Application | Theme Config & CSS Tokens | Default Surface Mode | Brand Primary (`--primary`) |
+| Application | Theme Provider, Config & CSS Tokens | Default Mode & Accent | UI Switcher Location |
 | :--- | :--- | :--- | :--- |
-| **Public Website** (`apps/website`) | [`apps/website/src/config/theme.ts`](../apps/website/src/config/theme.ts) & [`apps/website/src/styles/theme.css`](../apps/website/src/styles/theme.css) | Clean Editorial Light Mode (`--background: 255 255 255`, `--card: 248 250 252`, `--border: 226 232 240`) | `0 168 132` (`#00a884`, Accent `#0ea5e9`) |
-| **Admin Console** (`apps/admin`) | [`apps/admin/src/config/theme.ts`](../apps/admin/src/config/theme.ts) & [`apps/admin/src/styles/theme.css`](../apps/admin/src/styles/theme.css) | Dark Operations Canvas (`--bg: 11 20 26`, `--surface: 17 27 33`, `--card: 23 34 42`, `--border: 38 52 61`) | `0 168 132` (`#00a884`, Hover `#06cf9c`) |
+| **Public Website** (`apps/website`) | [`apps/website/src/context/ThemeContext.tsx`](../apps/website/src/context/ThemeContext.tsx), [`src/config/theme.ts`](../apps/website/src/config/theme.ts), [`src/styles/theme.css`](../apps/website/src/styles/theme.css) (`html[data-theme='light' \| 'dark']`) | `LIGHT` + `emerald` (`#00a884`) | [`ThemeControls`](../apps/website/src/components/layout/ThemeControls.tsx) in `SiteHeader` (desktop popover + mobile drawer) |
+| **Admin Console** (`apps/admin`) | [`apps/admin/src/context/ThemeContext.tsx`](../apps/admin/src/context/ThemeContext.tsx), [`src/config/theme.ts`](../apps/admin/src/config/theme.ts), [`src/styles/theme.css`](../apps/admin/src/styles/theme.css) (`html[data-theme='dark' \| 'light']`) | `DARK` + `emerald` (`#00a884`) | Sidebar quick mode toggle in [`AdminShell`](../apps/admin/src/components/layout/AdminShell.tsx) + full Appearance card in [`/settings`](../apps/admin/src/app/settings/page.tsx) |
 
-> Updating `--primary` or semantic surface tokens in `theme.css` / `theme.ts` updates every button, badge, alert, card, dialog, table, and status chip across that application automatically without editing individual pages.
+> Updating `--primary` or semantic surface tokens in `theme.css` / `theme.ts` or switching modes/accents via `useAdminTheme()` / `useWebsiteTheme()` updates every button, badge, alert, card, dialog, table, and brand mark across that application automatically without editing individual pages.
 
 ---
 
@@ -153,7 +159,7 @@ Both Next.js applications use space-separated RGB CSS custom properties + TypeSc
 1. Add the new ID to `PrimaryColorId` and its palette object to `THEME_PRIMARY_COLORS` in [`packages/shared/src/constants/brand.ts`](../packages/shared/src/constants/brand.ts).
 2. Add the new ID to the `z.enum([...])` lists in [`packages/shared/src/schemas/index.ts`](../packages/shared/src/schemas/index.ts).
 3. Copy updated `packages/shared/src/*` into `apps/web/src/shared/` (and rebuild `@messenger/shared` via `pnpm --filter @messenger/shared build`).
-4. Both Web and Mobile Settings UIs automatically render the new swatch from `colorOptions` (`THEME_PRIMARY_COLORS`) with no component layout changes needed.
+4. Web (`SettingsModal`), Mobile (`SettingsScreen`), Admin (`/settings`), and Website (`ThemeControls`) automatically render the new swatch from `colorOptions` (`THEME_PRIMARY_COLORS`) with no component layout changes needed.
 
 ---
 
