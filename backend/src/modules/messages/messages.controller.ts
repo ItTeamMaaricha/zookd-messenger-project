@@ -14,25 +14,32 @@ export class MessagesController {
     const socketServer = SocketServer.getInstance();
     if (!socketServer) return;
 
-    // Send each participant only their own envelopes for multi-device privacy
-    const rawMsg = await prisma.message.findUnique({
-      where: { id: messageId },
-      include: {
-        sender: { include: { profile: true } },
-        replyTo: { include: { sender: { include: { profile: true } } } },
-        attachments: true,
-        receipts: true,
-        reactions: true,
-        starredBy: true,
-        envelopes: true,
-      },
-    });
+    if (!fallbackPayload?.isEncrypted) {
+      socketServer.broadcastMessageToConversation(conversationId, event, fallbackPayload);
+      return;
+    }
 
-    if (rawMsg && rawMsg.isEncrypted) {
-      const participants = await prisma.conversationParticipant.findMany({
+    // Send each participant only their own envelopes for multi-device privacy
+    const [rawMsg, participants] = await Promise.all([
+      prisma.message.findUnique({
+        where: { id: messageId },
+        include: {
+          sender: { include: { profile: true } },
+          replyTo: { include: { sender: { include: { profile: true } } } },
+          attachments: true,
+          receipts: true,
+          reactions: true,
+          starredBy: true,
+          envelopes: true,
+        },
+      }),
+      prisma.conversationParticipant.findMany({
         where: { conversationId },
         select: { userId: true },
-      });
+      }),
+    ]);
+
+    if (rawMsg && rawMsg.isEncrypted) {
       for (const p of participants) {
         const perUserPayload = messagesService.formatMessage(rawMsg, p.userId);
         socketServer.emitToUser(p.userId, event, perUserPayload);

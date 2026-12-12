@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 import { authService } from '../auth/auth.service.js';
 import { storageService } from '../../services/storage.service.js';
 import { redisService } from '../../services/redis.service.js';
+import { invalidateAuthUserCache } from '../../middleware/auth.middleware.js';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   AccountDeletionStatus,
@@ -204,7 +205,8 @@ export class AccountDeletionService {
       });
     });
 
-    // 8. Purge all Redis cache keys, presence state, and active sessions
+    // 8. Purge all Redis cache keys, auth middleware cache, presence state, and active sessions
+    invalidateAuthUserCache(userId);
     await redisService.deleteByPattern(`user:${userId}:*`);
     await redisService.deleteByPattern(`presence:${userId}`);
     await redisService.deleteByPattern(`session:*:${userId}`);

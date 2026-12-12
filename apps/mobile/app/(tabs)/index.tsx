@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -67,31 +67,57 @@ export default function ChatsScreen() {
     return text;
   };
 
-  const loadConversations = async () => {
-    try {
-      const res = await apiClient.getConversations(false);
-      if (res.success && res.data) {
-        setConversations(res.data);
-        const nextPreviews: Record<string, string> = {};
-        for (const c of res.data) {
-          if (c.lastMessage) {
-            nextPreviews[c.id] = await formatPreview(c.lastMessage);
+  const inflightConvLoadRef = useRef<Promise<void> | null>(null);
+  const convLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadConversations = async (): Promise<void> => {
+    if (inflightConvLoadRef.current) {
+      return inflightConvLoadRef.current;
+    }
+    const req = (async () => {
+      try {
+        const res = await apiClient.getConversations(false);
+        if (res.success && res.data) {
+          setConversations(res.data);
+          const nextPreviews: Record<string, string> = {};
+          for (const c of res.data) {
+            if (c.lastMessage) {
+              nextPreviews[c.id] = await formatPreview(c.lastMessage);
+            }
           }
+          setPreviewMap(nextPreviews);
         }
-        setPreviewMap(nextPreviews);
-      }
-    } catch {}
+      } catch {}
+    })().finally(() => {
+      inflightConvLoadRef.current = null;
+    });
+    inflightConvLoadRef.current = req;
+    return req;
   };
+
+  const scheduleLoadConversations = (delayMs = 250) => {
+    if (convLoadTimerRef.current) clearTimeout(convLoadTimerRef.current);
+    convLoadTimerRef.current = setTimeout(() => {
+      convLoadTimerRef.current = null;
+      loadConversations();
+    }, delayMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (convLoadTimerRef.current) clearTimeout(convLoadTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     loadConversations();
     socketManager.connect().catch(() => {});
 
-    const unNew = socketManager.on('message:new', () => loadConversations());
-    const unEdit = socketManager.on('message:edited', () => loadConversations());
-    const unDelete = socketManager.on('message:deleted', () => loadConversations());
-    const unDelivered = socketManager.on('message:delivered', () => loadConversations());
-    const unRead = socketManager.on('message:read', () => loadConversations());
+    const unNew = socketManager.on('message:new', () => scheduleLoadConversations());
+    const unEdit = socketManager.on('message:edited', () => scheduleLoadConversations());
+    const unDelete = socketManager.on('message:deleted', () => scheduleLoadConversations());
+    const unDelivered = socketManager.on('message:delivered', () => scheduleLoadConversations(350));
+    const unRead = socketManager.on('message:read', () => scheduleLoadConversations(350));
     const unTypingStart = socketManager.on('typing:start', ({ conversationId, userId: uid, activity }: any) => {
       if (uid !== user?.id) {
         setTypingMap((prev) => ({ ...prev, [conversationId]: activity || 'typing...' }));
@@ -133,12 +159,12 @@ export default function ChatsScreen() {
         setConversations((prev) => prev.filter((c) => c.id !== conversationId));
       }
     );
-    const unRel1 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, () => loadConversations());
-    const unRel2 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, () => loadConversations());
-    const unRel3 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, () => loadConversations());
-    const unRel4 = socketManager.on(SOCKET_EVENTS.FRIEND_REMOVED, () => loadConversations());
-    const unRel5 = socketManager.on(SOCKET_EVENTS.USER_BLOCKED, () => loadConversations());
-    const unRel6 = socketManager.on(SOCKET_EVENTS.USER_UNBLOCKED, () => loadConversations());
+    const unRel1 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, () => scheduleLoadConversations());
+    const unRel2 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, () => scheduleLoadConversations());
+    const unRel3 = socketManager.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, () => scheduleLoadConversations());
+    const unRel4 = socketManager.on(SOCKET_EVENTS.FRIEND_REMOVED, () => scheduleLoadConversations());
+    const unRel5 = socketManager.on(SOCKET_EVENTS.USER_BLOCKED, () => scheduleLoadConversations());
+    const unRel6 = socketManager.on(SOCKET_EVENTS.USER_UNBLOCKED, () => scheduleLoadConversations());
     const unPrefsUpdated = socketManager.on(
       SOCKET_EVENTS.CONVERSATION_PREFERENCES_UPDATED,
       (payload: {

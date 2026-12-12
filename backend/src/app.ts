@@ -2,8 +2,10 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import path from 'path';
+import zlib from 'zlib';
 import swaggerUi from 'swagger-ui-express';
 import { env } from './config/env.js';
+import { prisma } from './database/prisma.js';
 import { generalLimiter } from './middleware/rate-limiter.middleware.js';
 import { errorHandler } from './middleware/error.middleware.js';
 import { requestLogger } from './middleware/logger.middleware.js';
@@ -75,12 +77,48 @@ export const createApp = (): express.Application => {
   // HTTP Request Logging
   app.use(requestLogger);
 
-  // Static uploads directory
-  const uploadsDir = path.resolve(process.cwd(), env.STORAGE_LOCAL_DIR);
-  app.use('/uploads', express.static(uploadsDir));
+  // Zero-dependency Gzip Compression for JSON/text responses (> 1 KB)
+  app.use((req, res, next) => {
+    const acceptEncoding = String(req.headers['accept-encoding'] || '');
+    if (!acceptEncoding.includes('gzip') || req.path === '/metrics' || req.path.startsWith('/uploads')) {
+      next();
+      return;
+    }
 
-  // Health check
-  app.get('/health', (_req, res) => {
+    const origJson = res.json.bind(res);
+    res.json = ((body: any) => {
+      try {
+        const raw = JSON.stringify(body);
+        if (raw.length < 1024) {
+          return origJson(body);
+        }
+        const gz = zlib.gzipSync(raw);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        return res.send(gz);
+      } catch {
+        return origJson(body);
+      }
+    }) as any;
+
+    next();
+  });
+
+  // Static uploads directory with cache headers
+  const uploadsDir = path.resolve(process.cwd(), env.STORAGE_LOCAL_DIR);
+  app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', etag: true }));
+
+  // Health check (pass ?db=1 to keep pooled DB warm on free-tier monitors)
+  app.get('/health', async (req, res) => {
+    if (req.query.db === '1') {
+      try {
+        await prisma.$queryRaw`SELECT 1`;
+      } catch {
+        res.status(503).json({ status: 'degraded', timestamp: new Date().toISOString() });
+        return;
+      }
+    }
     res.status(200).json({ status: 'healthy', timestamp: new Date().toISOString() });
   });
 

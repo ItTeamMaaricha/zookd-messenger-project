@@ -21,6 +21,7 @@ import { redisService } from '../../services/redis.service.js';
 import { logBufferService } from '../../services/log-buffer.service.js';
 import { seedDemoAccounts } from '../../services/seed.service.js';
 import { serializeAdminOtp } from '../auth/auth.service.js';
+import { invalidateAuthUserCache } from '../../middleware/auth.middleware.js';
 
 export class AdminService {
   private async recordAudit(
@@ -343,6 +344,7 @@ export class AdminService {
       await prisma.userSession.deleteMany({ where: { userId } });
       SocketServer.getInstance()?.evictUser(userId);
     }
+    invalidateAuthUserCache(userId);
 
     await this.recordAudit(
       actor,
@@ -459,6 +461,7 @@ export class AdminService {
       return stats;
     });
 
+    invalidateAuthUserCache(userId);
     await redisService.del(`user:${userId}`).catch(() => {});
     SocketServer.getInstance()?.evictUser(userId);
     await this.recordAudit(actor, 'USER_PERMANENTLY_DELETED', 'User', userId, { jobId, purgedStats }, ip);
@@ -1002,6 +1005,7 @@ export class AdminService {
       return u;
     });
 
+    invalidateAuthUserCache(userId);
     SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.SUBSCRIPTION_UPDATED, {
       subscriptionStatus: updated.subscriptionStatus,
       subscriptionPlan: updated.subscriptionPlan,
@@ -1054,6 +1058,7 @@ export class AdminService {
       return u;
     });
 
+    invalidateAuthUserCache(userId);
     SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.SUBSCRIPTION_UPDATED, {
       subscriptionStatus: SubscriptionStatus.DISABLED,
       subscriptionDisabledReason: disableReason,

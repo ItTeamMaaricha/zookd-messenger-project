@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { prisma } from '../../database/prisma.js';
-import { requireAuth } from '../../middleware/auth.middleware.js';
+import { requireAuth, invalidateAuthUserCache } from '../../middleware/auth.middleware.js';
 import { SubscriptionStatus } from '@messenger/shared';
 import { logBufferService } from '../../services/log-buffer.service.js';
 
@@ -39,6 +39,7 @@ router.get('/me', async (req: Request, res: Response): Promise<void> => {
         where: { id: user.id },
         data: { subscriptionStatus: SubscriptionStatus.EXPIRED },
       });
+      invalidateAuthUserCache(user.id);
     }
 
     res.status(200).json({
@@ -111,6 +112,8 @@ router.post('/request', async (req: Request, res: Response): Promise<void> => {
 
       return u;
     });
+
+    invalidateAuthUserCache(user.id);
 
     logBufferService.push({
       level: 'info',

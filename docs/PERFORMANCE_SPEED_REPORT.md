@@ -63,21 +63,21 @@ When running locally against `localhost:5433`, each PostgreSQL query takes `< 2m
 
 ## 3. Recommended Optimizations (Prioritized)
 
-### Priority 1 — Quick Wins (Zero Cost, High Impact)
-1. **Eliminate N+1 in `getConversations()`:**
-   - Replace the `for` loop of `findUnique` + `count` with **1 batched `GROUP BY` SQL query** (via `prisma.$queryRaw` or `Promise.all`) to compute unread counts for all conversations in a single round-trip.
-2. **Parallelize `sendMessage()` Pre-Checks:**
-   - Run `friendship.findFirst`, `blockedUser.findFirst`, and `message.findFirst` (selecting only `id` for idempotency) concurrently with `Promise.all(...)` instead of sequentially.
+### Priority 1 — Quick Wins (Implemented)
+1. **Eliminated N+1 in `getConversations()`:**
+   - Replaced the `for` loop of `findUnique` + `count` with batched `lastReadMessageId` lookup + **1 single `GROUP BY` SQL query** via `prisma.$queryRaw` to compute unread counts for all conversations at once (`conversations.service.ts`).
+2. **Parallelized `sendMessage()` Pre-Checks & Skipped Redundant Plaintext Broadcast Queries:**
+   - Executed idempotency check (selecting only `id`), `blockedUser.findFirst`, and `friendship.findFirst` concurrently with `Promise.all(...)` (`messages.service.ts`), and bypassed the 7-relation reload in `MessagesController.broadcastPerUserMessage` for unencrypted messages.
 3. **Short-TTL In-Memory Auth Cache in `requireAuth`:**
-   - Cache `{ isSuspended, subscriptionStatus, subscriptionExpiresAt }` per `userId` in memory for **15–30 seconds** (and invalidate immediately on admin suspend, permanent deletion, or subscription change). Cuts 1 DB round-trip off ~95% of requests.
-4. **Debounce `loadConversations()` on Web & Mobile:**
-   - Coalesce rapid `loadConversations()` calls with a `250ms` debounce / in-flight lock so `GET /conversations` runs at most once per burst instead of 5x/sec.
+   - Cached user verification metadata per `userId` in memory for **20 seconds** (`authUserCache` bounded to 5,000 entries) with explicit `invalidateAuthUserCache(userId)` invalidation on admin suspension, permanent deletion, or subscription status transitions (`auth.middleware.ts`).
+4. **Coalesced & Debounced `loadConversations()` on Web & Mobile + Optimistic Updates:**
+   - Added in-flight promise deduplication and `250ms` trailing debounce in [`apps/web/src/App.tsx`](../apps/web/src/App.tsx) and [`apps/mobile/app/(tabs)/index.tsx`](../apps/mobile/app/(tabs)/index.tsx), plus instant optimistic `lastMessage` / `unreadCount` updates on `message:new`.
 
-### Priority 2 — Payload & Query Slimming
-5. **Filter `envelopes` in `getMessages()`:**
-   - Scope `envelopes: { where: { recipientUserId: userId } }` (or `recipientDeviceId`) instead of loading every member's encrypted envelopes on history fetch.
-6. **Lightweight Presence & Receipt Updates:**
-   - Update conversation `lastMessage` and `unreadCount` directly from Socket.IO payloads (`message:new`, `message:edited`, `message:deleted`) on the client instead of refetching the full conversation list.
+### Priority 2 — Payload, Compression & Index Slimming (Implemented)
+5. **Scoped `envelopes` in `getMessages()` & Added Composite DB Indexes:**
+   - Scoped `envelopes: { where: { recipientUserId: userId } }` in `MessagesService.getMessages()` and added `@@index([conversationId, senderId, createdAt])` + `@@index([messageId, recipientUserId])` in [`schema.prisma`](../backend/prisma/schema.prisma).
+6. **Gzip Compression, Static Cache Headers & DB Keep-Alive:**
+   - Added zero-dependency `zlib` gzip compression for JSON payloads `>= 1 KB`, `maxAge: '7d'` caching on `/uploads`, and `/health?db=1` `SELECT 1` DB keep-alive support in [`app.ts`](../backend/src/app.ts).
 
 ### Priority 3 — Infrastructure & Hosting
 7. **Co-Locate Render & Neon Regions:**

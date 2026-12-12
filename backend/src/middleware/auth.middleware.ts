@@ -11,6 +11,28 @@ export interface AuthenticatedUser {
   subscriptionExpiresAt?: Date | null;
 }
 
+interface CachedAuthUser {
+  id: string;
+  phoneNumber: string;
+  isSuspended: boolean;
+  suspendedReason: string | null;
+  subscriptionStatus: string;
+  subscriptionExpiresAt: Date | null;
+  cachedAt: number;
+}
+
+const AUTH_CACHE_TTL_MS = 20_000;
+const AUTH_CACHE_MAX_SIZE = 5_000;
+const authUserCache = new Map<string, CachedAuthUser>();
+
+export const invalidateAuthUserCache = (userId?: string): void => {
+  if (userId) {
+    authUserCache.delete(userId);
+    return;
+  }
+  authUserCache.clear();
+};
+
 declare global {
   namespace Express {
     interface Request {
@@ -46,25 +68,38 @@ export const requireAuth = async (
       return;
     }
 
-    // Verify user still exists in DB (essential for immediate revocation upon Master Account Deletion)
-    const user = await prisma.user.findUnique({
-      where: { id: decoded.sub },
-      select: {
-        id: true,
-        phoneNumber: true,
-        isSuspended: true,
-        suspendedReason: true,
-        subscriptionStatus: true,
-        subscriptionExpiresAt: true,
-      },
-    });
-
-    if (!user) {
-      res.status(401).json({
-        success: false,
-        message: 'User account has been permanently deleted or does not exist',
+    const nowMs = Date.now();
+    let user = authUserCache.get(decoded.sub);
+    if (!user || nowMs - user.cachedAt > AUTH_CACHE_TTL_MS) {
+      // Verify user still exists in DB (essential for immediate revocation upon Master Account Deletion)
+      const dbUser = await prisma.user.findUnique({
+        where: { id: decoded.sub },
+        select: {
+          id: true,
+          phoneNumber: true,
+          isSuspended: true,
+          suspendedReason: true,
+          subscriptionStatus: true,
+          subscriptionExpiresAt: true,
+        },
       });
-      return;
+
+      if (!dbUser) {
+        authUserCache.delete(decoded.sub);
+        res.status(401).json({
+          success: false,
+          message: 'User account has been permanently deleted or does not exist',
+        });
+        return;
+      }
+
+      if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
+        const oldestKey = authUserCache.keys().next().value;
+        if (oldestKey) authUserCache.delete(oldestKey);
+      }
+
+      user = { ...dbUser, cachedAt: nowMs };
+      authUserCache.set(decoded.sub, user);
     }
 
     if (user.isSuspended) {
@@ -82,6 +117,7 @@ export const requireAuth = async (
       user.subscriptionExpiresAt <= new Date()
     ) {
       effectiveSubStatus = 'EXPIRED';
+      user.subscriptionStatus = 'EXPIRED';
       prisma.user
         .update({ where: { id: user.id }, data: { subscriptionStatus: 'EXPIRED' } })
         .catch(() => {});

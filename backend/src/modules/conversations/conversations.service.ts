@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import {
   ConversationRelationshipStatus,
@@ -97,7 +98,19 @@ export class ConversationsService {
       ],
     });
 
-    const [friendships, friendRequests, blocks] = await Promise.all([
+    if (participants.length === 0) {
+      return [];
+    }
+
+    const lastReadIds = Array.from(
+      new Set(
+        participants
+          .map((p) => p.lastReadMessageId)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+
+    const [friendships, friendRequests, blocks, lastReadMsgs] = await Promise.all([
       prisma.friendship.findMany({
         where: { userId },
         select: { friendId: true },
@@ -110,12 +123,61 @@ export class ConversationsService {
         where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
         select: { blockerId: true, blockedId: true },
       }),
+      lastReadIds.length > 0
+        ? prisma.message.findMany({
+            where: { id: { in: lastReadIds } },
+            select: { id: true, createdAt: true },
+          })
+        : Promise.resolve([]),
     ]);
 
     const myFriendIds = new Set<string>(friendships.map((f: { friendId: string }) => f.friendId));
     const blockedIds = new Set<string>();
     for (const b of blocks) {
       blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
+    }
+
+    const lastReadAtByMsgId = new Map<string, Date>(
+      lastReadMsgs.map((m: { id: string; createdAt: Date }): [string, Date] => [m.id, m.createdAt])
+    );
+
+    const unreadPairs: { conversationId: string; cutoff: Date | null }[] = [];
+    for (const p of participants) {
+      if (p.lastReadMessageId) {
+        const cutoff = lastReadAtByMsgId.get(p.lastReadMessageId);
+        if (cutoff) {
+          unreadPairs.push({ conversationId: p.conversationId, cutoff });
+        }
+      } else {
+        unreadPairs.push({ conversationId: p.conversationId, cutoff: null });
+      }
+    }
+
+    const unreadCountByConvId = new Map<string, number>();
+    if (unreadPairs.length > 0) {
+      const valueTuples = unreadPairs.map((pair) =>
+        pair.cutoff
+          ? Prisma.sql`(${pair.conversationId}::uuid, ${pair.cutoff}::timestamptz)`
+          : Prisma.sql`(${pair.conversationId}::uuid, NULL::timestamptz)`
+      );
+      const unreadRows = await prisma.$queryRaw<{ conversationId: string; cnt: bigint }[]>`
+        WITH targets("conversationId", cutoff) AS (
+          VALUES ${Prisma.join(valueTuples)}
+        )
+        SELECT m."conversationId"::text AS "conversationId", COUNT(*)::bigint AS cnt
+        FROM "Message" m
+        INNER JOIN targets t ON t."conversationId" = m."conversationId"
+        WHERE m."senderId" <> ${userId}::uuid
+          AND (t.cutoff IS NULL OR m."createdAt" > t.cutoff)
+          AND NOT EXISTS (
+            SELECT 1 FROM "MessageDeletedForUser" md
+            WHERE md."messageId" = m."id" AND md."userId" = ${userId}::uuid
+          )
+        GROUP BY m."conversationId"
+      `;
+      for (const row of unreadRows) {
+        unreadCountByConvId.set(row.conversationId, Number(row.cnt));
+      }
     }
 
     const results: any[] = [];
@@ -130,31 +192,7 @@ export class ConversationsService {
           ? this.resolvePrivateRelationship(userId, otherCp?.userId, myFriendIds, blockedIds, friendRequests)
           : { relationshipStatus: 'FRIENDS' as const, friendRequestId: null, friendRequestSenderId: null };
 
-      let unreadCount = 0;
-      if (p.lastReadMessageId) {
-        const lastReadMsg = await prisma.message.findUnique({
-          where: { id: p.lastReadMessageId },
-          select: { createdAt: true },
-        });
-        if (lastReadMsg) {
-          unreadCount = await prisma.message.count({
-            where: {
-              conversationId: conv.id,
-              senderId: { not: userId },
-              createdAt: { gt: lastReadMsg.createdAt },
-              hiddenFor: { none: { userId } },
-            },
-          });
-        }
-      } else {
-        unreadCount = await prisma.message.count({
-          where: {
-            conversationId: conv.id,
-            senderId: { not: userId },
-            hiddenFor: { none: { userId } },
-          },
-        });
-      }
+      const unreadCount = unreadCountByConvId.get(conv.id) ?? 0;
 
       results.push({
         id: conv.id,

@@ -11,7 +11,7 @@ import {
 import { messagesDispatchedTotal } from '../../services/metrics.service.js';
 import { queueService } from '../../services/queue.service.js';
 
-const messageInclude = {
+const buildMessageInclude = (recipientUserId?: string) => ({
   sender: { include: { profile: true } },
   replyTo: {
     include: {
@@ -22,8 +22,10 @@ const messageInclude = {
   receipts: true,
   reactions: true,
   starredBy: true,
-  envelopes: true,
-};
+  envelopes: recipientUserId ? { where: { recipientUserId } } : true,
+});
+
+const messageInclude = buildMessageInclude();
 
 export class MessagesService {
   async getMessages(userId: string, conversationId: string, cursor?: string, limit = 30) {
@@ -43,7 +45,7 @@ export class MessagesService {
       cursor: cursor ? { id: cursor } : undefined,
       skip: cursor ? 1 : 0,
       orderBy: { createdAt: 'desc' },
-      include: messageInclude,
+      include: buildMessageInclude(userId),
     });
 
     let nextCursor: string | undefined = undefined;
@@ -106,72 +108,84 @@ export class MessagesService {
     }
 
     const conversation = participant.conversation;
+    const otherParticipant =
+      conversation.type === ConversationType.PRIVATE
+        ? conversation.participants.find((p) => p.userId !== senderId)
+        : undefined;
 
-    // If private conversation, enforce friendship / message-request & friend-limit rules
-    if (conversation.type === ConversationType.PRIVATE) {
-      const otherParticipant = conversation.participants.find((p) => p.userId !== senderId);
-      if (otherParticipant) {
-        const isBlocked = await prisma.blockedUser.findFirst({
+    // If private conversation, run block & friendship checks concurrently
+    if (conversation.type === ConversationType.PRIVATE && otherParticipant) {
+      const [isBlocked, isFriend] = await Promise.all([
+        prisma.blockedUser.findFirst({
           where: {
             OR: [
               { blockerId: senderId, blockedId: otherParticipant.userId },
               { blockerId: otherParticipant.userId, blockedId: senderId },
             ],
           },
+          select: { id: true },
+        }),
+        prisma.friendship.findFirst({
+          where: { userId: senderId, friendId: otherParticipant.userId },
+          select: { id: true },
+        }),
+      ]);
+
+      if (isBlocked) {
+        throw new Error('Cannot send messages to this user');
+      }
+
+      if (!isFriend) {
+        const pendingReq = await prisma.friendRequest.findFirst({
+          where: {
+            status: FriendRequestStatus.PENDING,
+            OR: [
+              { senderId, recipientId: otherParticipant.userId },
+              { senderId: otherParticipant.userId, recipientId: senderId },
+            ],
+          },
         });
-        if (isBlocked) {
-          throw new Error('Cannot send messages to this user');
+
+        if (!pendingReq) {
+          throw new Error('Cannot send messages to a user who is not in your friends list');
         }
 
-        const isFriend = await prisma.friendship.findFirst({
-          where: { userId: senderId, friendId: otherParticipant.userId },
-        });
-        if (!isFriend) {
-          const pendingReq = await prisma.friendRequest.findFirst({
-            where: {
-              status: FriendRequestStatus.PENDING,
-              OR: [
-                { senderId, recipientId: otherParticipant.userId },
-                { senderId: otherParticipant.userId, recipientId: senderId },
-              ],
-            },
-          });
+        if (pendingReq.recipientId === senderId) {
+          throw new Error('Accept the friend request first to reply to this user');
+        }
 
-          if (!pendingReq) {
-            throw new Error('Cannot send messages to a user who is not in your friends list');
-          }
-
-          if (pendingReq.recipientId === senderId) {
-            throw new Error('Accept the friend request first to reply to this user');
-          }
-
-          // Sender has an outgoing pending request: verify sender's friend limit is not full
-          const [senderRecord, senderFriendCount] = await Promise.all([
-            prisma.user.findUnique({ where: { id: senderId }, select: { maxFriends: true } }),
-            prisma.friendship.count({ where: { userId: senderId } }),
-          ]);
-          const senderMaxFriends = senderRecord?.maxFriends ?? MAX_FRIENDS_LIMIT;
-          if (senderFriendCount >= senderMaxFriends) {
-            throw new Error(
-              `You have reached your friend limit of ${senderMaxFriends} friends. You cannot message new people.`
-            );
-          }
+        // Sender has an outgoing pending request: verify sender's friend limit is not full
+        const [senderRecord, senderFriendCount] = await Promise.all([
+          prisma.user.findUnique({ where: { id: senderId }, select: { maxFriends: true } }),
+          prisma.friendship.count({ where: { userId: senderId } }),
+        ]);
+        const senderMaxFriends = senderRecord?.maxFriends ?? MAX_FRIENDS_LIMIT;
+        if (senderFriendCount >= senderMaxFriends) {
+          throw new Error(
+            `You have reached your friend limit of ${senderMaxFriends} friends. You cannot message new people.`
+          );
         }
       }
     }
 
-    // Idempotency check
-    const existingMessage = await prisma.message.findFirst({
+    // Minimal idempotency check (only loads full relations on duplicate retry)
+    const existingMin = await prisma.message.findFirst({
       where: {
         conversationId: data.conversationId,
         senderId,
         clientGeneratedId: data.clientGeneratedId,
       },
-      include: messageInclude,
+      select: { id: true },
     });
 
-    if (existingMessage) {
-      return this.formatMessage(existingMessage, senderId);
+    if (existingMin) {
+      const existingFull = await prisma.message.findUnique({
+        where: { id: existingMin.id },
+        include: messageInclude,
+      });
+      if (existingFull) {
+        return this.formatMessage(existingFull, senderId);
+      }
     }
 
     const isEncrypted = Boolean(data.isEncrypted && data.envelopes && data.envelopes.length > 0);

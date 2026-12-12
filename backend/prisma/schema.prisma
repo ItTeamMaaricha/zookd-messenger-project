@@ -244,6 +244,7 @@ model Message {
   starredBy    MessageStar[]
 
   @@index([conversationId, createdAt])
+  @@index([conversationId, senderId, createdAt])
   @@index([conversationId, isPinned])
   @@index([clientGeneratedId])
 }
@@ -348,6 +349,7 @@ model EncryptedMessageEnvelope {
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@unique([messageId, recipientUserId, recipientDeviceId])
+  @@index([messageId, recipientUserId])
   @@index([recipientUserId, recipientDeviceId])
   @@index([messageId])
 }

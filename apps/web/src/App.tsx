@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useSocket } from './context/SocketContext';
 import { AuthScreen } from './components/auth/AuthScreen';
@@ -45,16 +45,42 @@ export const App: React.FC = () => {
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
-  // Load conversations
-  const loadConversations = async () => {
-    try {
-      const isArchived = currentTab === 'ARCHIVED';
-      const res = await api.getConversations(isArchived);
-      if (res.success && res.data) {
-        setConversations(res.data);
-      }
-    } catch {}
+  // Coalesced & debounced conversation loader
+  const inflightConvLoadRef = useRef<Promise<void> | null>(null);
+  const convLoadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const loadConversations = async (): Promise<void> => {
+    if (inflightConvLoadRef.current) {
+      return inflightConvLoadRef.current;
+    }
+    const req = (async () => {
+      try {
+        const isArchived = currentTab === 'ARCHIVED';
+        const res = await api.getConversations(isArchived);
+        if (res.success && res.data) {
+          setConversations(res.data);
+        }
+      } catch {}
+    })().finally(() => {
+      inflightConvLoadRef.current = null;
+    });
+    inflightConvLoadRef.current = req;
+    return req;
   };
+
+  const scheduleLoadConversations = (delayMs = 250, onDone?: () => void) => {
+    if (convLoadTimerRef.current) clearTimeout(convLoadTimerRef.current);
+    convLoadTimerRef.current = setTimeout(() => {
+      convLoadTimerRef.current = null;
+      loadConversations().then(() => onDone?.());
+    }, delayMs);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (convLoadTimerRef.current) clearTimeout(convLoadTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (user && isSubscribed) {
@@ -75,25 +101,25 @@ export const App: React.FC = () => {
       refreshUser();
     });
     const unRel1 = socket.on(SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, () => {
-      loadConversations();
+      scheduleLoadConversations();
       refreshUser();
     });
     const unRel2 = socket.on(SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, () => {
-      loadConversations();
+      scheduleLoadConversations();
     });
     const unRel3 = socket.on(SOCKET_EVENTS.FRIEND_REQUEST_RECEIVED, () => {
-      loadConversations();
+      scheduleLoadConversations();
     });
     const unRel4 = socket.on(SOCKET_EVENTS.FRIEND_REMOVED, () => {
-      loadConversations();
+      scheduleLoadConversations();
       refreshUser();
     });
     const unRel5 = socket.on(SOCKET_EVENTS.USER_BLOCKED, () => {
-      loadConversations();
+      scheduleLoadConversations();
       refreshUser();
     });
     const unRel6 = socket.on(SOCKET_EVENTS.USER_UNBLOCKED, () => {
-      loadConversations();
+      scheduleLoadConversations();
     });
     return () => {
       unSub();
@@ -179,7 +205,24 @@ export const App: React.FC = () => {
           socket.markRead(newMsg.id, newMsg.conversationId);
         }
       }
-      loadConversations().then(() => {
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === newMsg.conversationId
+            ? {
+                ...c,
+                lastMessage: newMsg,
+                updatedAt: newMsg.createdAt,
+                unreadCount:
+                  newMsg.conversationId === activeConversationId
+                    ? 0
+                    : isFromPeer
+                      ? (c.unreadCount || 0) + 1
+                      : c.unreadCount,
+              }
+            : c
+        )
+      );
+      scheduleLoadConversations(250, () => {
         if (newMsg.conversationId === activeConversationId) {
           setConversations((prev) =>
             prev.map((c) => (c.id === activeConversationId ? { ...c, unreadCount: 0 } : c))
@@ -192,7 +235,7 @@ export const App: React.FC = () => {
       if (editedMsg.conversationId === activeConversationId) {
         setMessages((prev) => prev.map((m) => (m.id === editedMsg.id ? editedMsg : m)));
       }
-      loadConversations();
+      scheduleLoadConversations();
     });
 
     const unDelete = socket.on('message:deleted', ({ messageId, deleteForEveryone }: any) => {
@@ -206,7 +249,7 @@ export const App: React.FC = () => {
         }
         return prev.filter((m) => m.id !== messageId);
       });
-      loadConversations();
+      scheduleLoadConversations();
     });
 
     const unReaction = socket.on('message:reaction', ({ messageId, reactions }: any) => {
@@ -422,7 +465,10 @@ export const App: React.FC = () => {
             return [...prev, res.data!];
           });
         }
-        loadConversations();
+        setConversations((prev) =>
+          prev.map((c) => (c.id === convId ? { ...c, lastMessage: res.data!, updatedAt: res.data!.createdAt } : c))
+        );
+        scheduleLoadConversations();
       }
     } catch (err: any) {
       const msg = err?.message || 'Failed to send message';
@@ -462,7 +508,7 @@ export const App: React.FC = () => {
       if (res.success && res.data) {
         webE2ee.setCachedDecrypted(user.id, messageId, encrypted.localPayload, res.data.updatedAt, activeConversationId);
         setMessages((prev) => prev.map((m) => (m.id === messageId ? res.data! : m)));
-        loadConversations();
+        scheduleLoadConversations();
       } else {
         throw new Error(res.message || 'Failed to edit message');
       }
@@ -536,7 +582,7 @@ export const App: React.FC = () => {
       } else {
         setMessages((prev) => prev.filter((m) => m.id !== messageId));
       }
-      loadConversations();
+      scheduleLoadConversations();
     } catch (err: any) {
       showNotice(err.message || 'Failed to delete message', 'error');
     }
@@ -711,7 +757,7 @@ export const App: React.FC = () => {
         onStarMessage={handleStarMessage}
         onForwardMessage={handleForwardMessage}
         onRelationshipChanged={() => {
-          loadConversations();
+          scheduleLoadConversations();
           refreshUser();
         }}
         onConversationDeleted={(convId) => {
@@ -735,7 +781,7 @@ export const App: React.FC = () => {
         isOpen={isNewGroupModalOpen}
         onClose={() => setIsNewGroupModalOpen(false)}
         onGroupCreated={(group) => {
-          loadConversations();
+          scheduleLoadConversations();
           setActiveConversationId(group.id);
         }}
       />
