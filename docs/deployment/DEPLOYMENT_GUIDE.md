@@ -88,7 +88,7 @@ The root [`Dockerfile`](../../Dockerfile) and [`render.yaml`](../../render.yaml)
 - `S3_REGION=auto`
 
 ### Verify Backend Health
-Once deployed (e.g. `https://zookd-messenger-project.onrender.com`):
+Once deployed (e.g. `https://zookd-messenger-api.onrender.com`):
 - `GET https://<your-api>/health` → `200 { "status": "healthy" }`
 - `GET https://<your-api>/api/v1/auth/seed-demo-accounts` → seeds/verifies default admin & demo accounts
 

@@ -77,5 +77,5 @@ They verify end-to-end flows including:
 
 ### Testing Local Web Against Hosted Render Backend
 1. Run `pnpm use:hosted` (or `pnpm use:hosted:win` on Windows) and `pnpm dev:web`.
-2. Ensure hosted demo accounts are seeded (`GET https://zookd-messenger-project.onrender.com/api/v1/auth/seed-demo-accounts`).
-3. Verify login on [http://localhost:5173](http://localhost:5173) against `https://zookd-messenger-project.onrender.com`.
+2. Ensure hosted demo accounts are seeded (`GET https://zookd-messenger-api.onrender.com/api/v1/auth/seed-demo-accounts`).
+3. Verify login on [http://localhost:5173](http://localhost:5173) against `https://zookd-messenger-api.onrender.com`.

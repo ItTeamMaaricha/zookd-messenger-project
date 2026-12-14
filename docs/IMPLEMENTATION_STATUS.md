@@ -51,7 +51,7 @@
 ## Recent Engineering Updates (Phase 16)
 
 1. **Free Production Hosting Live Architecture**:
-   - **Backend (`ItTeamMaaricha/zookd-messenger-project`)**: Deployed via root `Dockerfile` and `render.yaml` on Render (`https://zookd-messenger-project.onrender.com`), with auto Prisma schema push on container start (`npx prisma db push --skip-generate`) and pnpm 12 `allowBuilds` support.
+   - **Backend (`ItTeamMaaricha/zookd-messenger-project`)**: Deployed via root `Dockerfile` and `render.yaml` on Render (`https://zookd-messenger-api.onrender.com`, Singapore), connected to Neon Postgres (`ap-southeast-1`) and Neon Object Storage (`uploads`), with `SKIP_DB_PUSH_ON_BOOT=true` and `KEEP_ALIVE_ENABLED=true`.
    - **Database**: Hosted on Neon.tech Serverless PostgreSQL 16 (and local dev PostgreSQL auto-managed on port `5433` via `scripts/ensure-db.sh`).
    - **Web Client (`ItTeamMaaricha/zookd-messenger-web`)**: Self-contained with synced `apps/web/src/shared` and `apps/web/src/api-client` for clean Vercel deployment without `workspace:*` resolution issues.
    - **Dynamic CORS**: Express & Socket.IO dynamically allow `localhost`, `127.0.0.1`, `*.vercel.app`, and `CORS_ORIGINS`.

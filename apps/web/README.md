@@ -24,7 +24,7 @@ Switch between local backend and the live Render backend from the monorepo root:
 
 ```bash
 # Arch Linux / macOS
-pnpm use:hosted   # Connected -> https://zookd-messenger-project.onrender.com
+pnpm use:hosted   # Connected -> https://zookd-messenger-api.onrender.com
 pnpm use:local    # Connected -> http://localhost:4000
 
 # Windows 10

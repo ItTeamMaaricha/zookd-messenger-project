@@ -121,7 +121,7 @@ This document lists **all technologies, frameworks, libraries, protocols, and in
 | :--- | :--- | :--- |
 | **Docker (Multi-Stage Alpine)** | Root `Dockerfile`, `backend/Dockerfile`, `apps/web/Dockerfile`, `docker-compose*.yml` | Produces small, reproducible `node:20-alpine` and `nginx:alpine` images with OpenSSL/libc6-compat for Prisma, building `@messenger/shared`, `@messenger/api-client`, and `@messenger/backend` cleanly. |
 | **Nginx (`nginx:alpine`)** | `infrastructure/docker/nginx.conf`, `apps/web/Dockerfile` | Serves the Vite web SPA in self-hosted Docker Compose deployments with gzip compression, 1-year static asset caching, SPA history fallback (`try_files`), and security headers. |
-| **Render.com** | `render.yaml` + root `Dockerfile` | Hosts the Dockerized Node.js backend + Socket.IO WebSocket server (`https://zookd-messenger-project.onrender.com`) on a \$0/month free tier, automatically running `prisma db push` on boot. |
+| **Render.com** | `render.yaml` + root `Dockerfile` | Hosts the Dockerized Node.js backend + Socket.IO WebSocket server (`https://zookd-messenger-api.onrender.com`, Singapore) on a \$0/month free tier with `KEEP_ALIVE_ENABLED=true`. |
 | **Neon.tech** | `DATABASE_URL` | Hosts serverless PostgreSQL 16 with SSL and pooled connections on a \$0/month free tier with zero credit card required. |
 | **Vercel** | `apps/web` (`zookd-messenger-web`) | Hosts the React/Vite SPA on a global edge CDN with automatic preview/production deploys (`*.vercel.app` auto-allowed by backend CORS). |
 | **Expo Application Services (EAS)** | `apps/mobile` (`eas-cli`) | Builds signed native Android (APK/AAB) and iOS (IPA) binaries in the cloud without requiring local macOS/Xcode for every release. |

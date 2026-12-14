@@ -22,8 +22,8 @@ EXPO_PUBLIC_API_URL=http://localhost:4000/api/v1
 EXPO_PUBLIC_SOCKET_URL=http://localhost:4000
 
 # Or target the hosted Render backend:
-# EXPO_PUBLIC_API_URL=https://zookd-messenger-project.onrender.com/api/v1
-# EXPO_PUBLIC_SOCKET_URL=https://zookd-messenger-project.onrender.com
+# EXPO_PUBLIC_API_URL=https://zookd-messenger-api.onrender.com/api/v1
+# EXPO_PUBLIC_SOCKET_URL=https://zookd-messenger-api.onrender.com
 ```
 
 ### Firebase Native Setup

@@ -45,7 +45,7 @@ interface SocketContextType {
   clearCallNotice: () => void;
 }
 
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'https://zookd-messenger-project.onrender.com';
+const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || 'https://zookd-messenger-api.onrender.com';
 
 const SocketContext = createContext<SocketContextType | null>(null);
 

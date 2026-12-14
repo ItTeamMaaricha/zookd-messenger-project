@@ -44,8 +44,8 @@ The repository includes a root [`Dockerfile`](../../Dockerfile) and [`render.yam
 2. Click **New +** $\rightarrow$ **Web Service** (or **Blueprint** using `render.yaml`).
 3. Connect and choose **`ItTeamMaaricha/zookd-messenger-project`**.
 4. Configure service settings:
-   - **Name**: `zookd-messenger-project` (or `zookd-messenger-api`)
-   - **Region**: Match Neon region (e.g. `Ohio`)
+   - **Name**: `zookd-messenger-api`
+   - **Region**: Match Neon region (`Singapore` / `aws-ap-southeast-1`)
    - **Branch**: `main`
    - **Root Directory**: **LEAVE EMPTY / BLANK** *(In a monorepo, Docker must build from the repo root so `packages/shared` and `packages/api-client` are included).*
    - **Runtime**: **Docker**
@@ -67,10 +67,10 @@ The repository includes a root [`Dockerfile`](../../Dockerfile) and [`render.yam
 | `CORS_ORIGINS` | `*` | Wildcard (Express & Socket.IO also auto-allow `*.vercel.app` and `localhost`) |
 | `STUN_SERVERS` | `stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302` | Free Google STUN for WebRTC calls |
 
-6. Deploy! Render runs `npx prisma db push --skip-generate && node dist/server.js`, automatically syncing tables and calling `seedDemoAccounts()` on boot.
-7. Current live backend instance: **`https://zookd-messenger-project.onrender.com`**
-   - Verify health: `GET https://zookd-messenger-project.onrender.com/health`
-   - Verify/refresh demo accounts anytime: `GET https://zookd-messenger-project.onrender.com/api/v1/auth/seed-demo-accounts`
+6. Deploy! Render runs `node dist/server.js` cleanly with `SKIP_DB_PUSH_ON_BOOT=true` and `KEEP_ALIVE_ENABLED=true` (run `prisma db push --skip-generate` once from your workspace or Neon CLI when schemas change).
+7. Current live backend instance: **`https://zookd-messenger-api.onrender.com`**
+   - Verify health: `GET https://zookd-messenger-api.onrender.com/health?db=1`
+   - Verify/refresh demo accounts anytime: `GET https://zookd-messenger-api.onrender.com/api/v1/auth/seed-demo-accounts`
 
 ---
 
@@ -85,8 +85,8 @@ The repository includes a root [`Dockerfile`](../../Dockerfile) and [`render.yam
    - **Root Directory**: `./`
 4. Add **Environment Variables**:
    ```env
-   VITE_API_URL=https://zookd-messenger-project.onrender.com/api/v1
-   VITE_SOCKET_URL=https://zookd-messenger-project.onrender.com
+   VITE_API_URL=https://zookd-messenger-api.onrender.com/api/v1
+   VITE_SOCKET_URL=https://zookd-messenger-api.onrender.com
    ```
 5. Click **Deploy**. Any `*.vercel.app` domain is automatically trusted by Render CORS.
 
@@ -117,8 +117,8 @@ pnpm use:local:win
    - **Build Command**: `npm run build`
 4. Add **Environment Variables**:
    ```env
-   NEXT_PUBLIC_API_URL=https://zookd-messenger-project.onrender.com
-   NEXT_PUBLIC_SOCKET_URL=https://zookd-messenger-project.onrender.com
+   NEXT_PUBLIC_API_URL=https://zookd-messenger-api.onrender.com
+   NEXT_PUBLIC_SOCKET_URL=https://zookd-messenger-api.onrender.com
    ```
    *(Do **not** append `/api/v1` here; the Admin client appends `/api/v1/admin` automatically).*
 5. Deploy, open `https://<your-admin-domain>.vercel.app/login`, sign in with `admin@zookd.app` / `Admin123!`, then open **Admin Team & Roles (`/admins`)** to create your own `SUPER_ADMIN` account and disable/delete the default `Admin123!` accounts.
@@ -147,8 +147,8 @@ Render's free filesystem resets on redeploy. To persist encrypted media attachme
 Inside `apps/mobile`:
 1. In `apps/mobile/.env`, point to Render when testing against production:
    ```env
-   EXPO_PUBLIC_API_URL=https://zookd-messenger-project.onrender.com/api/v1
-   EXPO_PUBLIC_SOCKET_URL=https://zookd-messenger-project.onrender.com
+   EXPO_PUBLIC_API_URL=https://zookd-messenger-api.onrender.com/api/v1
+   EXPO_PUBLIC_SOCKET_URL=https://zookd-messenger-api.onrender.com
    ```
    *(For local development, keep `http://localhost:4000`; Android emulators automatically map `localhost` $\rightarrow$ `10.0.2.2`).*
 2. Build your standalone Android APK using EAS free tier:
@@ -163,4 +163,4 @@ Inside `apps/mobile`:
 
 Render's free tier spins down after 15 minutes of inactivity and wakes up when a new request arrives (~30s cold start). To keep your free backend warm:
 - Set up a free monitor at **[cron-job.org](https://cron-job.org)** or **[uptimerobot.com](https://uptimerobot.com)**.
-- Ping `https://zookd-messenger-project.onrender.com/health` every 10 minutes.
+- Ping `https://zookd-messenger-api.onrender.com/health?db=1` every 4 minutes (keeps both Render Free and Neon Postgres awake).

@@ -109,7 +109,7 @@ This workspace contains **three Git repositories** tied to separate GitHub remot
 
 ### 3.2 Switching Web App Between Local & Hosted Backends
 Use the root package scripts in `package.json`:
-- **Connect Web to Hosted Render API** (`https://zookd-messenger-project.onrender.com`):
+- **Connect Web to Hosted Render API** (`https://zookd-messenger-api.onrender.com`):
   ```bash
   pnpm use:hosted      # Arch Linux / macOS
   pnpm use:hosted:win  # Windows 10
@@ -133,18 +133,18 @@ Both `backend/prisma/seed.ts` (CLI reset+seed) and `backend/src/services/seed.se
 | **Shashank** | `shashank` | `+918004669175` | `password123` / `Password123!` | India `+91`, friend with Alice & Bob |
 
 - **Password Compatibility Note**: In `backend/src/modules/auth/auth.service.ts`, when `ALLOW_DEV_MOCK_OTP` is enabled, `loginWithPassword()` accepts both `password123` and `Password123!` interchangeably for accounts seeded with the default demo password.
-- **Remote Seed Verification Endpoint**: `GET` or `POST` `https://zookd-messenger-project.onrender.com/api/v1/auth/seed-demo-accounts` idempotently seeds/resets demo accounts on any connected database.
+- **Remote Seed Verification Endpoint**: `GET` or `POST` `https://zookd-messenger-api.onrender.com/api/v1/auth/seed-demo-accounts` idempotently seeds/resets demo accounts on any connected database.
 
 ---
 
 ## 4. Production Hosting & Observability Standards
 
-- **Backend Production URL (Render)**: `https://zookd-messenger-project.onrender.com`
-  - Built via root [`Dockerfile`](Dockerfile) and [`render.yaml`](render.yaml).
+- **Backend Production URL (Render)**: `https://zookd-messenger-api.onrender.com`
+  - Built via root [`Dockerfile`](Dockerfile) and [`render.yaml`](render.yaml) (`region: singapore`, `KEEP_ALIVE_ENABLED=true`, `SKIP_DB_PUSH_ON_BOOT=true`).
   - Render **Root Directory** MUST remain blank (`.`) so the monorepo `packages/` and `backend/` copy cleanly.
   - `backend/tsconfig.json` keeps `noImplicitAny: false` or typed Prisma transaction callbacks compatible with Docker `tsc` builds, and `pnpm-workspace.yaml` configures `allowBuilds` for pnpm 12 (`argon2`, `esbuild`, `@prisma/engines`, `prisma`).
   - Dynamic CORS in `backend/src/app.ts` and `backend/src/sockets/socket.server.ts` allows `*`, `CORS_ORIGINS`, `localhost`, `127.0.0.1`, and `*.vercel.app` origins automatically.
-- **Database**: Neon.tech Serverless PostgreSQL 16 (`$0/month` free tier). Container entrypoint automatically runs `npx prisma db push --skip-generate && node dist/server.js`.
+- **Database & Storage**: Neon Serverless Postgres (`ap-southeast-1` Singapore, `DATABASE_URL` pooled + `DATABASE_URL_UNPOOLED` `directUrl`) and Neon Object Storage (`STORAGE_DRIVER=neon`, private `uploads` bucket). With `SKIP_DB_PUSH_ON_BOOT=true`, push schema changes with `pnpm --filter @messenger/backend exec prisma db push --skip-generate` or set `SKIP_DB_PUSH_ON_BOOT=false` for one deploy.
 - **Console Logging & Observability**:
   - `backend/src/middleware/logger.middleware.ts` MUST log all HTTP requests with timestamp, color-coded HTTP method, URL, status code, duration (ms), phone/user context, and error reason, while recording Prometheus metrics via `metrics.service.ts` (`GET /metrics`) and structured redacted logs via `pino`.
   - `backend/src/sockets/socket.server.ts` logs WebSocket connections, disconnections, E2EE message/device/key-rotation events, typing events, and 1-on-1 WebRTC / LiveKit SFU call signaling.
