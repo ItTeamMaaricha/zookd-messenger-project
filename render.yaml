@@ -7,8 +7,8 @@ services:
     plan: free
     region: singapore
     healthCheckPath: /health
-    preDeployCommand: "npx prisma db push --skip-generate"
     envVars:
+      # Keep "true" once Neon schema is pushed (run `prisma db push` locally on schema changes, or set "false" for one deploy)
       - key: SKIP_DB_PUSH_ON_BOOT
         value: "true"
       - key: AUTO_SEED_DEMO
