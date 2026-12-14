@@ -11,17 +11,37 @@ import {
 import { messagesDispatchedTotal } from '../../services/metrics.service.js';
 import { queueService } from '../../services/queue.service.js';
 
+const slimSenderSelect = {
+  id: true,
+  profile: {
+    select: {
+      id: true,
+      userId: true,
+      displayName: true,
+      username: true,
+      avatarUrl: true,
+    },
+  },
+} as const;
+
 const buildMessageInclude = (recipientUserId?: string) => ({
-  sender: { include: { profile: true } },
+  sender: { select: slimSenderSelect },
   replyTo: {
-    include: {
-      sender: { include: { profile: true } },
+    select: {
+      id: true,
+      content: true,
+      senderId: true,
+      isEncrypted: true,
+      isDeletedForEveryone: true,
+      sender: { select: slimSenderSelect },
     },
   },
   attachments: true,
   receipts: true,
   reactions: true,
-  starredBy: true,
+  starredBy: recipientUserId
+    ? { where: { userId: recipientUserId }, select: { userId: true } }
+    : { select: { userId: true } },
   envelopes: recipientUserId ? { where: { recipientUserId } } : true,
 });
 
@@ -95,10 +115,14 @@ export class MessagesService {
   ) {
     const participant = await prisma.conversationParticipant.findUnique({
       where: { conversationId_userId: { conversationId: data.conversationId, userId: senderId } },
-      include: {
-        user: { include: { profile: true } },
+      select: {
+        user: { select: { id: true, profile: { select: { displayName: true } } } },
         conversation: {
-          include: { participants: true },
+          select: {
+            id: true,
+            type: true,
+            participants: { select: { userId: true } },
+          },
         },
       },
     });

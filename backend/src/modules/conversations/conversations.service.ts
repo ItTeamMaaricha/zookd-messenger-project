@@ -1,4 +1,3 @@
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../database/prisma.js';
 import {
   ConversationRelationshipStatus,
@@ -10,6 +9,27 @@ import {
 import { storageService } from '../../services/storage.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
 import { canViewerSeePhoneNumber } from '../users/users.service.js';
+
+const PARTICIPANT_USER_SELECT = {
+  id: true,
+  phoneNumber: true,
+  profile: {
+    select: {
+      id: true,
+      userId: true,
+      displayName: true,
+      username: true,
+      bio: true,
+      avatarUrl: true,
+      isOnline: true,
+      lastSeenAt: true,
+      isOnlineVisible: true,
+      lastSeenPrivacy: true,
+      phoneNumberPrivacy: true,
+      readReceiptsEnabled: true,
+    },
+  },
+} as const;
 
 export class ConversationsService {
   private resolvePrivateRelationship(
@@ -62,55 +82,55 @@ export class ConversationsService {
   }
 
   async getConversations(userId: string, includeArchived = false) {
-    const participants = await prisma.conversationParticipant.findMany({
-      where: {
-        userId,
-        isArchived: includeArchived,
-      },
-      include: {
-        conversation: {
-          include: {
-            participants: {
-              include: {
-                user: {
-                  include: { profile: true },
+    const [participants, friendships, friendRequests, blocks] = await Promise.all([
+      prisma.conversationParticipant.findMany({
+        where: {
+          userId,
+          isArchived: includeArchived,
+        },
+        include: {
+          conversation: {
+            include: {
+              participants: {
+                include: {
+                  user: {
+                    select: PARTICIPANT_USER_SELECT,
+                  },
+                },
+              },
+              messages: {
+                orderBy: { createdAt: 'desc' },
+                take: 1,
+                include: {
+                  sender: {
+                    select: {
+                      id: true,
+                      profile: {
+                        select: {
+                          id: true,
+                          userId: true,
+                          displayName: true,
+                          username: true,
+                          avatarUrl: true,
+                        },
+                      },
+                    },
+                  },
+                  envelopes: { where: { recipientUserId: userId } },
                 },
               },
             },
-            messages: {
-              orderBy: { createdAt: 'desc' },
-              take: 1,
-              include: {
-                sender: { include: { profile: true } },
-                envelopes: { where: { recipientUserId: userId } },
-              },
+          },
+        },
+        orderBy: [
+          { isPinned: 'desc' },
+          {
+            conversation: {
+              updatedAt: 'desc',
             },
           },
-        },
-      },
-      orderBy: [
-        { isPinned: 'desc' },
-        {
-          conversation: {
-            updatedAt: 'desc',
-          },
-        },
-      ],
-    });
-
-    if (participants.length === 0) {
-      return [];
-    }
-
-    const lastReadIds = Array.from(
-      new Set(
-        participants
-          .map((p) => p.lastReadMessageId)
-          .filter((id): id is string => Boolean(id))
-      )
-    );
-
-    const [friendships, friendRequests, blocks, lastReadMsgs] = await Promise.all([
+        ],
+      }),
       prisma.friendship.findMany({
         where: { userId },
         select: { friendId: true },
@@ -123,13 +143,11 @@ export class ConversationsService {
         where: { OR: [{ blockerId: userId }, { blockedId: userId }] },
         select: { blockerId: true, blockedId: true },
       }),
-      lastReadIds.length > 0
-        ? prisma.message.findMany({
-            where: { id: { in: lastReadIds } },
-            select: { id: true, createdAt: true },
-          })
-        : Promise.resolve([]),
     ]);
+
+    if (participants.length === 0) {
+      return [];
+    }
 
     const myFriendIds = new Set<string>(friendships.map((f: { friendId: string }) => f.friendId));
     const blockedIds = new Set<string>();
@@ -137,47 +155,27 @@ export class ConversationsService {
       blockedIds.add(b.blockerId === userId ? b.blockedId : b.blockerId);
     }
 
-    const lastReadAtByMsgId = new Map<string, Date>(
-      lastReadMsgs.map((m: { id: string; createdAt: Date }): [string, Date] => [m.id, m.createdAt])
-    );
-
-    const unreadPairs: { conversationId: string; cutoff: Date | null }[] = [];
-    for (const p of participants) {
-      if (p.lastReadMessageId) {
-        const cutoff = lastReadAtByMsgId.get(p.lastReadMessageId);
-        if (cutoff) {
-          unreadPairs.push({ conversationId: p.conversationId, cutoff });
-        }
-      } else {
-        unreadPairs.push({ conversationId: p.conversationId, cutoff: null });
-      }
-    }
-
     const unreadCountByConvId = new Map<string, number>();
-    if (unreadPairs.length > 0) {
-      const valueTuples = unreadPairs.map((pair) =>
-        pair.cutoff
-          ? Prisma.sql`(${pair.conversationId}::uuid, ${pair.cutoff}::timestamptz)`
-          : Prisma.sql`(${pair.conversationId}::uuid, NULL::timestamptz)`
-      );
-      const unreadRows = await prisma.$queryRaw<{ conversationId: string; cnt: bigint }[]>`
-        WITH targets("conversationId", cutoff) AS (
-          VALUES ${Prisma.join(valueTuples)}
+    const unreadRows = await prisma.$queryRaw<{ conversationId: string; cnt: bigint }[]>`
+      SELECT m."conversationId"::text AS "conversationId", COUNT(*)::bigint AS cnt
+      FROM "ConversationParticipant" cp
+      LEFT JOIN "Message" lr ON lr."id" = cp."lastReadMessageId"
+      INNER JOIN "Message" m ON m."conversationId" = cp."conversationId"
+      WHERE cp."userId" = ${userId}::uuid
+        AND cp."isArchived" = ${includeArchived}
+        AND m."senderId" <> ${userId}::uuid
+        AND (
+          cp."lastReadMessageId" IS NULL
+          OR (lr."id" IS NOT NULL AND m."createdAt" > lr."createdAt")
         )
-        SELECT m."conversationId"::text AS "conversationId", COUNT(*)::bigint AS cnt
-        FROM "Message" m
-        INNER JOIN targets t ON t."conversationId" = m."conversationId"
-        WHERE m."senderId" <> ${userId}::uuid
-          AND (t.cutoff IS NULL OR m."createdAt" > t.cutoff)
-          AND NOT EXISTS (
-            SELECT 1 FROM "MessageDeletedForUser" md
-            WHERE md."messageId" = m."id" AND md."userId" = ${userId}::uuid
-          )
-        GROUP BY m."conversationId"
-      `;
-      for (const row of unreadRows) {
-        unreadCountByConvId.set(row.conversationId, Number(row.cnt));
-      }
+        AND NOT EXISTS (
+          SELECT 1 FROM "MessageDeletedForUser" md
+          WHERE md."messageId" = m."id" AND md."userId" = ${userId}::uuid
+        )
+      GROUP BY m."conversationId"
+    `;
+    for (const row of unreadRows) {
+      unreadCountByConvId.set(row.conversationId, Number(row.cnt));
     }
 
     const results: any[] = [];
@@ -266,29 +264,23 @@ export class ConversationsService {
   }
 
   async getConversation(userId: string, conversationId: string) {
-    const participant = await prisma.conversationParticipant.findUnique({
-      where: {
-        conversationId_userId: { conversationId, userId },
-      },
-      include: {
-        conversation: {
-          include: {
-            participants: {
-              include: {
-                user: { include: { profile: true } },
+    const [participant, friendships, friendRequests, blocks] = await Promise.all([
+      prisma.conversationParticipant.findUnique({
+        where: {
+          conversationId_userId: { conversationId, userId },
+        },
+        include: {
+          conversation: {
+            include: {
+              participants: {
+                include: {
+                  user: { select: PARTICIPANT_USER_SELECT },
+                },
               },
             },
           },
         },
-      },
-    });
-
-    if (!participant) {
-      throw new Error('Conversation not found or access denied');
-    }
-
-    const conv = participant.conversation;
-    const [friendships, friendRequests, blocks] = await Promise.all([
+      }),
       prisma.friendship.findMany({
         where: { userId },
         select: { friendId: true },
@@ -302,6 +294,12 @@ export class ConversationsService {
         select: { blockerId: true, blockedId: true },
       }),
     ]);
+
+    if (!participant) {
+      throw new Error('Conversation not found or access denied');
+    }
+
+    const conv = participant.conversation;
 
     const myFriendIds = new Set<string>(friendships.map((f: { friendId: string }) => f.friendId));
     const blockedIds = new Set<string>();

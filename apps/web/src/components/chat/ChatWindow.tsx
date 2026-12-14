@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import {
   Conversation,
   Message,
@@ -15,8 +15,14 @@ import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { webE2ee } from '../../lib/e2eeClient';
 import { BrandLogo, BRAND_CONFIG } from '../brand/BrandLogo';
-import { ContactProfileModal } from './ContactProfileModal';
-import { MediaViewerModal, WebViewerMediaItem } from './MediaViewerModal';
+import type { WebViewerMediaItem } from './MediaViewerModal';
+
+const ContactProfileModal = lazy(() =>
+  import('./ContactProfileModal').then((m) => ({ default: m.ContactProfileModal }))
+);
+const MediaViewerModal = lazy(() =>
+  import('./MediaViewerModal').then((m) => ({ default: m.MediaViewerModal }))
+);
 import {
   Phone,
   Archive,
@@ -2160,33 +2166,37 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
       )}
 
       {/* Full-Screen Media & Document Viewer */}
-      <MediaViewerModal
-        isOpen={viewerIndex !== null}
-        items={viewerGallery}
-        initialIndex={viewerIndex ?? 0}
-        onClose={() => setViewerIndex(null)}
-      />
+      <Suspense fallback={null}>
+        {viewerIndex !== null && (
+          <MediaViewerModal
+            isOpen={viewerIndex !== null}
+            items={viewerGallery}
+            initialIndex={viewerIndex ?? 0}
+            onClose={() => setViewerIndex(null)}
+          />
+        )}
 
-      {/* Contact Profile Modal */}
-      {!isGroup && otherParticipant && (
-        <ContactProfileModal
-          isOpen={showContactProfile}
-          onClose={() => setShowContactProfile(false)}
-          targetUserId={otherParticipant.userId}
-          conversation={conversation}
-          messages={messages}
-          decryptedMap={decryptedMap}
-          onStartCall={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
-          onSearchInChat={() => {
-            setShowSearch(true);
-            setSearchQuery('');
-          }}
-          onArchiveToggle={() => onArchiveToggle(conversation.id, !!conversation.isArchived)}
-          onConversationDeleted={(convId) => {
-            onConversationDeleted?.(convId);
-          }}
-        />
-      )}
+        {/* Contact Profile Modal */}
+        {!isGroup && otherParticipant && showContactProfile && (
+          <ContactProfileModal
+            isOpen={showContactProfile}
+            onClose={() => setShowContactProfile(false)}
+            targetUserId={otherParticipant.userId}
+            conversation={conversation}
+            messages={messages}
+            decryptedMap={decryptedMap}
+            onStartCall={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
+            onSearchInChat={() => {
+              setShowSearch(true);
+              setSearchQuery('');
+            }}
+            onArchiveToggle={() => onArchiveToggle(conversation.id, !!conversation.isArchived)}
+            onConversationDeleted={(convId) => {
+              onConversationDeleted?.(convId);
+            }}
+          />
+        )}
+      </Suspense>
 
       {/* Safety Number Verification Modal */}
       {showSafetyModal && (

@@ -11,9 +11,10 @@ export interface AuthenticatedUser {
   subscriptionExpiresAt?: Date | null;
 }
 
-interface CachedAuthUser {
+export interface CachedAuthUser {
   id: string;
   phoneNumber: string;
+  displayName: string | null;
   isSuspended: boolean;
   suspendedReason: string | null;
   subscriptionStatus: string;
@@ -31,6 +32,48 @@ export const invalidateAuthUserCache = (userId?: string): void => {
     return;
   }
   authUserCache.clear();
+};
+
+export const verifyCachedUserById = async (userId: string): Promise<CachedAuthUser | null> => {
+  const nowMs = Date.now();
+  let user = authUserCache.get(userId);
+  if (!user || nowMs - user.cachedAt > AUTH_CACHE_TTL_MS) {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        phoneNumber: true,
+        isSuspended: true,
+        suspendedReason: true,
+        subscriptionStatus: true,
+        subscriptionExpiresAt: true,
+        profile: { select: { displayName: true } },
+      },
+    });
+
+    if (!dbUser) {
+      authUserCache.delete(userId);
+      return null;
+    }
+
+    if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
+      const oldestKey = authUserCache.keys().next().value;
+      if (oldestKey) authUserCache.delete(oldestKey);
+    }
+
+    user = {
+      id: dbUser.id,
+      phoneNumber: dbUser.phoneNumber,
+      displayName: dbUser.profile?.displayName ?? null,
+      isSuspended: dbUser.isSuspended,
+      suspendedReason: dbUser.suspendedReason,
+      subscriptionStatus: dbUser.subscriptionStatus,
+      subscriptionExpiresAt: dbUser.subscriptionExpiresAt,
+      cachedAt: nowMs,
+    };
+    authUserCache.set(userId, user);
+  }
+  return user;
 };
 
 declare global {
@@ -68,38 +111,13 @@ export const requireAuth = async (
       return;
     }
 
-    const nowMs = Date.now();
-    let user = authUserCache.get(decoded.sub);
-    if (!user || nowMs - user.cachedAt > AUTH_CACHE_TTL_MS) {
-      // Verify user still exists in DB (essential for immediate revocation upon Master Account Deletion)
-      const dbUser = await prisma.user.findUnique({
-        where: { id: decoded.sub },
-        select: {
-          id: true,
-          phoneNumber: true,
-          isSuspended: true,
-          suspendedReason: true,
-          subscriptionStatus: true,
-          subscriptionExpiresAt: true,
-        },
+    const user = await verifyCachedUserById(decoded.sub);
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        message: 'User account has been permanently deleted or does not exist',
       });
-
-      if (!dbUser) {
-        authUserCache.delete(decoded.sub);
-        res.status(401).json({
-          success: false,
-          message: 'User account has been permanently deleted or does not exist',
-        });
-        return;
-      }
-
-      if (authUserCache.size >= AUTH_CACHE_MAX_SIZE) {
-        const oldestKey = authUserCache.keys().next().value;
-        if (oldestKey) authUserCache.delete(oldestKey);
-      }
-
-      user = { ...dbUser, cachedAt: nowMs };
-      authUserCache.set(decoded.sub, user);
+      return;
     }
 
     if (user.isSuspended) {

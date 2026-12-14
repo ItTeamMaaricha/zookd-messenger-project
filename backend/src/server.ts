@@ -7,18 +7,6 @@ import { seedDemoAccounts } from './services/seed.service.js';
 import { queueService } from './services/queue.service.js';
 
 const startServer = async () => {
-  // Ensure recently added profile privacy column exists even if tsx watch restarted without prisma db push
-  await prisma
-    .$executeRawUnsafe(
-      `ALTER TABLE "UserProfile" ADD COLUMN IF NOT EXISTS "phoneNumberPrivacy" TEXT NOT NULL DEFAULT 'FRIENDS_ONLY';`
-    )
-    .catch(() => {});
-
-  // Automatically ensure demo accounts exist in database (local or hosted)
-  await seedDemoAccounts().catch((err) => {
-    console.warn('⚠️ Demo account auto-seed notice:', err.message);
-  });
-
   const app = createApp();
   const server = http.createServer(app);
 
@@ -36,8 +24,38 @@ const startServer = async () => {
     console.log(`======================================================\n`);
   });
 
+  // Run schema safety guard & optional demo seeding non-blocking so /health & requests bind immediately
+  void (async () => {
+    await prisma
+      .$executeRawUnsafe(
+        `ALTER TABLE "UserProfile" ADD COLUMN IF NOT EXISTS "phoneNumberPrivacy" TEXT NOT NULL DEFAULT 'FRIENDS_ONLY';`
+      )
+      .catch(() => {});
+
+    if (env.AUTO_SEED_DEMO) {
+      await seedDemoAccounts().catch((err) => {
+        console.warn('⚠️ Demo account auto-seed notice:', err.message);
+      });
+    }
+  })();
+
+  let keepAliveTimer: NodeJS.Timeout | null = null;
+  if (env.KEEP_ALIVE_ENABLED) {
+    const rawTarget = (env.KEEP_ALIVE_URL || process.env.RENDER_EXTERNAL_URL || '').trim().replace(/\/+$/, '');
+    if (rawTarget) {
+      const intervalMs = Math.max(60_000, env.KEEP_ALIVE_INTERVAL_MS);
+      const pingUrl = `${rawTarget}/health?db=1`;
+      keepAliveTimer = setInterval(() => {
+        fetch(pingUrl, { signal: AbortSignal.timeout(10_000) }).catch(() => {});
+      }, intervalMs);
+      keepAliveTimer.unref?.();
+      console.log(`💓 Keep-alive enabled: pinging ${pingUrl} every ${Math.round(intervalMs / 1000)}s`);
+    }
+  }
+
   const shutdown = async () => {
     console.log('\n🛑 Graceful shutdown initiated...');
+    if (keepAliveTimer) clearInterval(keepAliveTimer);
     await queueService.close().catch(() => {});
     server.close(async () => {
       await prisma.$disconnect();

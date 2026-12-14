@@ -46,4 +46,4 @@ COPY --from=builder /app/backend/node_modules ./backend/node_modules
 WORKDIR /app/backend
 EXPOSE 4000
 
-CMD ["sh", "-c", "npx prisma db push --skip-generate && node dist/server.js"]
+CMD ["sh", "-c", "if [ \"$SKIP_DB_PUSH_ON_BOOT\" != \"true\" ]; then npx prisma db push --skip-generate; fi && exec node dist/server.js"]

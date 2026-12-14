@@ -32,5 +32,21 @@ export default defineConfig({
       '@messenger/api-client': path.resolve(__dirname, './src/api-client'),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (id.includes('livekit-client')) return 'livekit';
+          if (id.includes('firebase')) return 'firebase';
+          if (id.includes('@noble/')) return 'crypto';
+          if (id.includes('socket.io-client') || id.includes('engine.io-client')) return 'socket';
+          if (id.includes('lucide-react')) return 'icons';
+          if (id.includes('react-dom') || id.includes('/react/')) return 'react-vendor';
+          return undefined;
+        },
+      },
+    },
+  },
 });
 

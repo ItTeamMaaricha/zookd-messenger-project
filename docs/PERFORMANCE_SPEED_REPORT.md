@@ -79,9 +79,19 @@ When running locally against `localhost:5433`, each PostgreSQL query takes `< 2m
 6. **Gzip Compression, Static Cache Headers & DB Keep-Alive:**
    - Added zero-dependency `zlib` gzip compression for JSON payloads `>= 1 KB`, `maxAge: '7d'` caching on `/uploads`, and `/health?db=1` `SELECT 1` DB keep-alive support in [`app.ts`](../backend/src/app.ts).
 
-### Priority 3 — Infrastructure & Hosting
-7. **Co-Locate Render & Neon Regions:**
-   - Ensure both your Render service and Neon project are in the **exact same AWS region** (e.g., both `Singapore` for India/APAC users, or both `US East Ohio`).
-8. **Prevent Free-Tier Cold Starts:**
-   - Ping `GET /health` every 10 minutes using UptimeRobot or cron-job.org.
-   - For true low-latency production traffic, upgrade Render/Neon off shared/auto-suspending free tiers or run on a single regional VPS (`docker-compose.prod.yml`) where PostgreSQL runs on `localhost` (`< 1ms` DB RTT).
+### Priority 3 — Boot, Query Slimming, Socket Cache & Frontend Bundle Optimization (Implemented)
+7. **Eliminated Blocking Runtime Schema Push & Boot Seeding:**
+   - Moved `npx prisma db push --skip-generate` to Render `preDeployCommand` in [`render.yaml`](../render.yaml) gated by `SKIP_DB_PUSH_ON_BOOT=true` in [`Dockerfile`](../Dockerfile), and bound `server.listen()` immediately in [`backend/src/server.ts`](../backend/src/server.ts) before running schema/seed checks non-blocking (with a single-query fast-path skip in [`seed.service.ts`](../backend/src/services/seed.service.ts)).
+8. **Collapsed `getConversations()` Waterfall & Eliminated Full `User` Over-Fetching:**
+   - Executed `friendship`, `friendRequest`, and `blockedUser` lookups in parallel with `conversationParticipant.findMany`, pushed `lastReadMessageId` timestamp resolution into PostgreSQL via `LEFT JOIN` inside `$queryRaw` (removing the middle DB hop), and replaced `user: { include: { profile: true } }` / `sender: { include: { profile: true } }` / `starredBy: true` with explicit minimal `select` projections in [`conversations.service.ts`](../backend/src/modules/conversations/conversations.service.ts) and [`messages.service.ts`](../backend/src/modules/messages/messages.service.ts).
+9. **Shared Socket.IO Auth Cache & Non-Blocking Presence Writes:**
+   - Extracted `verifyCachedUserById()` in [`auth.middleware.ts`](../backend/src/middleware/auth.middleware.ts) so Socket.IO reuses the 20s in-memory user verification cache in [`socket.server.ts`](../backend/src/sockets/socket.server.ts), while running `userProfile.updateMany({ isOnline: true })` asynchronously without delaying room joins.
+10. **Web Code Splitting & Client Startup Warm-Ups:**
+   - Configured Vite `manualChunks` (`react-vendor`, `livekit`, `firebase`, `crypto`, `socket`, `icons`) in [`apps/web/vite.config.ts`](../apps/web/vite.config.ts) and lazy-loaded `FriendsModal`, `NewGroupModal`, `SettingsModal`, `AudioCallModal`, `ContactProfileModal`, and `MediaViewerModal` in [`App.tsx`](../apps/web/src/App.tsx) and [`ChatWindow.tsx`](../apps/web/src/components/chat/ChatWindow.tsx).
+   - Unblocked initial render from cached user state in [`apps/mobile/app/_layout.tsx`](../apps/mobile/app/_layout.tsx), removed blocking duplicate `refreshUser()` calls after login/signup in [`AuthContext.tsx`](../apps/web/src/context/AuthContext.tsx), and added fire-and-forget `/health` pre-warming on unauthenticated app launch.
+
+### Priority 4 — Infrastructure & Hosting Recommendations
+11. **Co-Locate Render, Neon (`-pooler`) & Neon Object Storage (`ap-southeast-1`):**
+   - [`neon.ts`](../neon.ts) and [`render.yaml`](../render.yaml) are configured for `ap-southeast-1` / `region: singapore` with `healthCheckPath: /health`, `KEEP_ALIVE_ENABLED=true`, Neon Postgres (`DATABASE_URL` pooled + `DATABASE_URL_UNPOOLED` `directUrl`), and Neon Object Storage (`STORAGE_DRIVER=neon`, `uploads` bucket) so media skips ephemeral Render disk. Pair with an external cron monitor (`cron-job.org` → `/health?db=1` every 4 minutes) to recover from platform restarts.
+12. **Eliminate Network DB Latency Permanently:**
+   - For sub-20ms API responses with zero cold starts, deploy backend + PostgreSQL + Redis together on a single regional VPS (`docker-compose.prod.yml`) where PostgreSQL runs on `localhost` (`< 1ms` DB RTT).

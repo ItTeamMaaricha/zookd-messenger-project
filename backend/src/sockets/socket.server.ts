@@ -14,6 +14,7 @@ import {
   logger,
 } from '../services/metrics.service.js';
 import { logBufferService } from '../services/log-buffer.service.js';
+import { verifyCachedUserById } from '../middleware/auth.middleware.js';
 
 interface AuthenticatedSocket extends Socket {
   userId?: string;
@@ -114,17 +115,7 @@ export class SocketServer {
           return next();
         }
 
-        const user = await prisma.user.findUnique({
-          where: { id: decoded.sub },
-          select: {
-            id: true,
-            phoneNumber: true,
-            isSuspended: true,
-            subscriptionStatus: true,
-            subscriptionExpiresAt: true,
-            profile: { select: { displayName: true } },
-          },
-        });
+        const user = await verifyCachedUserById(decoded.sub);
 
         if (!user) {
           return next(new Error('User does not exist or has been permanently deleted'));
@@ -138,7 +129,7 @@ export class SocketServer {
         socket.isSubscribed =
           user.subscriptionStatus === 'ACTIVE' &&
           (!user.subscriptionExpiresAt || user.subscriptionExpiresAt > new Date());
-        (socket as any).displayName = user.profile?.displayName || user.phoneNumber;
+        (socket as any).displayName = user.displayName || user.phoneNumber;
         next();
       } catch (err) {
         socketConnectionFailuresTotal.inc();
@@ -187,11 +178,13 @@ export class SocketServer {
         socket.join(`device:${deviceId}`);
       }
 
-      // Update online status in database
-      await prisma.userProfile.updateMany({
-        where: { userId },
-        data: { isOnline: true },
-      });
+      // Update online status in database without blocking conversation room joins
+      prisma.userProfile
+        .updateMany({
+          where: { userId },
+          data: { isOnline: true },
+        })
+        .catch(() => {});
 
       // Broadcast user online to their friends
       this.broadcastToFriends(userId, SOCKET_EVENTS.USER_ONLINE, {

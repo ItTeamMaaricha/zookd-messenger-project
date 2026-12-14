@@ -1,7 +1,18 @@
 import dotenv from 'dotenv';
+import fs from 'fs';
+import path from 'path';
 import { z } from 'zod';
 
 dotenv.config();
+for (const candidate of [
+  path.resolve(process.cwd(), '.env.local'),
+  path.resolve(process.cwd(), '../.env'),
+  path.resolve(process.cwd(), '../.env.local'),
+]) {
+  if (fs.existsSync(candidate)) {
+    dotenv.config({ path: candidate, override: false });
+  }
+}
 
 const booleanEnv = (defaultValue: boolean) =>
   z.preprocess((val) => {
@@ -23,6 +34,7 @@ const envSchema = z.object({
 
   // Database
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  DATABASE_URL_UNPOOLED: z.string().optional(),
 
   // Redis
   REDIS_URL: z.string().default('redis://localhost:6379'),
@@ -80,14 +92,15 @@ const envSchema = z.object({
   LIVEKIT_API_KEY: z.string().optional(),
   LIVEKIT_API_SECRET: z.string().optional(),
 
-  // Storage
-  STORAGE_DRIVER: z.enum(['local', 's3', 'minio', 'r2']).default('local'),
+  // Storage (Neon Object Storage / S3 / MinIO / R2 / Local)
+  STORAGE_DRIVER: z.enum(['local', 's3', 'minio', 'r2', 'neon']).default('local'),
   STORAGE_LOCAL_DIR: z.string().default('./uploads'),
+  AWS_ENDPOINT_URL_S3: z.string().optional(),
   S3_ENDPOINT: z.string().optional(),
-  S3_BUCKET: z.string().default('messenger-media'),
+  S3_BUCKET: z.string().default('uploads'),
   S3_ACCESS_KEY_ID: z.string().optional(),
   S3_SECRET_ACCESS_KEY: z.string().optional(),
-  S3_REGION: z.string().default('us-east-1'),
+  S3_REGION: z.string().default('ap-southeast-1'),
   MEDIA_RETENTION_DAYS: z.coerce.number().default(0), // 0 = no automatic expiry
 
   // Push Notifications & Observability
@@ -95,6 +108,11 @@ const envSchema = z.object({
   FCM_SERVER_KEY: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   METRICS_ENABLED: booleanEnv(true),
+  SKIP_DB_PUSH_ON_BOOT: booleanEnv(false),
+  AUTO_SEED_DEMO: booleanEnv(true),
+  KEEP_ALIVE_ENABLED: booleanEnv(false),
+  KEEP_ALIVE_URL: z.string().optional(),
+  KEEP_ALIVE_INTERVAL_MS: z.coerce.number().default(240000),
 });
 
 const parsed = envSchema.safeParse(process.env);

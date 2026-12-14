@@ -1,8 +1,32 @@
 import argon2 from 'argon2';
 import { prisma } from '../database/prisma.js';
 
+const SEEDED_USERS_SUMMARY = [
+  { name: 'Alice Johnson', phone: '+10000000001' },
+  { name: 'Alice (QA Test)', phone: '+1000000001' },
+  { name: 'Bob Smith', phone: '+10000000002' },
+  { name: 'Charlie Davis', phone: '+10000000003' },
+  { name: 'Shashank', phone: '+918004669175' },
+];
+
 export async function seedDemoAccounts(force = false) {
   try {
+    if (!force) {
+      // Fast-path: avoid Argon2 hashing and multi-table seeding when already initialized
+      const [hasAlice, hasAdmin] = await Promise.all([
+        prisma.user.findUnique({ where: { phoneNumber: '+10000000001' }, select: { id: true } }),
+        prisma.adminUser.findUnique({ where: { email: 'admin@zookd.app' }, select: { id: true } }),
+      ]);
+      if (hasAlice && hasAdmin) {
+        return {
+          success: true,
+          skipped: true,
+          users: SEEDED_USERS_SUMMARY,
+          defaultPassword: 'password123 (also accepts Password123!)',
+        };
+      }
+    }
+
     const defaultPasswordHash = await argon2.hash('password123');
 
     // Helper to ensure a user exists with profile and password
@@ -261,13 +285,7 @@ export async function seedDemoAccounts(force = false) {
     console.log('✅ [SEED] Demo accounts verified in database.');
     return {
       success: true,
-      users: [
-        { name: 'Alice Johnson', phone: '+10000000001' },
-        { name: 'Alice (QA Test)', phone: '+1000000001' },
-        { name: 'Bob Smith', phone: '+10000000002' },
-        { name: 'Charlie Davis', phone: '+10000000003' },
-        { name: 'Shashank', phone: '+918004669175' },
-      ],
+      users: SEEDED_USERS_SUMMARY,
       defaultPassword: 'password123 (also accepts Password123!)',
     };
   } catch (err: any) {

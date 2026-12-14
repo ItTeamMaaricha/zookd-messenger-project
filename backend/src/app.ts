@@ -26,6 +26,7 @@ import { adminRoutes } from './modules/admin/admin.routes.js';
 import { subscriptionRoutes } from './modules/subscriptions/subscriptions.routes.js';
 import { requireAuth, requireSubscription } from './middleware/auth.middleware.js';
 import { metricsRegistry } from './services/metrics.service.js';
+import { storageService } from './services/storage.service.js';
 
 export const createApp = (): express.Application => {
   const app = express();
@@ -105,9 +106,24 @@ export const createApp = (): express.Application => {
     next();
   });
 
-  // Static uploads directory with cache headers
+  // Static uploads directory with cache headers + Neon Object Storage fallback
   const uploadsDir = path.resolve(process.cwd(), env.STORAGE_LOCAL_DIR);
   app.use('/uploads', express.static(uploadsDir, { maxAge: '7d', etag: true }));
+  app.get('/uploads/:fileName', async (req, res) => {
+    const fileName = path.basename(String(req.params.fileName || ''));
+    if (!fileName || !storageService.isRemoteEnabled()) {
+      res.status(404).json({ success: false, message: 'Media not found' });
+      return;
+    }
+    const obj = await storageService.getObject(`media/${fileName}`);
+    if (!obj) {
+      res.status(404).json({ success: false, message: 'Media not found' });
+      return;
+    }
+    res.setHeader('Content-Type', obj.contentType || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    res.send(obj.buffer);
+  });
 
   // Health check (pass ?db=1 to keep pooled DB warm on free-tier monitors)
   app.get('/health', async (req, res) => {

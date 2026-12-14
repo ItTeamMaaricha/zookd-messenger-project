@@ -83,7 +83,8 @@ export const getCachedUser = async (): Promise<User | null> => {
 const RAW_API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 const RAW_SOCKET_URL = process.env.EXPO_PUBLIC_SOCKET_URL || 'http://localhost:4000';
 
-export const apiClient = new MessengerApiClient(resolveHostUrl(RAW_API_URL), persistentStorage);
+export const RESOLVED_API_URL = resolveHostUrl(RAW_API_URL);
+export const apiClient = new MessengerApiClient(RESOLVED_API_URL, persistentStorage);
 
 export const socketManager = new MessengerSocketManager({
   url: resolveHostUrl(RAW_SOCKET_URL),

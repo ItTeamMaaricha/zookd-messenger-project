@@ -8,7 +8,7 @@ import { mobileE2ee } from '../lib/e2eeMobile';
 import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 import { SubscriptionGate } from '../components/SubscriptionGate';
 import { AuthContext } from '../lib/app-context';
-import { apiClient, socketManager, getCachedUser, saveCachedUser } from '../lib/app-services';
+import { apiClient, socketManager, getCachedUser, saveCachedUser, RESOLVED_API_URL } from '../lib/app-services';
 
 export { AuthContext, useAuth } from '../lib/app-context';
 export { apiClient, socketManager } from '../lib/app-services';
@@ -90,9 +90,16 @@ export default function RootLayout() {
       ]);
       if (token || refreshToken) {
         if (cached) {
+          // Unblock initial render immediately from secure local snapshot while syncing fresh profile
           setUser(cached);
+          setIsLoading(false);
+          refreshUser().catch(() => {});
+          return;
         }
         await refreshUser();
+      } else {
+        // Pre-warm hosted backend/DB while user is on the sign-in screen
+        fetch(`${RESOLVED_API_URL.replace(/\/api\/v1\/?$/, '')}/health`).catch(() => {});
       }
       setIsLoading(false);
     };

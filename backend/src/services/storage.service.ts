@@ -32,17 +32,38 @@ export class StorageService {
       fs.mkdirSync(this.localDir, { recursive: true });
     }
 
-    if (env.STORAGE_DRIVER !== 'local' && env.S3_ACCESS_KEY_ID && env.S3_SECRET_ACCESS_KEY) {
-      this.s3Client = new S3Client({
-        region: env.S3_REGION,
-        endpoint: env.S3_ENDPOINT || undefined,
-        forcePathStyle: env.STORAGE_DRIVER === 'minio' || env.STORAGE_DRIVER === 'r2',
-        credentials: {
-          accessKeyId: env.S3_ACCESS_KEY_ID,
-          secretAccessKey: env.S3_SECRET_ACCESS_KEY,
-        },
-      });
+    if (env.STORAGE_DRIVER !== 'local') {
+      const useNeonVars =
+        env.STORAGE_DRIVER === 'neon' ||
+        (Boolean(env.AWS_ENDPOINT_URL_S3) && (!env.S3_ENDPOINT || env.S3_ENDPOINT.includes('localhost')));
+
+      const accessKeyId = useNeonVars ? env.AWS_ACCESS_KEY_ID : env.S3_ACCESS_KEY_ID || env.AWS_ACCESS_KEY_ID;
+      const secretAccessKey = useNeonVars
+        ? env.AWS_SECRET_ACCESS_KEY
+        : env.S3_SECRET_ACCESS_KEY || env.AWS_SECRET_ACCESS_KEY;
+      const endpoint = useNeonVars ? env.AWS_ENDPOINT_URL_S3 || env.S3_ENDPOINT : env.S3_ENDPOINT || env.AWS_ENDPOINT_URL_S3;
+      const region = useNeonVars ? env.AWS_REGION : env.S3_REGION || env.AWS_REGION;
+
+      if (accessKeyId && secretAccessKey) {
+        this.s3Client = new S3Client({
+          region,
+          endpoint: endpoint || undefined,
+          forcePathStyle:
+            env.STORAGE_DRIVER === 'neon' ||
+            env.STORAGE_DRIVER === 'minio' ||
+            env.STORAGE_DRIVER === 'r2' ||
+            Boolean(endpoint && endpoint.includes('neon.tech')),
+          credentials: {
+            accessKeyId,
+            secretAccessKey,
+          },
+        });
+      }
     }
+  }
+
+  isRemoteEnabled(): boolean {
+    return Boolean(this.s3Client && env.STORAGE_DRIVER !== 'local');
   }
 
   async saveFile(
@@ -74,7 +95,6 @@ export class StorageService {
             ContentType: isEncrypted ? 'application/octet-stream' : mimeType,
           })
         );
-        url = await this.getDownloadUrl(storageKey);
       } else {
         const filePath = path.join(this.localDir, uniqueName);
         await fs.promises.writeFile(filePath, buffer);
@@ -159,19 +179,45 @@ export class StorageService {
     return getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
   }
 
+  async getObject(storageKey: string): Promise<{ buffer: Buffer; contentType?: string } | null> {
+    if (!this.s3Client || env.STORAGE_DRIVER === 'local') {
+      return null;
+    }
+    try {
+      const res = await this.s3Client.send(
+        new GetObjectCommand({
+          Bucket: env.S3_BUCKET,
+          Key: storageKey,
+        })
+      );
+      if (!res.Body) return null;
+      const bytes = await res.Body.transformToByteArray();
+      return {
+        buffer: Buffer.from(bytes),
+        contentType: res.ContentType,
+      };
+    } catch {
+      return null;
+    }
+  }
+
   async deleteFile(fileUrlOrKey: string): Promise<boolean> {
     try {
-      if (this.s3Client && env.STORAGE_DRIVER !== 'local' && !fileUrlOrKey.startsWith('/uploads/')) {
+      const cleanPath = fileUrlOrKey.split('?')[0];
+      if (this.s3Client && env.STORAGE_DRIVER !== 'local') {
+        const key = cleanPath.startsWith('/uploads/')
+          ? `media/${path.basename(cleanPath)}`
+          : cleanPath;
         await this.s3Client.send(
           new DeleteObjectCommand({
             Bucket: env.S3_BUCKET,
-            Key: fileUrlOrKey,
+            Key: key,
           })
         );
         return true;
       }
 
-      const fileName = path.basename(fileUrlOrKey.split('?')[0]);
+      const fileName = path.basename(cleanPath);
       const filePath = path.join(this.localDir, fileName);
       if (fs.existsSync(filePath)) {
         await fs.promises.unlink(filePath);

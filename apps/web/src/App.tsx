@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useSocket } from './context/SocketContext';
 import { AuthScreen } from './components/auth/AuthScreen';
@@ -6,13 +6,22 @@ import { SubscriptionGate } from './components/auth/SubscriptionGate';
 import { SidebarRail } from './components/layout/SidebarRail';
 import { ChatList } from './components/chat/ChatList';
 import { ChatWindow } from './components/chat/ChatWindow';
-import { FriendsModal } from './components/friends/FriendsModal';
-import { NewGroupModal } from './components/groups/NewGroupModal';
-import { SettingsModal } from './components/settings/SettingsModal';
-import { AudioCallModal } from './components/calls/AudioCallModal';
 import { Conversation, Message, MessageType, ConversationType, DecryptedMediaPointer, E2eeEnvelopePayload, SOCKET_EVENTS } from '@messenger/shared';
 import { APP_NAME } from './components/brand/BrandLogo';
 import { webE2ee } from './lib/e2eeClient';
+
+const FriendsModal = lazy(() =>
+  import('./components/friends/FriendsModal').then((m) => ({ default: m.FriendsModal }))
+);
+const NewGroupModal = lazy(() =>
+  import('./components/groups/NewGroupModal').then((m) => ({ default: m.NewGroupModal }))
+);
+const SettingsModal = lazy(() =>
+  import('./components/settings/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
+const AudioCallModal = lazy(() =>
+  import('./components/calls/AudioCallModal').then((m) => ({ default: m.AudioCallModal }))
+);
 
 export const App: React.FC = () => {
   const { user, isLoading, api, refreshUser } = useAuth();
@@ -771,27 +780,35 @@ export const App: React.FC = () => {
       />
 
       {/* Modals & Audio Call Overlay */}
-      <FriendsModal
-        isOpen={isFriendsModalOpen}
-        onClose={() => setIsFriendsModalOpen(false)}
-        onStartChat={handleStartChatWithFriend}
-      />
+      <Suspense fallback={null}>
+        {isFriendsModalOpen && (
+          <FriendsModal
+            isOpen={isFriendsModalOpen}
+            onClose={() => setIsFriendsModalOpen(false)}
+            onStartChat={handleStartChatWithFriend}
+          />
+        )}
 
-      <NewGroupModal
-        isOpen={isNewGroupModalOpen}
-        onClose={() => setIsNewGroupModalOpen(false)}
-        onGroupCreated={(group) => {
-          scheduleLoadConversations();
-          setActiveConversationId(group.id);
-        }}
-      />
+        {isNewGroupModalOpen && (
+          <NewGroupModal
+            isOpen={isNewGroupModalOpen}
+            onClose={() => setIsNewGroupModalOpen(false)}
+            onGroupCreated={(group) => {
+              scheduleLoadConversations();
+              setActiveConversationId(group.id);
+            }}
+          />
+        )}
 
-      <SettingsModal
-        isOpen={isSettingsModalOpen}
-        onClose={() => setIsSettingsModalOpen(false)}
-      />
+        {isSettingsModalOpen && (
+          <SettingsModal
+            isOpen={isSettingsModalOpen}
+            onClose={() => setIsSettingsModalOpen(false)}
+          />
+        )}
 
-      <AudioCallModal />
+        <AudioCallModal />
+      </Suspense>
 
       {toastNotice && (
         <div

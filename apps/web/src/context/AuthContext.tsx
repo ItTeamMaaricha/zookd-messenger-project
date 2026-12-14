@@ -19,6 +19,7 @@ interface AuthContextType {
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://zookd-messenger-project.onrender.com/api/v1';
+const HEALTH_URL = `${API_BASE_URL.replace(/\/api\/v1\/?$/, '')}/health`;
 const apiClient = new MessengerApiClient(API_BASE_URL);
 
 const AuthContext = createContext<AuthContextType | null>(null);
@@ -27,16 +28,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
+  const ensureDeviceAsync = (u: User) => {
+    if (u.subscriptionStatus === 'ACTIVE') {
+      webE2ee.ensureDeviceRegistered(apiClient, u.id).catch((err) => {
+        console.warn('Device E2EE registration notice:', err?.message);
+      });
+    }
+  };
+
   const refreshUser = async () => {
     try {
       const res = await apiClient.getMe();
       if (res.success && res.data) {
         setUser(res.data);
-        if (res.data.subscriptionStatus === 'ACTIVE') {
-          webE2ee.ensureDeviceRegistered(apiClient, res.data.id).catch((err) => {
-            console.warn('Device E2EE registration notice:', err?.message);
-          });
-        }
+        ensureDeviceAsync(res.data);
       } else {
         setUser(null);
       }
@@ -50,6 +55,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const token = await apiClient.getAccessToken();
       if (token) {
         await refreshUser();
+      } else {
+        // Pre-warm hosted backend/DB while user is on the sign-in screen
+        fetch(HEALTH_URL).catch(() => {});
       }
       setIsLoading(false);
     };
@@ -62,7 +70,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(res.message || 'Login failed');
     }
     setUser(res.data.user);
-    await refreshUser();
+    ensureDeviceAsync(res.data.user);
   };
 
   const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
@@ -74,7 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       throw new Error(res.message || 'Registration failed');
     }
     setUser(res.data.user);
-    await refreshUser();
+    ensureDeviceAsync(res.data.user);
   };
 
   const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {
