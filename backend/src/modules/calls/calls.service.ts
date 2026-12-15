@@ -449,6 +449,10 @@ export class CallsService {
       throw new Error('Group call session not found');
     }
 
+    if (session.endedAt || session.status === CallStatus.ENDED) {
+      throw new Error('This call has already ended');
+    }
+
     const participant = session.participants.find((p) => p.userId === userId);
     if (!participant) {
       throw new Error('You are not authorized to join this call room');
@@ -826,8 +830,12 @@ export class CallsService {
     const activeGroupSession = await prisma.callSession.findFirst({
       where: {
         mode: CallMode.SFU_GROUP,
+        endedAt: null,
         status: { in: [CallStatus.CONNECTING, CallStatus.CONNECTED, CallStatus.RECONNECTING] },
-        participants: { some: { userId, status: { in: ['JOINED', 'INVITED'] } } },
+        AND: [
+          { participants: { some: { userId, status: { in: ['JOINED', 'INVITED'] } } } },
+          { participants: { some: { userId: { not: userId }, status: 'JOINED' } } },
+        ],
         createdAt: { gte: twoHoursAgo },
       },
       orderBy: { updatedAt: 'desc' },
@@ -881,6 +889,8 @@ export class CallsService {
     let responseStatus = status;
     let updatedSession = session;
 
+    let sessionEndedForAll = isEnding && session.initiatorId === userId;
+
     if (isEnding && session.initiatorId !== userId) {
       await prisma.$transaction([
         prisma.callParticipant.updateMany({
@@ -895,13 +905,30 @@ export class CallsService {
           },
         }),
       ]);
-      for (const p of session.participants) {
-        if (p.userId !== userId) {
-          SocketServer.getInstance()?.emitToUser(p.userId, SOCKET_EVENTS.CALL_PARTICIPANT_LEFT, {
-            callId: callSessionId,
-            callSessionId,
-            userId,
-          });
+      const remainingJoined = await prisma.callParticipant.count({
+        where: { callSessionId, status: 'JOINED' },
+      });
+      if (remainingJoined === 0) {
+        sessionEndedForAll = true;
+        updatedSession = await prisma.callSession.update({
+          where: { id: callSessionId },
+          data: { status: CallStatus.ENDED, endedAt: now },
+          include: {
+            initiator: { include: { profile: true } },
+            participants: {
+              include: { user: { include: { profile: true } } },
+            },
+          },
+        });
+      } else {
+        for (const p of session.participants) {
+          if (p.userId !== userId) {
+            SocketServer.getInstance()?.emitToUser(p.userId, SOCKET_EVENTS.CALL_PARTICIPANT_LEFT, {
+              callId: callSessionId,
+              callSessionId,
+              userId,
+            });
+          }
         }
       }
     } else {
@@ -919,25 +946,32 @@ export class CallsService {
           },
         },
       });
+    }
 
-      if (isEnding) {
-        await prisma.callParticipant.updateMany({
-          where: { callSessionId, status: 'JOINED' },
+    if (sessionEndedForAll) {
+      await prisma.$transaction([
+        prisma.callParticipant.updateMany({
+          where: { callSessionId, status: { in: ['JOINED', 'INVITED'] } },
           data: { status: 'LEFT', leftAt: now },
-        });
-        const linkedCalls = await prisma.callRecord.findMany({
-          where: { callSessionId },
-          select: { id: true },
-        });
-        const callIds = new Set([callSessionId, ...linkedCalls.map((call) => call.id)]);
-        for (const item of session.participants) {
-          if (item.userId !== userId) {
-            for (const callId of callIds) {
-              SocketServer.getInstance()?.emitToUser(item.userId, SOCKET_EVENTS.CALL_END, {
-                callId,
-                userId,
-              });
-            }
+        }),
+        prisma.callInvitation.updateMany({
+          where: { callSessionId, status: 'PENDING' },
+          data: { status: 'EXPIRED', respondedAt: now },
+        }),
+      ]);
+      const linkedCalls = await prisma.callRecord.findMany({
+        where: { callSessionId },
+        select: { id: true },
+      });
+      const callIds = new Set([callSessionId, ...linkedCalls.map((call) => call.id)]);
+      for (const item of session.participants) {
+        if (item.userId !== userId) {
+          for (const cid of callIds) {
+            SocketServer.getInstance()?.emitToUser(item.userId, SOCKET_EVENTS.CALL_END, {
+              callId: cid,
+              userId,
+            });
+            void notificationsService.notifyCallDismissSilent(item.userId, cid, CallStatus.ENDED);
           }
         }
       }
@@ -947,7 +981,7 @@ export class CallsService {
       await prisma.callRecord.updateMany({
         where: {
           callSessionId,
-          ...(session.initiatorId === userId
+          ...(sessionEndedForAll
             ? {}
             : { OR: [{ callerId: userId }, { recipientId: userId }] }),
           status: {
