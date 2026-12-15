@@ -35,6 +35,7 @@ import {
 import { useMobileTheme } from '../../lib/theme';
 import { mobileE2ee } from '../../lib/e2eeMobile';
 import { useMobileCall } from '../../lib/call-manager';
+import { ChatListSkeleton } from '../../components/LoadingSkeleton';
 
 export default function ChatsScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -42,6 +43,7 @@ export default function ChatsScreen() {
   const [typingMap, setTypingMap] = useState<Record<string, string | null>>({});
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'ALL' | 'UNREAD' | 'GROUPS' | 'REQUESTS'>('ALL');
+  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [menuConv, setMenuConv] = useState<Conversation | null>(null);
   const [confirmDeleteConv, setConfirmDeleteConv] = useState<Conversation | null>(null);
@@ -92,6 +94,7 @@ export default function ChatsScreen() {
       } catch {}
     })().finally(() => {
       inflightConvLoadRef.current = null;
+      setLoading(false);
     });
     inflightConvLoadRef.current = req;
     return req;
@@ -434,15 +437,19 @@ export default function ChatsScreen() {
           />
         }
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.emptyTitle}>No chats yet</Text>
-            <Text style={styles.emptySubtitle}>
-              Go to Friends to connect with your contacts and start chatting
-            </Text>
-            <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/(tabs)/friends')}>
-              <Text style={styles.actionBtnText}>View Friends</Text>
-            </TouchableOpacity>
-          </View>
+          loading && conversations.length === 0 ? (
+            <ChatListSkeleton palette={palette} />
+          ) : (
+            <View style={styles.emptyContainer}>
+              <Text style={styles.emptyTitle}>No chats yet</Text>
+              <Text style={styles.emptySubtitle}>
+                Go to Friends to connect with your contacts and start chatting
+              </Text>
+              <TouchableOpacity style={styles.actionBtn} onPress={() => router.push('/(tabs)/friends')}>
+                <Text style={styles.actionBtnText}>View Friends</Text>
+              </TouchableOpacity>
+            </View>
+          )
         }
         renderItem={({ item }) => {
           const isGroup = item.type === ConversationType.GROUP;

@@ -26,6 +26,7 @@ import { NotificationCategory, NotificationRecord, ThemePalette } from '@messeng
 import { useMobileNotifications } from '../lib/notification-context';
 import { useMobileTheme } from '../lib/theme';
 import { RESOLVED_API_URL } from '../lib/app-services';
+import { ContactListSkeleton } from '../components/LoadingSkeleton';
 
 function formatRelativeTime(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -209,6 +210,11 @@ export default function NotificationsScreen() {
         }}
         onEndReachedThreshold={0.4}
         ListEmptyComponent={
+          loading && visibleItems.length === 0 ? (
+            <View style={{ paddingHorizontal: 14 }}>
+              <ContactListSkeleton palette={palette} label="Loading notifications..." />
+            </View>
+          ) : (
           <View style={styles.emptyWrap}>
             <Bell color={palette.textSecondary} size={40} />
             <Text style={styles.emptyTitle}>
@@ -218,6 +224,7 @@ export default function NotificationsScreen() {
               Calls, messages, friend requests, and account security alerts will appear here.
             </Text>
           </View>
+          )
         }
       />
     </View>

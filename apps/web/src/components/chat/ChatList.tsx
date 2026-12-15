@@ -18,6 +18,7 @@ import {
 import { BrandLogo } from '../brand/BrandLogo';
 import { webE2ee } from '../../lib/e2eeClient';
 import { useAuth } from '../../context/AuthContext';
+import { ChatListSkeleton } from '../ui/LoadingSkeleton';
 
 const formatLastMessagePreview = (currentUserId: string | undefined, lastMsg: Message): string => {
   if (lastMsg.isDeletedForEveryone) return 'This message was deleted';
@@ -40,6 +41,7 @@ const formatLastMessagePreview = (currentUserId: string | undefined, lastMsg: Me
 
 interface ChatListProps {
   conversations: Conversation[];
+  loading?: boolean;
   activeConversationId: string | null;
   onSelectConversation: (id: string) => void;
   openNewGroupModal: () => void;
@@ -55,6 +57,7 @@ interface ChatListProps {
 
 export const ChatList: React.FC<ChatListProps> = ({
   conversations,
+  loading = false,
   activeConversationId,
   onSelectConversation,
   openNewGroupModal,
@@ -216,7 +219,9 @@ export const ChatList: React.FC<ChatListProps> = ({
 
       {/* 4. Material You Inset Conversations List */}
       <div className="flex-1 overflow-y-auto py-1.5">
-        {filtered.length === 0 ? (
+        {loading && conversations.length === 0 ? (
+          <ChatListSkeleton />
+        ) : filtered.length === 0 ? (
           <div className="p-8 text-center text-wa-text-secondary">
             <p className="text-sm">No chats found</p>
             <button

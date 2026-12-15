@@ -15,6 +15,7 @@ import { useAuth } from '../../lib/app-context';
 import { useMobileCall } from '../../lib/call-manager';
 import { apiClient } from '../../lib/app-services';
 import { useMobileTheme } from '../../lib/theme';
+import { ContactListSkeleton } from '../../components/LoadingSkeleton';
 
 function formatCallDate(value: string) {
   const date = new Date(value);
@@ -138,7 +139,9 @@ export default function CallsScreen() {
       </View>
       {error && <Text style={styles.error}>{error}</Text>}
       {loading ? (
-        <ActivityIndicator color={palette.primaryColor.primary} style={styles.loading} />
+        <View style={{ paddingHorizontal: 16 }}>
+          <ContactListSkeleton palette={palette} label="Loading call history..." />
+        </View>
       ) : (
         <FlatList
           data={calls}

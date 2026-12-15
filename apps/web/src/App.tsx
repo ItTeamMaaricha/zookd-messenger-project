@@ -43,6 +43,7 @@ export const App: React.FC = () => {
 
   const [currentTab, setCurrentTab] = useState<'CHATS' | 'FRIENDS' | 'ARCHIVED' | 'CALLS'>('CHATS');
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [loadingConversations, setLoadingConversations] = useState(true);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [typingConversations, setTypingConversations] = useState<Record<string, string>>({});
@@ -82,6 +83,7 @@ export const App: React.FC = () => {
       } catch {}
     })().finally(() => {
       inflightConvLoadRef.current = null;
+      setLoadingConversations(false);
     });
     inflightConvLoadRef.current = req;
     return req;
@@ -761,6 +763,7 @@ export const App: React.FC = () => {
       ) : (
         <ChatList
           conversations={conversations}
+          loading={loadingConversations}
           activeConversationId={activeConversationId}
           onSelectConversation={(id) => {
             setActiveConversationId(id);

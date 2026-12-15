@@ -140,13 +140,13 @@ export const PushNotificationService = {
     await Notifications.setNotificationCategoryAsync('CALL_INCOMING', [
       {
         identifier: 'ACCEPT',
-        buttonTitle: 'Accept',
+        buttonTitle: 'Answer',
         options: { opensAppToForeground: true },
       },
       {
         identifier: 'DECLINE',
-        buttonTitle: 'Decline',
-        options: { isDestructive: true, opensAppToForeground: true },
+        buttonTitle: 'Hang up',
+        options: { isDestructive: true, opensAppToForeground: false },
       },
     ]).catch(() => {});
   },
@@ -265,6 +265,7 @@ export const NotificationNavigationService = {
         pathname: '/call/[id]',
         params: {
           id: callId,
+          ...(data.callSessionId ? { callSessionId: String(data.callSessionId) } : {}),
           recipientId: callerId,
           name: String(data.callerName || 'Zookd Call'),
           avatarUrl: data.callerAvatarUrl ? String(data.callerAvatarUrl) : '',

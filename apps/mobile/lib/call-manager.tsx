@@ -147,6 +147,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const speakerRef = useRef(false);
   speakerRef.current = speaker;
   const pcRef = useRef<RTCPeerConnection | null>(null);
+  const meshPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const meshPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const livekitRoomRef = useRef<Room | null>(null);
@@ -302,6 +304,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       missedTimerRef.current = null;
     }
     cleanupP2POnly();
+    meshPeersRef.current.forEach((peerPc) => {
+      try {
+        peerPc.close();
+      } catch {}
+    });
+    meshPeersRef.current.clear();
+    meshPendingIceRef.current.clear();
     if (livekitRoomRef.current) {
       livekitRoomRef.current.disconnect().catch(() => {});
       livekitRoomRef.current = null;
@@ -425,9 +434,109 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         setWebrtcState(state);
         if (state === 'connected') {
           markConnected();
-        } else if (state === 'failed' || state === 'disconnected') {
+        } else if (state === 'disconnected') {
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
+        } else if (state === 'failed') {
+          setNetworkStatus('reconnecting');
+          setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
+          setCallNotice('Audio connection failed — retrying network path...');
+          if (activeCallRef.current?.direction === 'outgoing' && targetUserId) {
+            void (async () => {
+              try {
+                const offer = await pc.createOffer({ iceRestart: true });
+                await pc.setLocalDescription(offer);
+                socketManager.sendCallOffer(callId, targetUserId, offer);
+              } catch {}
+            })();
+          }
+        }
+      };
+
+      (pc as any).oniceconnectionstatechange = () => {
+        const iceState = (pc as any).iceConnectionState || 'unknown';
+        if (iceState === 'connected' || iceState === 'completed') {
+          markConnected();
+        } else if (iceState === 'failed') {
+          setNetworkStatus('reconnecting');
+          setCallNotice('NAT/Firewall blocked direct audio — retrying...');
+        }
+      };
+
+      return pc;
+    },
+    [ensureNativeGlobalsAndPermission, markConnected]
+  );
+
+  const createMeshPeerConnection = useCallback(
+    async (callId: string, peerUserId: string): Promise<RTCPeerConnection | null> => {
+      const existing = meshPeersRef.current.get(peerUserId);
+      if (existing && (existing as any).signalingState !== 'closed') {
+        return existing;
+      }
+
+      const ready = await ensureNativeGlobalsAndPermission();
+      if (!ready || typeof RTCPeerConnection === 'undefined') {
+        return null;
+      }
+
+      let iceServers: RTCIceServer[] = [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+      ];
+      try {
+        const res = await apiClient.getIceServers();
+        if (res.success && res.data?.iceServers?.length) iceServers = res.data.iceServers;
+      } catch {}
+
+      const pc = new RTCPeerConnection({ iceServers });
+      meshPeersRef.current.set(peerUserId, pc);
+
+      if (!localStreamRef.current && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+        try {
+          localStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        } catch {}
+      }
+
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((track) => {
+          track.enabled = !mutedRef.current;
+          pc.addTrack(track, localStreamRef.current!);
+        });
+      } else {
+        try {
+          (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
+        } catch {}
+      }
+
+      pc.onicecandidate = (evt) => {
+        if (evt.candidate && peerUserId) {
+          const payload =
+            typeof evt.candidate.toJSON === 'function' ? evt.candidate.toJSON() : evt.candidate;
+          socketManager.sendIceCandidate(callId, peerUserId, payload);
+        }
+      };
+
+      pc.ontrack = (evt) => {
+        const remoteStream =
+          evt.streams && evt.streams[0]
+            ? evt.streams[0]
+            : typeof MediaStream !== 'undefined' && evt.track
+              ? new MediaStream([evt.track])
+              : null;
+        if (remoteStream && Platform.OS === 'web' && typeof Audio !== 'undefined') {
+          const existingEl = sfuWebAudioMapRef.current.get(peerUserId);
+          const audio = existingEl || new Audio();
+          audio.autoplay = true;
+          audio.srcObject = remoteStream;
+          sfuWebAudioMapRef.current.set(peerUserId, audio);
+          audio.play().catch(() => {});
+        }
+        markConnected();
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'connected') {
+          markConnected();
         }
       };
 
@@ -446,10 +555,47 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       const tokenRes = await apiClient.getCallToken(callId);
       if (!tokenRes.success || !tokenRes.data) {
-        throw new Error(tokenRes.message || 'Unable to obtain group call token');
+        throw new Error(tokenRes.message || 'Unable to obtain group call session');
       }
 
-      const { token, livekitUrl } = tokenRes.data;
+      const tokenData: any = tokenRes.data;
+      if (tokenData.transport === 'WEBRTC_MESH' || !tokenData.token || !tokenData.livekitUrl) {
+        // WebRTC Mesh fallback when LiveKit SFU is not configured
+        const myId = userRef.current?.id;
+        const currentPeerId = activeCallRef.current?.recipientId;
+        if (pcRef.current && currentPeerId && !meshPeersRef.current.has(currentPeerId)) {
+          meshPeersRef.current.set(currentPeerId, pcRef.current);
+          pcRef.current = null;
+        }
+
+        const participantsList = Array.isArray(tokenData.participants) ? tokenData.participants : [];
+        const mappedParticipants: SfuParticipantItem[] = participantsList.map((p: any) => ({
+          userId: p.userId,
+          name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
+          isMuted: false,
+          isSpeaking: false,
+        }));
+        if (mappedParticipants.length > 0) {
+          setSfuParticipants(mappedParticipants);
+        }
+
+        setActiveCall((prev) => (prev ? { ...prev, callMode: CallMode.SFU_GROUP } : prev));
+
+        for (const p of participantsList) {
+          if (p.userId && p.userId !== myId && p.status === 'JOINED' && !meshPeersRef.current.has(p.userId)) {
+            const pc = await createMeshPeerConnection(callId, p.userId);
+            if (pc && !pc.localDescription) {
+              const offer = await pc.createOffer();
+              await pc.setLocalDescription(offer);
+              socketManager.sendCallOffer(callId, p.userId, offer);
+            }
+          }
+        }
+        markConnected();
+        return;
+      }
+
+      const { token, livekitUrl } = tokenData;
       const { Room: LiveKitRoom, RoomEvent, Track } =
         require('livekit-client') as typeof import('livekit-client');
 
@@ -620,6 +766,43 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     return () => sub.remove();
   }, [user?.id, reconcileWithServer]);
 
+  // Periodic handshake & state reconciliation while P2P call is negotiating (OUTGOING/RINGING/CONNECTING)
+  const pendingCallStatus = activeCall?.status;
+  const pendingCallId = activeCall?.callId;
+  const pendingCallMode = activeCall?.callMode;
+  useEffect(() => {
+    if (
+      !user?.id ||
+      !pendingCallId ||
+      pendingCallMode !== CallMode.P2P ||
+      (pendingCallStatus !== 'OUTGOING' &&
+        pendingCallStatus !== 'RINGING' &&
+        pendingCallStatus !== 'CONNECTING')
+    ) {
+      return;
+    }
+    const startedAt = Date.now();
+    const interval = setInterval(() => {
+      const cur = activeCallRef.current;
+      if (!cur || cur.callId !== pendingCallId) return;
+      void reconcileWithServer();
+      if (
+        cur.direction === 'incoming' &&
+        cur.status === 'CONNECTING' &&
+        !pcRef.current?.remoteDescription &&
+        cur.recipientId
+      ) {
+        socketManager.sendCallAccept(cur.callId, cur.recipientId);
+      }
+      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 16000) {
+        setCallNotice(
+          'Audio is taking longer than expected — check network/NAT or configure TURN relay.'
+        );
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [user?.id, pendingCallId, pendingCallMode, pendingCallStatus, reconcileWithServer]);
+
   // Global singleton socket listeners for calling (persisted across screen changes & minimization)
   useEffect(() => {
     if (!user?.id) {
@@ -722,6 +905,27 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         }
         try {
           const targetId = callerId || cur.recipientId;
+          const isMesh =
+            cur.callMode === CallMode.SFU_GROUP ||
+            meshPeersRef.current.size > 0 ||
+            (callerId && meshPeersRef.current.has(callerId));
+
+          if (isMesh && targetId) {
+            const pc = await createMeshPeerConnection(callId, targetId);
+            if (pc) {
+              await pc.setRemoteDescription(new RTCSessionDescription(payload));
+              const answer = await pc.createAnswer();
+              await pc.setLocalDescription(answer);
+              socketManager.sendCallAnswer(callId, targetId, answer);
+              const queued = meshPendingIceRef.current.get(targetId) || [];
+              for (const cand of queued) {
+                await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+              }
+              meshPendingIceRef.current.delete(targetId);
+            }
+            return;
+          }
+
           const pc = await createPeerConnection(callId, targetId);
           if (pc) {
             await pc.setRemoteDescription(new RTCSessionDescription(payload));
@@ -733,7 +937,6 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             }
             pendingIceRef.current = [];
           }
-          markConnected();
         } catch (err: any) {
           setCallNotice(err?.message || 'Failed to answer audio offer');
         }
@@ -742,10 +945,21 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
     const unAnswer = socketManager.on(
       SOCKET_EVENTS.CALL_ANSWER,
-      async ({ callId, payload }: any) => {
+      async ({ callId, responderId, payload }: any) => {
         const cur = activeCallRef.current;
         if (!cur || cur.callId !== callId) return;
         try {
+          const meshPc = responderId ? meshPeersRef.current.get(responderId) : undefined;
+          if (meshPc) {
+            await meshPc.setRemoteDescription(new RTCSessionDescription(payload));
+            const queued = meshPendingIceRef.current.get(responderId) || [];
+            for (const cand of queued) {
+              await meshPc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+            }
+            meshPendingIceRef.current.delete(responderId);
+            markConnected();
+            return;
+          }
           if (pcRef.current) {
             await pcRef.current.setRemoteDescription(new RTCSessionDescription(payload));
             for (const cand of pendingIceRef.current) {
@@ -760,10 +974,21 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
     const unIce = socketManager.on(
       SOCKET_EVENTS.CALL_ICE_CANDIDATE,
-      async ({ callId, payload }: any) => {
+      async ({ callId, senderId, payload }: any) => {
         const cur = activeCallRef.current;
         if (cur && cur.callId !== callId) return;
         try {
+          if (senderId && (cur?.callMode === CallMode.SFU_GROUP || meshPeersRef.current.has(senderId))) {
+            const meshPc = meshPeersRef.current.get(senderId);
+            if (meshPc && meshPc.remoteDescription) {
+              await meshPc.addIceCandidate(new RTCIceCandidate(payload));
+            } else {
+              const list = meshPendingIceRef.current.get(senderId) || [];
+              list.push(payload);
+              meshPendingIceRef.current.set(senderId, list);
+            }
+            return;
+          }
           if (pcRef.current && pcRef.current.remoteDescription) {
             await pcRef.current.addIceCandidate(new RTCIceCandidate(payload));
           } else {
@@ -778,11 +1003,50 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       if (!cur || payload?.callId !== cur.callId) return;
       try {
         await connectToLiveKitRoom(payload.callId);
-        setCallNotice('Upgraded to encrypted SFU group call');
+        setCallNotice('Upgraded to group audio call');
       } catch (err: any) {
         setCallNotice(err?.message || 'Could not upgrade to group call');
       }
     });
+
+    const unParticipantJoined = socketManager.on(
+      SOCKET_EVENTS.CALL_PARTICIPANT_JOINED,
+      (payload: any) => {
+        const cur = activeCallRef.current;
+        if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
+        if (Array.isArray(payload?.participants)) {
+          const myId = userRef.current?.id;
+          setSfuParticipants(
+            payload.participants.map((p: any) => ({
+              userId: p.userId,
+              name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
+              isMuted: false,
+              isSpeaking: false,
+            }))
+          );
+        }
+      }
+    );
+
+    const unParticipantLeft = socketManager.on(
+      SOCKET_EVENTS.CALL_PARTICIPANT_LEFT,
+      (payload: any) => {
+        const cur = activeCallRef.current;
+        if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
+        const leftId = payload?.userId;
+        if (leftId) {
+          const peerPc = meshPeersRef.current.get(leftId);
+          if (peerPc) {
+            try {
+              peerPc.close();
+            } catch {}
+            meshPeersRef.current.delete(leftId);
+          }
+          meshPendingIceRef.current.delete(leftId);
+          setSfuParticipants((prev) => prev.filter((p) => p.userId !== leftId));
+        }
+      }
+    );
 
     const unMute = socketManager.on(SOCKET_EVENTS.CALL_MUTE, ({ callId, isMuted }: any) => {
       if (activeCallRef.current?.callId === callId) {
@@ -816,6 +1080,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       unAnswer();
       unIce();
       unEscalated();
+      unParticipantJoined();
+      unParticipantLeft();
       unMute();
       unReject();
       unCancel();
@@ -825,6 +1091,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   }, [
     user?.id,
     connectToLiveKitRoom,
+    createMeshPeerConnection,
     createPeerConnection,
     dismissIncomingOsAlert,
     markConnected,
@@ -936,6 +1203,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setCallNotice(response.message || 'This call is no longer available');
           return;
         }
+        // Redundant socket accept in case caller missed or reconnected during REST accept
+        socketManager.sendCallAccept(callId, resolvedRecipientId);
         const buffered = pendingOfferRef.current;
         if (buffered && buffered.callId === callId) {
           pendingOfferRef.current = null;
@@ -951,7 +1220,6 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
               }
               pendingIceRef.current = [];
             }
-            markConnected();
           } catch {}
         }
       } else if (direction === 'outgoing' && resolvedRecipientId) {

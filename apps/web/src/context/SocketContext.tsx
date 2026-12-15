@@ -73,6 +73,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
+  const meshPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
+  const meshPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const livekitRoomRef = useRef<Room | null>(null);
   const sfuAudioElementsRef = useRef<Map<string, HTMLMediaElement>>(new Map());
   const activeCallRef = useRef<CallRecord | null>(null);
@@ -102,6 +104,101 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       audio.pause();
       audio.srcObject = null;
     };
+  }, []);
+
+  const swRegRef = useRef<ServiceWorkerRegistration | null>(null);
+
+  const showIncomingOsCallNotification = async (
+    callId: string,
+    callerName: string,
+    isGroupInvite = false
+  ) => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (window.Notification.permission !== 'granted') return;
+    const title = isGroupInvite
+      ? `Incoming Group Call • ${callerName}`
+      : `Incoming Voice Call • ${callerName}`;
+    const body = 'Accept or Hang up directly from this notification';
+    const tag = `call-${callId}`;
+
+    try {
+      const reg = swRegRef.current || (await navigator.serviceWorker?.getRegistration?.('/sw-notifications.js'));
+      if (reg) {
+        swRegRef.current = reg;
+        await reg.showNotification(title, {
+          body,
+          tag,
+          requireInteraction: true,
+          data: { callId, isGroupInvite },
+          actions: [
+            { action: 'ACCEPT', title: 'Accept' },
+            { action: 'DECLINE', title: 'Hang up' },
+          ],
+        } as any);
+        return;
+      }
+    } catch {}
+
+    try {
+      const browserNotif = new window.Notification(title, {
+        body: 'Click to open Zookd Messenger',
+        tag,
+        requireInteraction: true,
+      });
+      browserNotif.onclick = () => {
+        window.focus();
+        browserNotif.close();
+      };
+    } catch {}
+  };
+
+  const closeIncomingOsCallNotification = async (callId?: string) => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    try {
+      const reg = swRegRef.current || (await navigator.serviceWorker.getRegistration('/sw-notifications.js'));
+      if (!reg) return;
+      const list = await reg.getNotifications(callId ? { tag: `call-${callId}` } : undefined);
+      list.forEach((n) => n.close());
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker
+        .register('/sw-notifications.js')
+        .then((reg) => {
+          swRegRef.current = reg;
+        })
+        .catch(() => {});
+    }
+    if (user?.id && 'Notification' in window && window.Notification.permission === 'default') {
+      window.Notification.requestPermission().catch(() => {});
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const onSwMessage = (event: MessageEvent) => {
+      const msg = event.data;
+      if (!msg || msg.type !== 'CALL_NOTIFICATION_ACTION') return;
+      const curInvite = incomingCallRef.current;
+      const targetCallId = msg.data?.callId || curInvite?.callId;
+      if (!targetCallId) return;
+      if (msg.action === 'DECLINE') {
+        if (curInvite && curInvite.callId === targetCallId) {
+          void rejectCall();
+        } else {
+          void api.respondToCall(targetCallId, 'REJECT').catch(() => {});
+        }
+      } else if (msg.action === 'ACCEPT') {
+        if (curInvite && curInvite.callId === targetCallId) {
+          void acceptCall();
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onSwMessage);
   }, []);
 
   const refreshAudioDevices = async () => {
@@ -139,6 +236,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       missedTimerRef.current = null;
     }
     cleanupP2POnly();
+    meshPeersRef.current.forEach((pc) => {
+      try {
+        pc.close();
+      } catch {}
+    });
+    meshPeersRef.current.clear();
+    meshPendingIceRef.current.clear();
     if (livekitRoomRef.current) {
       livekitRoomRef.current.disconnect().catch(() => {});
       livekitRoomRef.current = null;
@@ -151,6 +255,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setSfuParticipants([]);
     setActiveCall(null);
     setIncomingCall(null);
+    void closeIncomingOsCallNotification();
     setCallMode(CallMode.P2P);
     setIsMuted(false);
     setIsCallMinimized(false);
@@ -263,13 +368,124 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return pc;
   };
 
+  const createMeshPeerConnection = async (callId: string, peerUserId: string) => {
+    const existing = meshPeersRef.current.get(peerUserId);
+    if (existing && existing.signalingState !== 'closed') {
+      return existing;
+    }
+
+    let iceServers: RTCIceServer[] = [
+      { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+    ];
+    try {
+      const iceRes = await api.getIceServers();
+      if (iceRes.success && iceRes.data?.iceServers?.length) {
+        iceServers = iceRes.data.iceServers;
+      }
+    } catch {}
+
+    const pc = new RTCPeerConnection({ iceServers });
+    meshPeersRef.current.set(peerUserId, pc);
+
+    if (!localStreamRef.current && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        localStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      } catch {}
+    }
+
+    if (localStreamRef.current) {
+      localStreamRef.current.getTracks().forEach((track) => {
+        track.enabled = !isMuted;
+        pc.addTrack(track, localStreamRef.current!);
+      });
+    } else {
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch {}
+    }
+
+    pc.onicecandidate = (event) => {
+      if (event.candidate && socketRef.current) {
+        socketRef.current.sendIceCandidate(callId, peerUserId, event.candidate.toJSON());
+      }
+    };
+
+    pc.ontrack = (event) => {
+      const remoteStream =
+        event.streams && event.streams[0] ? event.streams[0] : new MediaStream([event.track]);
+      const existingEl = sfuAudioElementsRef.current.get(peerUserId);
+      const audio = (existingEl as HTMLAudioElement | undefined) || new Audio();
+      audio.autoplay = true;
+      audio.srcObject = remoteStream;
+      if (!existingEl) {
+        sfuAudioElementsRef.current.set(peerUserId, audio);
+        document.body.appendChild(audio);
+      }
+      audio.play().catch(() => {});
+      if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setNetworkQuality('GOOD');
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      }
+    };
+
+    return pc;
+  };
+
   const connectToLiveKitRoom = async (callId: string, e2eeKeySalt?: string | null) => {
     const tokenRes = await api.getCallToken(callId);
     if (!tokenRes.success || !tokenRes.data) {
-      throw new Error(tokenRes.message || 'Unable to obtain SFU call token');
+      throw new Error(tokenRes.message || 'Unable to obtain group call session');
     }
 
-    const { token, livekitUrl, roomName } = tokenRes.data;
+    const tokenData: any = tokenRes.data;
+    if (tokenData.transport === 'WEBRTC_MESH' || !tokenData.token || !tokenData.livekitUrl) {
+      const myId = userRef.current?.id;
+      const curPeerId =
+        activeCallRef.current?.callerId === myId
+          ? activeCallRef.current?.recipientId
+          : activeCallRef.current?.callerId;
+      if (peerConnectionRef.current && curPeerId && !meshPeersRef.current.has(curPeerId)) {
+        meshPeersRef.current.set(curPeerId, peerConnectionRef.current);
+        peerConnectionRef.current = null;
+      }
+
+      const participantsList = Array.isArray(tokenData.participants) ? tokenData.participants : [];
+      if (participantsList.length > 0) {
+        setSfuParticipants(
+          participantsList.map((p: any) => ({
+            userId: p.userId,
+            name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
+            isMuted: false,
+            isSpeaking: false,
+          }))
+        );
+      }
+
+      setCallMode(CallMode.SFU_GROUP);
+
+      for (const p of participantsList) {
+        if (p.userId && p.userId !== myId && p.status === 'JOINED' && !meshPeersRef.current.has(p.userId)) {
+          const pc = await createMeshPeerConnection(callId, p.userId);
+          if (!pc.localDescription) {
+            const offer = await pc.createOffer();
+            await pc.setLocalDescription(offer);
+            socketRef.current?.sendCallOffer(callId, p.userId, offer);
+          }
+        }
+      }
+
+      if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      return;
+    }
+
+    const { token, livekitUrl, roomName } = tokenData;
     const salt = e2eeKeySalt || tokenRes.data.e2eeKeySalt;
 
     const roomOptions: any = {
@@ -363,6 +579,24 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     cleanupP2POnly();
   };
 
+  const startOfferAsCaller = async (callId: string, responderId: string) => {
+    if (creatingOfferForCallRef.current === callId || peerConnectionRef.current?.localDescription) {
+      return;
+    }
+    creatingOfferForCallRef.current = callId;
+    try {
+      const pc = await createPeerConnection(callId, responderId);
+      if (!pc.localDescription) {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socketRef.current?.sendCallOffer(callId, responderId, offer);
+      }
+    } catch (err: any) {
+      creatingOfferForCallRef.current = null;
+      setCallNotice(err?.message || 'Failed to establish WebRTC audio offer');
+    }
+  };
+
   useEffect(() => {
     const userId = user?.id;
     if (!userId) {
@@ -384,24 +618,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     socketRef.current = socketManager;
     setSocket(socketManager);
 
-    const startOfferAsCaller = async (callId: string, responderId: string) => {
-      if (creatingOfferForCallRef.current === callId || peerConnectionRef.current?.localDescription) {
-        return;
-      }
-      creatingOfferForCallRef.current = callId;
-      try {
-        const pc = await createPeerConnection(callId, responderId);
-        if (!pc.localDescription) {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          socketManager.sendCallOffer(callId, responderId, offer);
-        }
-      } catch (err: any) {
-        creatingOfferForCallRef.current = null;
-        setCallNotice(err?.message || 'Failed to establish WebRTC audio offer');
-      }
-    };
-
     const handleIncomingOffer = async (callId: string, callerId: string, payload: any) => {
       const cur = activeCallRef.current;
       if (!cur || cur.id !== callId) {
@@ -409,6 +625,28 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pendingOfferRef.current = { callId, callerId, payload };
         return;
       }
+      const isMesh =
+        callMode === CallMode.SFU_GROUP ||
+        meshPeersRef.current.size > 0 ||
+        (callerId && meshPeersRef.current.has(callerId));
+
+      if (isMesh && callerId) {
+        const pc = await createMeshPeerConnection(callId, callerId);
+        await pc.setRemoteDescription(new RTCSessionDescription(payload));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socketManager.sendCallAnswer(callId, callerId, answer);
+
+        const queued = meshPendingIceRef.current.get(callerId) || [];
+        for (const cand of queued) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        meshPendingIceRef.current.delete(callerId);
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+        return;
+      }
+
       const pc = peerConnectionRef.current || (await createPeerConnection(callId, callerId));
       await pc.setRemoteDescription(new RTCSessionDescription(payload));
       const answer = await pc.createAnswer();
@@ -440,6 +678,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             serverCall.callerId === userId &&
             !peerConnectionRef.current?.localDescription
           ) {
+            if (missedTimerRef.current) {
+              clearTimeout(missedTimerRef.current);
+              missedTimerRef.current = null;
+            }
+            setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTING } : null));
             void startOfferAsCaller(serverCall.id, serverCall.recipientId);
           }
           if (
@@ -499,26 +742,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isGroupInvite: false,
         callRecord: call,
       });
-      if (
-        typeof document !== 'undefined' &&
-        document.visibilityState !== 'visible' &&
-        typeof window !== 'undefined' &&
-        'Notification' in window &&
-        window.Notification.permission === 'granted'
-      ) {
-        try {
-          const callerName = call.caller?.profile?.displayName || 'Zookd Friend';
-          const browserNotif = new window.Notification(`Incoming Audio Call • ${callerName}`, {
-            body: 'Click to answer in Zookd Messenger',
-            tag: `call-${call.id}`,
-            requireInteraction: true,
-          });
-          browserNotif.onclick = () => {
-            window.focus();
-            browserNotif.close();
-          };
-        } catch {}
-      }
+      void showIncomingOsCallNotification(
+        call.id,
+        call.caller?.profile?.displayName || 'Zookd Friend',
+        false
+      );
       socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
         callId: call.id,
         targetUserId: call.callerId,
@@ -537,6 +765,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         conversationId: payload.conversationId,
         isGroupInvite: true,
       });
+      void showIncomingOsCallNotification(payload.callId, 'Group Audio Call', true);
     });
 
     // Seamless transition from 1-on-1 P2P -> LiveKit SFU when another participant is added
@@ -573,8 +802,20 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
 
-    socketManager.on(SOCKET_EVENTS.CALL_ANSWER, async ({ payload }: any) => {
+    socketManager.on(SOCKET_EVENTS.CALL_ANSWER, async ({ responderId, payload }: any) => {
       try {
+        const meshPc = responderId ? meshPeersRef.current.get(responderId) : undefined;
+        if (meshPc) {
+          await meshPc.setRemoteDescription(new RTCSessionDescription(payload));
+          const queued = meshPendingIceRef.current.get(responderId) || [];
+          for (const cand of queued) {
+            await meshPc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+          }
+          meshPendingIceRef.current.delete(responderId);
+          if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+          setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+          return;
+        }
         if (peerConnectionRef.current) {
           await peerConnectionRef.current.setRemoteDescription(new RTCSessionDescription(payload));
           for (const cand of pendingIceRef.current) {
@@ -589,14 +830,63 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
 
-    socketManager.on(SOCKET_EVENTS.CALL_ICE_CANDIDATE, async ({ payload }: any) => {
+    socketManager.on(SOCKET_EVENTS.CALL_ICE_CANDIDATE, async ({ senderId, payload }: any) => {
       try {
+        if (senderId && (callMode === CallMode.SFU_GROUP || meshPeersRef.current.has(senderId))) {
+          const meshPc = meshPeersRef.current.get(senderId);
+          if (meshPc && meshPc.remoteDescription) {
+            await meshPc.addIceCandidate(new RTCIceCandidate(payload));
+          } else {
+            const list = meshPendingIceRef.current.get(senderId) || [];
+            list.push(payload);
+            meshPendingIceRef.current.set(senderId, list);
+          }
+          return;
+        }
         if (peerConnectionRef.current && peerConnectionRef.current.remoteDescription) {
           await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(payload));
         } else {
           pendingIceRef.current.push(payload);
         }
       } catch {}
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_PARTICIPANT_JOINED, (payload: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || (payload?.callId !== cur.id && payload?.callSessionId !== cur.id)) return;
+      if (Array.isArray(payload?.participants)) {
+        const myId = userRef.current?.id;
+        setSfuParticipants(
+          payload.participants.map((p: any) => ({
+            userId: p.userId,
+            name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
+            isMuted: false,
+            isSpeaking: false,
+          }))
+        );
+      }
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_PARTICIPANT_LEFT, (payload: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || (payload?.callId !== cur.id && payload?.callSessionId !== cur.id)) return;
+      const leftId = payload?.userId;
+      if (leftId) {
+        const peerPc = meshPeersRef.current.get(leftId);
+        if (peerPc) {
+          try {
+            peerPc.close();
+          } catch {}
+          meshPeersRef.current.delete(leftId);
+        }
+        meshPendingIceRef.current.delete(leftId);
+        const audioEl = sfuAudioElementsRef.current.get(leftId);
+        if (audioEl) {
+          audioEl.remove();
+          sfuAudioElementsRef.current.delete(leftId);
+        }
+        setSfuParticipants((prev) => prev.filter((p) => p.userId !== leftId));
+      }
     });
 
     socketManager.on(SOCKET_EVENTS.CALL_REJECT, () => {
@@ -622,6 +912,64 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       socketManager.disconnect();
     };
   }, [user?.id]);
+
+  // Periodic handshake & state reconciliation while P2P call is negotiating
+  const pendingWebCallId = activeCall?.id;
+  const pendingWebCallStatus = activeCall?.status;
+  useEffect(() => {
+    if (
+      !user?.id ||
+      !pendingWebCallId ||
+      callMode !== CallMode.P2P ||
+      (pendingWebCallStatus !== CallStatus.INITIATING &&
+        pendingWebCallStatus !== CallStatus.RINGING &&
+        pendingWebCallStatus !== CallStatus.CONNECTING)
+    ) {
+      return;
+    }
+    const startedAt = Date.now();
+    const interval = setInterval(() => {
+      const cur = activeCallRef.current;
+      if (!cur || cur.id !== pendingWebCallId) return;
+      api
+        .getActiveCall()
+        .then((res) => {
+          const serverCall = res.data;
+          if (!serverCall || serverCall.id !== cur.id) {
+            cleanupCall();
+            return;
+          }
+          if (
+            serverCall.status === CallStatus.CONNECTED &&
+            serverCall.callerId === user.id &&
+            !peerConnectionRef.current?.localDescription
+          ) {
+            if (missedTimerRef.current) {
+              clearTimeout(missedTimerRef.current);
+              missedTimerRef.current = null;
+            }
+            setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTING } : null));
+            void startOfferAsCaller(serverCall.id, serverCall.recipientId);
+          }
+        })
+        .catch(() => {});
+
+      if (
+        cur.callerId !== user.id &&
+        cur.status === CallStatus.CONNECTING &&
+        !peerConnectionRef.current?.remoteDescription
+      ) {
+        socketRef.current?.sendCallAccept(cur.id, cur.callerId);
+      }
+
+      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 16000) {
+        setCallNotice(
+          'Audio is taking longer than expected — check network/NAT or configure TURN relay.'
+        );
+      }
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [user?.id, pendingWebCallId, pendingWebCallStatus, callMode]);
 
   const initiateAudioCall = async (recipientId: string, conversationId?: string) => {
     if (!socketRef.current) return;
@@ -737,6 +1085,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCallNotice(response.message || 'This call is no longer available');
         return;
       }
+      // Redundant socket accept in case caller missed or reconnected during REST accept
+      socketRef.current?.sendCallAccept(record.id, record.callerId);
       // Process any offer that arrived while microphone / response was initializing
       const queuedOffer = pendingOfferRef.current;
       if (queuedOffer && queuedOffer.callId === record.id) {

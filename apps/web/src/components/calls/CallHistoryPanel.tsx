@@ -3,6 +3,7 @@ import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed, RefreshCw, Users } fro
 import { CallMode, CallRecord, CallStatus } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
+import { ContactListSkeleton } from '../ui/LoadingSkeleton';
 
 function formatCallDate(value: string) {
   const date = new Date(value);
@@ -76,7 +77,9 @@ export const CallHistoryPanel: React.FC = () => {
       )}
 
       <div className="flex-1 overflow-y-auto divide-y divide-wa-border">
-        {!loading && orderedCalls.length === 0 ? (
+        {loading && orderedCalls.length === 0 ? (
+          <ContactListSkeleton label="Loading call history..." />
+        ) : !loading && orderedCalls.length === 0 ? (
           <div className="px-8 py-16 text-center">
             <Phone className="w-9 h-9 mx-auto text-wa-text-secondary opacity-60" />
             <p className="mt-3 text-sm font-medium text-wa-text-primary">No calls yet</p>

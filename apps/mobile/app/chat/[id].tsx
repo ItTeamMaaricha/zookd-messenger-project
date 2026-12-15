@@ -77,6 +77,7 @@ import { mobileE2ee, MobilePickedFile } from '../../lib/e2eeMobile';
 import { useMobileTheme } from '../../lib/theme';
 import { MediaViewerModal, MobileViewerMediaItem } from '../../components/MediaViewerModal';
 import { useMobileCall } from '../../lib/call-manager';
+import { ChatMessagesSkeleton } from '../../components/LoadingSkeleton';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
@@ -738,6 +739,7 @@ export default function ChatScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [decryptedMap, setDecryptedMap] = useState<Record<string, E2eeEnvelopePayload>>({});
+  const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [typingActivity, setTypingActivity] = useState('typing...');
@@ -945,7 +947,9 @@ export default function ChatScreen() {
       if (listRes.success && listRes.data) {
         setConversations(listRes.data);
       }
-    } catch {}
+    } catch {} finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
@@ -1742,12 +1746,14 @@ export default function ChatScreen() {
             <View style={styles.headerInfo}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Text style={styles.headerTitle} numberOfLines={1}>
-                  {title}
+                  {loading && !conversation ? 'Loading...' : title}
                 </Text>
                 <Lock color={palette.primaryColor.primary} size={12} />
               </View>
               <Text style={[styles.headerSubtitle, (isOnline || isTyping) && styles.onlineSubtitle]}>
-                {isTyping
+                {loading && !conversation
+                  ? 'fetching chat...'
+                  : isTyping
                   ? typingActivity
                   : isGroup
                   ? `${conversation?.participants.length || 0} members`
@@ -1950,6 +1956,9 @@ export default function ChatScreen() {
       )}
 
       {/* Messages List */}
+      {loading && messages.length === 0 ? (
+        <ChatMessagesSkeleton palette={palette} />
+      ) : (
       <FlatList
         data={filteredMessages}
         inverted
@@ -2231,6 +2240,7 @@ export default function ChatScreen() {
           );
         }}
       />
+      )}
 
       {/* Upload Progress */}
       {uploadProgress !== null && (
