@@ -145,7 +145,7 @@ export class NotificationsService {
       where: { userId },
     });
 
-    const rowMap = new Map(rows.map((r) => [r.category, r]));
+    const rowMap = new Map<string, any>(rows.map((r: any) => [r.category, r]));
     const merged: NotificationPreferenceItem[] = DEFAULT_CATEGORIES.map((category) => {
       const existing = rowMap.get(category);
       if (!existing) {

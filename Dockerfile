@@ -23,6 +23,7 @@ COPY backend ./backend
 
 RUN pnpm --filter @messenger/shared build
 RUN pnpm --filter @messenger/api-client build
+RUN pnpm --filter @messenger/backend exec prisma generate
 RUN pnpm --filter @messenger/backend build
 
 # Production Runner Stage
