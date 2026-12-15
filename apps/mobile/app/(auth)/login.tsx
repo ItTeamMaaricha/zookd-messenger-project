@@ -25,6 +25,10 @@ import {
 } from '@messenger/shared';
 import { ChevronDown, Search, X, Eye, EyeOff, Lock, LogIn, UserPlus } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
+import {
+  sendMobileFirebaseOtp,
+  setPendingFirebaseConfirmation,
+} from '../../lib/firebaseMobile';
 
 type MobileAuthMode = 'LOGIN' | 'SIGNUP' | 'FORGOT';
 
@@ -101,6 +105,21 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
+      const fbConf = await sendMobileFirebaseOtp(fullPhoneNumber);
+      if (fbConf) {
+        setPendingFirebaseConfirmation(fbConf);
+        router.push({
+          pathname: '/(auth)/otp',
+          params: {
+            phoneNumber: fullPhoneNumber,
+            mode: 'SIGNUP',
+            provider: 'firebase',
+            devOtp: '',
+          },
+        });
+        return;
+      }
+
       const res = await sendOtp(fullPhoneNumber);
       router.push({
         pathname: '/(auth)/otp',
@@ -129,6 +148,21 @@ export default function LoginScreen() {
 
     setLoading(true);
     try {
+      const fbConf = await sendMobileFirebaseOtp(fullPhoneNumber);
+      if (fbConf) {
+        setPendingFirebaseConfirmation(fbConf);
+        router.push({
+          pathname: '/(auth)/otp',
+          params: {
+            phoneNumber: fullPhoneNumber,
+            mode: 'RESET',
+            provider: 'firebase',
+            devOtp: '',
+          },
+        });
+        return;
+      }
+
       const res = await sendOtp(fullPhoneNumber, 'RESET_PASSWORD');
       router.push({
         pathname: '/(auth)/otp',

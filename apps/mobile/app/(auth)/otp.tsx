@@ -16,14 +16,20 @@ import { BrandLogo } from '../../components/BrandLogo';
 import { Eye, EyeOff, ShieldCheck, KeyRound, ArrowLeft } from 'lucide-react-native';
 import { ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
+import { apiClient } from '../../lib/app-services';
+import {
+  clearPendingFirebaseConfirmation,
+  getPendingFirebaseConfirmation,
+} from '../../lib/firebaseMobile';
 
 export default function OtpScreen() {
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
-  const { phoneNumber, mode = 'SIGNUP', devOtp } = useLocalSearchParams<{
+  const { phoneNumber, mode = 'SIGNUP', devOtp, provider } = useLocalSearchParams<{
     phoneNumber: string;
     mode?: string;
     devOtp?: string;
+    provider?: string;
   }>();
 
   const [otp, setOtp] = useState('');
@@ -36,7 +42,7 @@ export default function OtpScreen() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { registerWithPassword, resetPassword, loginWithPassword, verifyOtp } = useAuth();
+  const { registerWithPassword, resetPassword, loginWithPassword, verifyOtp, refreshUser } = useAuth();
   const router = useRouter();
 
   const isSignup = mode === 'SIGNUP';
@@ -63,6 +69,23 @@ export default function OtpScreen() {
 
     setLoading(true);
     try {
+      const fbConf = provider === 'firebase' ? getPendingFirebaseConfirmation() : null;
+      if (fbConf) {
+        const idToken = await fbConf.confirm(otp.trim());
+        clearPendingFirebaseConfirmation();
+        if (isReset) {
+          await apiClient.verifyFirebaseToken(idToken, phoneNumber, password);
+          await loginWithPassword(phoneNumber, password);
+        } else {
+          await apiClient.verifyFirebaseToken(idToken, phoneNumber, password);
+          if (displayName.trim()) {
+            await apiClient.updateProfile({ displayName: displayName.trim() }).catch(() => {});
+          }
+          await refreshUser();
+        }
+        return;
+      }
+
       if (isSignup) {
         await registerWithPassword({
           phoneNumber,
