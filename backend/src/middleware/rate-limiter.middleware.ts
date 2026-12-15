@@ -1,26 +1,11 @@
-import rateLimit from 'express-rate-limit';
+import { Request, Response, NextFunction } from 'express';
 
-// Standard rate limiter for normal API endpoints
-export const generalLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 2000, // Limit each real client IP to 2000 requests per 15 minutes
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Too many requests, please try again later.',
-  },
-});
+// Pass-through middleware: unlimited API requests
+export const generalLimiter = (_req: Request, _res: Response, next: NextFunction): void => {
+  next();
+};
 
-// Strict rate limiter for OTP generation to prevent brute force / SMS spam
-export const otpLimiter = rateLimit({
-  windowMs: 60 * 1000, // 1 minute
-  max: 10, // Max 10 OTP requests per minute per real client IP
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    success: false,
-    message: 'Too many OTP requests. Please wait a minute before requesting another code.',
-  },
-});
-
+// Pass-through middleware: unlimited OTP requests
+export const otpLimiter = (_req: Request, _res: Response, next: NextFunction): void => {
+  next();
+};
