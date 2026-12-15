@@ -431,12 +431,6 @@ export class CallsService {
   }
 
   async mintLiveKitToken(userId: string, callIdOrSessionId: string) {
-    if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
-      throw new Error(
-        'LiveKit SFU is not configured on this server. Configure LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.'
-      );
-    }
-
     const callRecord = await prisma.callRecord.findUnique({
       where: { id: callIdOrSessionId },
     });
@@ -444,11 +438,15 @@ export class CallsService {
 
     const session = await prisma.callSession.findUnique({
       where: { id: sessionId },
-      include: { participants: true },
+      include: {
+        participants: {
+          include: { user: { include: { profile: true } } },
+        },
+      },
     });
 
     if (!session || !session.roomName) {
-      throw new Error('SFU call session not found');
+      throw new Error('Group call session not found');
     }
 
     const participant = session.participants.find((p) => p.userId === userId);
@@ -456,24 +454,7 @@ export class CallsService {
       throw new Error('You are not authorized to join this call room');
     }
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { profile: true },
-    });
-
-    const at = new AccessToken(env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET, {
-      identity: userId,
-      name: user?.profile?.displayName || 'Zookd User',
-      ttl: '2h',
-    });
-
-    at.addGrant({
-      roomJoin: true,
-      room: session.roomName,
-      canPublish: true,
-      canSubscribe: true,
-      canPublishData: true,
-    });
+    const hasLiveKit = Boolean(env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET);
 
     await prisma.$transaction([
       prisma.callParticipant.update({
@@ -488,16 +469,56 @@ export class CallsService {
         data: {
           callSessionId: session.id,
           actorUserId: userId,
-          eventType: 'PARTICIPANT_JOINED_SFU',
+          eventType: hasLiveKit ? 'PARTICIPANT_JOINED_SFU' : 'PARTICIPANT_JOINED_MESH',
         },
       }),
     ]);
 
+    const updatedParticipants = session.participants.map((p) =>
+      p.userId === userId ? { ...p, status: 'JOINED' } : p
+    );
+
+    if (!hasLiveKit) {
+      return {
+        transport: 'WEBRTC_MESH' as const,
+        token: null,
+        livekitUrl: null,
+        roomName: session.roomName,
+        e2eeKeySalt: session.e2eeKeySalt,
+        callId: callRecord?.id || session.id,
+        callSessionId: session.id,
+        participants: updatedParticipants,
+      };
+    }
+
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { profile: true },
+    });
+
+    const at = new AccessToken(env.LIVEKIT_API_KEY!, env.LIVEKIT_API_SECRET!, {
+      identity: userId,
+      name: user?.profile?.displayName || 'Zookd User',
+      ttl: '2h',
+    });
+
+    at.addGrant({
+      roomJoin: true,
+      room: session.roomName,
+      canPublish: true,
+      canSubscribe: true,
+      canPublishData: true,
+    });
+
     return {
+      transport: 'LIVEKIT' as const,
       token: await at.toJwt(),
-      livekitUrl: env.LIVEKIT_URL,
+      livekitUrl: env.LIVEKIT_URL!,
       roomName: session.roomName,
       e2eeKeySalt: session.e2eeKeySalt,
+      callId: callRecord?.id || session.id,
+      callSessionId: session.id,
+      participants: updatedParticipants,
     };
   }
 
@@ -874,6 +895,15 @@ export class CallsService {
           },
         }),
       ]);
+      for (const p of session.participants) {
+        if (p.userId !== userId) {
+          SocketServer.getInstance()?.emitToUser(p.userId, SOCKET_EVENTS.CALL_PARTICIPANT_LEFT, {
+            callId: callSessionId,
+            callSessionId,
+            userId,
+          });
+        }
+      }
     } else {
       updatedSession = await prisma.callSession.update({
         where: { id: callSessionId },

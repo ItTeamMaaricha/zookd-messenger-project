@@ -121,6 +121,22 @@ export class CallsController {
     try {
       const callId = req.params.id as string;
       const data = await callsService.mintLiveKitToken(req.user!.id, callId);
+      if (data.transport === 'WEBRTC_MESH' && Array.isArray(data.participants)) {
+        const socketServer = SocketServer.getInstance();
+        if (socketServer) {
+          for (const p of data.participants) {
+            if (p.userId !== req.user!.id) {
+              socketServer.emitToUser(p.userId, SOCKET_EVENTS.CALL_PARTICIPANT_JOINED, {
+                callId: data.callId,
+                callSessionId: data.callSessionId,
+                userId: req.user!.id,
+                transport: 'WEBRTC_MESH',
+                participants: data.participants,
+              });
+            }
+          }
+        }
+      }
       res.status(200).json({ success: true, data });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });
