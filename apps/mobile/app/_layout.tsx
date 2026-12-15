@@ -15,6 +15,7 @@ import { MobileNotificationProvider } from '../lib/notification-context';
 import { PushNotificationService } from '../lib/notifications';
 import { MiniCallCard } from '../components/MiniCallCard';
 import { InAppNotificationBanner } from '../components/InAppNotificationBanner';
+import { CustomDialogHost } from '../components/CustomDialog';
 
 export { AuthContext, useAuth } from '../lib/app-context';
 export { apiClient, socketManager } from '../lib/app-services';
@@ -316,6 +317,7 @@ export default function RootLayout() {
                 <MiniCallCard />
                 <InAppNotificationBanner />
                 <IncomingCallOverlay />
+                <CustomDialogHost />
                 {user && !isSubscribed && (
                   <SubscriptionGate
                     user={user}

@@ -24,7 +24,7 @@ export function ContactForm() {
     reset,
     formState: { errors, isSubmitting },
   } = useForm<ContactFormValues>({
-    resolver: zodResolver(contactSchema),
+    resolver: zodResolver(contactSchema as any),
     defaultValues: { interest: 'SUBSCRIPTION' },
   });
 

@@ -1,6 +1,5 @@
 # Zookd Messenger — Product Website (`@messenger/website`)
 
-
 Next.js 15 App Router marketing website, feature documentation hub, and Android APK distribution portal for **Zookd Messenger**.
 
 ## Quick Start

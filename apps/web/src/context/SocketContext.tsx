@@ -955,6 +955,16 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .catch(() => {});
 
       if (
+        cur.callerId === user.id &&
+        cur.status === CallStatus.CONNECTING &&
+        peerConnectionRef.current?.localDescription &&
+        !peerConnectionRef.current?.remoteDescription &&
+        cur.recipientId
+      ) {
+        socketRef.current?.sendCallOffer(cur.id, cur.recipientId, peerConnectionRef.current.localDescription);
+      }
+
+      if (
         cur.callerId !== user.id &&
         cur.status === CallStatus.CONNECTING &&
         !peerConnectionRef.current?.remoteDescription
@@ -962,9 +972,29 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         socketRef.current?.sendCallAccept(cur.id, cur.callerId);
       }
 
-      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 16000) {
+      if (
+        cur.callerId !== user.id &&
+        cur.status === CallStatus.CONNECTING &&
+        peerConnectionRef.current?.localDescription
+      ) {
+        socketRef.current?.sendCallAnswer(cur.id, cur.callerId, peerConnectionRef.current.localDescription);
+      }
+
+      const pc = peerConnectionRef.current;
+      if (
+        pc &&
+        (pc.connectionState === 'connected' ||
+          pc.iceConnectionState === 'connected' ||
+          pc.iceConnectionState === 'completed')
+      ) {
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+        return;
+      }
+
+      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 20000) {
         setCallNotice(
-          'Audio is taking longer than expected — check network/NAT or configure TURN relay.'
+          'Unable to connect audio over current network (symmetric NAT). Configure TURN relay on Render or switch to same Wi-Fi.'
         );
       }
     }, 2000);

@@ -787,6 +787,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       if (!cur || cur.callId !== pendingCallId) return;
       void reconcileWithServer();
       if (
+        cur.direction === 'outgoing' &&
+        cur.status === 'CONNECTING' &&
+        pcRef.current?.localDescription &&
+        !pcRef.current?.remoteDescription &&
+        cur.recipientId
+      ) {
+        socketManager.sendCallOffer(cur.callId, cur.recipientId, pcRef.current.localDescription);
+      }
+      if (
         cur.direction === 'incoming' &&
         cur.status === 'CONNECTING' &&
         !pcRef.current?.remoteDescription &&
@@ -794,9 +803,23 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       ) {
         socketManager.sendCallAccept(cur.callId, cur.recipientId);
       }
-      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 16000) {
+      if (
+        cur.direction === 'incoming' &&
+        cur.status === 'CONNECTING' &&
+        pcRef.current?.localDescription &&
+        cur.recipientId
+      ) {
+        socketManager.sendCallAnswer(cur.callId, cur.recipientId, pcRef.current.localDescription);
+      }
+      const connState = pcRef.current?.connectionState;
+      const iceState = (pcRef.current as any)?.iceConnectionState;
+      if (connState === 'connected' || iceState === 'connected' || iceState === 'completed') {
+        markConnected();
+        return;
+      }
+      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 20000) {
         setCallNotice(
-          'Audio is taking longer than expected — check network/NAT or configure TURN relay.'
+          'Unable to connect audio over current network (symmetric NAT). Configure TURN relay on Render or switch to same Wi-Fi.'
         );
       }
     }, 2000);

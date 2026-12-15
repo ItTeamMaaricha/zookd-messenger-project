@@ -7,8 +7,8 @@ import {
   StyleSheet,
   RefreshControl,
   Image,
-  Alert,
 } from 'react-native';
+import { showAlert } from '../lib/alert';
 import { Stack } from 'expo-router';
 import {
   Bell,
@@ -90,7 +90,7 @@ export default function NotificationsScreen() {
   };
 
   const confirmClearAll = () => {
-    Alert.alert('Clear Notifications', 'Remove all notification history from your account?', [
+    showAlert('Clear Notifications', 'Remove all notification history from your account?', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Clear All', style: 'destructive', onPress: () => void clearAllNotifications() },
     ]);
