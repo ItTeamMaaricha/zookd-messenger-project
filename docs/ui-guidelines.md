@@ -77,6 +77,7 @@ Keep React Native UI components strictly native—**never** import web-only DOM/
 - `BrandLogo` — Centralized SVG/vector brand identity consuming `MobileThemeProvider` palette.
 - `MaterialYouTabBar` — Material 3 bottom navigation bar with animated tonal active pills and Android ripple feedback.
 - `LoadingSkeleton` — Theme-aware animated shimmer skeletons (`ChatListSkeleton`, `ContactListSkeleton`, `ChatMessagesSkeleton`) and bouncing `AnimatedLoadingDots` wave indicators.
+- `CustomDialog` — Global theme-aware Material You modal dialog (`CustomDialogHost` + `showAlert()`) with semantic status icons (`Success`, `Error`, `Warning`, `Info`) and styled pill actions replacing native OS `Alert.alert` popups.
 - `MediaViewerModal` — Gesture-enabled zoom/pan image viewer, video player, waveform audio player, and document reader modal.
 - `ContactProfileModal` — Contact info, shared media/docs/links, privacy actions, and E2EE 60-digit safety verification sheet.
 - `AvatarCropModal` — Interactive avatar crop/position modal (`expo-image-picker` + `expo-image-manipulator`).

@@ -12,7 +12,7 @@ The Zookd Messenger Product Website (`apps/website`, port `3002`) is a **Next.js
 | `/features` | Static (RSC) | Platform capabilities directory |
 | `/features/[slug]` | SSG (`generateStaticParams`) | Data-driven user feature deep-dive (`e2ee-messaging`, `voice-calling`, `media-sharing`, `friend-first-privacy`, `cross-platform-sync`, `account-deletion`) |
 | `/security` | Static (RSC) | X3DH, Double Ratchet, Group Sender Keys, AES-256-GCM media & Zero-PII deletion overview |
-| `/download` | Dynamic (SSR + Fallback) | Fetches live APK release size, SHA-256 checksum & timestamp from Neon Object Storage via Backend (`GET /api/v1/releases/apk`) |
+| `/download` | Dynamic (SSR + Fallback) | Fetches live APK release size, version & date from Neon Object Storage via Backend (`GET /api/v1/releases/apk`) |
 | `/api/download/apk` | Route Handler | Redirects visitors to Neon Object Storage presigned APK URL (`GET /api/v1/releases/apk/download`), or streams local binary if present |
 | `/pricing` | Static (RSC) | Subscription & onboarding plans (1 Month, 1 Year, Custom) |
 | `/contact` | Static + Client Form | Client inquiry & demo request form (`React Hook Form` + `Zod`) |
