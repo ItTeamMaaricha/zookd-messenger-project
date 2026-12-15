@@ -20,7 +20,8 @@ export function clearPendingFirebaseConfirmation() {
 
 /**
  * Sends a real SMS OTP via native @react-native-firebase/auth on Android/iOS.
- * Returns null if native Firebase Auth is unavailable (e.g. Expo Go or Web).
+ * Includes a timeout so reCAPTCHA/Play Integrity never leaves the app stuck on a white screen,
+ * and returns null to allow backend SMS/dev-OTP fallback when Firebase client auth isn't authorized.
  */
 export async function sendMobileFirebaseOtp(
   e164Phone: string
@@ -33,7 +34,13 @@ export async function sendMobileFirebaseOtp(
     const auth = authModule?.default || authModule;
     if (typeof auth !== 'function') return null;
 
-    const confirmation = await auth().signInWithPhoneNumber(e164Phone);
+    const confirmation = await Promise.race([
+      auth().signInWithPhoneNumber(e164Phone),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('FIREBASE_OTP_TIMEOUT')), 12000)
+      ),
+    ]);
+
     return {
       confirm: async (otpCode: string): Promise<string> => {
         const credential = await confirmation.confirm(otpCode.trim());
@@ -42,7 +49,6 @@ export async function sendMobileFirebaseOtp(
           throw new Error('Firebase verification succeeded but no user token was returned.');
         }
         const idToken = await user.getIdToken(true);
-        // Sign out of Firebase client session after minting our Zookd JWT
         await auth()
           .signOut()
           .catch(() => {});
