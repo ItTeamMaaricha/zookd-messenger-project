@@ -37,4 +37,7 @@ Thumbs.db
 uploads/
 storage/
 
+# Large binary releases (hosted via Neon Object Storage)
+apps/website/public/downloads/*.apk
+
 .neon

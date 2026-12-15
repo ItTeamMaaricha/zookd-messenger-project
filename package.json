@@ -26,6 +26,7 @@
     "build:website": "pnpm --filter @messenger/website build",
     "build:shared": "pnpm --filter @messenger/shared build",
     "build:api-client": "pnpm --filter @messenger/api-client build",
+    "apk:upload": "pnpm --filter @messenger/backend exec node ../scripts/upload-apk-to-neon.mjs",
     "test": "turbo run test",
     "test:backend": "pnpm --filter @messenger/backend test",
     "lint": "turbo run lint",

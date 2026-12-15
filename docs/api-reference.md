@@ -56,4 +56,5 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `GET /admin/notifications/deliveries?limit=100` — RBAC-protected delivery/device diagnostics (`system:read`); token secrets are excluded
 - `PATCH /admin/users/:id/friend-limit` — Update user's custom `maxFriends` capacity (default `100`, `users:limit` permission)
 - `GET /admin/otps` — List generated OTP codes, status (`ACTIVE`/`USED`/`EXPIRED`/`SUPERSEDED`), purpose, and associated user identity (`otps:read`)
+- `GET /releases/apk`, `GET /releases/apk/download` — Public endpoints returning live Android APK metadata (`fileSize`, `sha256`, `version`, `updatedAt`) from Neon Object Storage (`releases/zookd-messenger-latest.apk`) and issuing 15-minute presigned S3 attachment download redirects (`302`)
 - `POST /account-deletion/request`, `POST /account-deletion/confirm`, `GET /account-deletion/status/:jobId`

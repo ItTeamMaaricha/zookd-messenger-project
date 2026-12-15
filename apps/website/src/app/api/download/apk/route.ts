@@ -4,6 +4,11 @@ import { NextResponse } from 'next/server';
 import { siteConfig } from '@/config/site';
 
 export async function GET() {
+  const configuredUrl = process.env.NEXT_PUBLIC_APK_DOWNLOAD_URL;
+  if (configuredUrl && /^https?:\/\//i.test(configuredUrl)) {
+    return NextResponse.redirect(configuredUrl, { status: 302 });
+  }
+
   const apkPath = path.resolve(process.cwd(), 'public/downloads/zookd-messenger-latest.apk');
   if (fs.existsSync(apkPath)) {
     const fileBuffer = fs.readFileSync(apkPath);
@@ -17,12 +22,6 @@ export async function GET() {
     });
   }
 
-  return NextResponse.json(
-    {
-      success: false,
-      message:
-        'APK binary not yet uploaded to public/downloads/zookd-messenger-latest.apk. Configure NEXT_PUBLIC_APK_DOWNLOAD_URL or place your EAS/release APK in public/downloads/.',
-    },
-    { status: 404 }
-  );
+  const backendDownloadUrl = `${siteConfig.apiUrl.replace(/\/+$/, '')}/api/v1/releases/apk/download`;
+  return NextResponse.redirect(backendDownloadUrl, { status: 302 });
 }

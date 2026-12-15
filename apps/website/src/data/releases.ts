@@ -13,8 +13,17 @@ export interface AndroidReleaseInfo {
   fileSizeLabel: string;
   sha256: string | null;
   hasLocalBinary: boolean;
+  hasRemoteBinary: boolean;
   changelog: string[];
 }
+
+const DEFAULT_CHANGELOG = [
+  'Animated shimmer skeleton & wave-dot loading indicators across Chats, Friends, Calls & Messages',
+  'WebRTC Mesh fallback for multi-person & "Add Person" voice conference calls alongside LiveKit SFU',
+  'Native OS incoming call notifications with Answer / Hang up controls on Phone & PC',
+  'Zero-knowledge PBKDF2 + AES-256-GCM E2EE key backup vault & cross-login key recovery',
+  'WhatsApp/Telegram-style in-app Media Viewer for images, video, audio waveforms & documents',
+];
 
 export function getLatestAndroidRelease(): AndroidReleaseInfo {
   const localApkPath = path.resolve(process.cwd(), 'public/downloads/zookd-messenger-latest.apk');
@@ -33,25 +42,67 @@ export function getLatestAndroidRelease(): AndroidReleaseInfo {
       }
     }
   } catch {
-    // Fallback to configured release metadata
+    // Fallback to configured / remote release metadata
   }
 
   return {
     version: siteConfig.apkVersion,
     buildNumber: 100,
-    releaseDate: '2026-12-10',
+    releaseDate: '2026-12-15',
     minAndroid: 'Android 8.0 (API 26)+',
     fileName: `zookd-messenger-v${siteConfig.apkVersion}.apk`,
-    downloadUrl: siteConfig.apkDownloadUrl,
+    downloadUrl: '/api/download/apk',
     fileSizeLabel,
     sha256,
     hasLocalBinary,
-    changelog: [
-      'Interactive 2-finger pinch-to-zoom (1x–5x), touch pan, and double-tap zoom in Image Viewer',
-      'Upgraded Video & Document Viewers with drag-to-scrub timeline, fullscreen, and in-document search',
-      'Subscription Access Gate with one-tap Request Subscription & instant real-time activation unlock',
-      'Cross-platform WebRTC P2P & LiveKit SFU voice calling with Expo Go WebRTC crash protection',
-      'End-to-End Encryption (X3DH + Double Ratchet + Group Sender Keys) via hardware-backed expo-secure-store',
-    ],
+    hasRemoteBinary: Boolean(siteConfig.apiUrl),
+    changelog: DEFAULT_CHANGELOG,
   };
+}
+
+export async function fetchLatestAndroidRelease(): Promise<AndroidReleaseInfo> {
+  const base = getLatestAndroidRelease();
+  if (base.hasLocalBinary) {
+    return base;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    const res = await fetch(`${siteConfig.apiUrl.replace(/\/+$/, '')}/api/v1/releases/apk`, {
+      cache: 'no-store',
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
+
+    if (res.ok) {
+      const json = (await res.json()) as {
+        success?: boolean;
+        data?: {
+          available?: boolean;
+          version?: string;
+          fileName?: string;
+          fileSizeLabel?: string;
+          sha256?: string | null;
+          updatedAt?: string | null;
+        };
+      };
+      if (json?.success && json.data?.available) {
+        return {
+          ...base,
+          version: json.data.version || base.version,
+          fileName: json.data.fileName || base.fileName,
+          fileSizeLabel: json.data.fileSizeLabel || base.fileSizeLabel,
+          sha256: json.data.sha256 || base.sha256,
+          releaseDate: json.data.updatedAt
+            ? json.data.updatedAt.slice(0, 10)
+            : base.releaseDate,
+          hasRemoteBinary: true,
+        };
+      }
+    }
+  } catch {
+    // Graceful fallback when offline or backend is cold-starting
+  }
+
+  return base;
 }

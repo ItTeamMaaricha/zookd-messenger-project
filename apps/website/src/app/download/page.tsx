@@ -1,7 +1,7 @@
 import React from 'react';
 import { CheckCircle2, Download, Globe, ShieldCheck, Smartphone } from 'lucide-react';
 import { siteConfig } from '@/config/site';
-import { getLatestAndroidRelease } from '@/data/releases';
+import { fetchLatestAndroidRelease } from '@/data/releases';
 import { generatePageMetadata } from '@/lib/seo/metadata';
 import { buildBreadcrumbSchema, buildSoftwareApplicationSchema, buildWebPageSchema } from '@/lib/seo/jsonld';
 import { JsonLd } from '@/components/seo/JsonLd';
@@ -16,9 +16,11 @@ export const metadata = generatePageMetadata({
   path: '/download',
 });
 
-export default function DownloadPage() {
-  const release = getLatestAndroidRelease();
-  const effectiveHref = release.hasLocalBinary ? '/api/download/apk' : release.downloadUrl;
+export const dynamic = 'force-dynamic';
+
+export default async function DownloadPage() {
+  const release = await fetchLatestAndroidRelease();
+  const effectiveHref = release.downloadUrl;
 
   return (
     <>
@@ -84,10 +86,10 @@ export default function DownloadPage() {
                 </div>
               </div>
 
-              {!release.hasLocalBinary && (
+              {!release.hasLocalBinary && !release.hasRemoteBinary && (
                 <Alert variant="warning" title="Release Binary Configuration">
-                  Place your built APK at <code className="font-mono">apps/website/public/downloads/zookd-messenger-latest.apk</code> or set{' '}
-                  <code className="font-mono">NEXT_PUBLIC_APK_DOWNLOAD_URL</code> to your EAS / GitHub Release APK link so this button downloads directly.
+                  Upload your built APK to Neon Object Storage (<code className="font-mono">pnpm apk:upload</code>) or set{' '}
+                  <code className="font-mono">NEXT_PUBLIC_APK_DOWNLOAD_URL</code> so this button downloads directly.
                 </Alert>
               )}
 

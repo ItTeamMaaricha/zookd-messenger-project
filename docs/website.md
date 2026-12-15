@@ -12,8 +12,8 @@ The Zookd Messenger Product Website (`apps/website`, port `3002`) is a **Next.js
 | `/features` | Static (RSC) | Platform capabilities directory |
 | `/features/[slug]` | SSG (`generateStaticParams`) | Data-driven user feature deep-dive (`e2ee-messaging`, `voice-calling`, `media-sharing`, `friend-first-privacy`, `cross-platform-sync`, `account-deletion`) |
 | `/security` | Static (RSC) | X3DH, Double Ratchet, Group Sender Keys, AES-256-GCM media & Zero-PII deletion overview |
-| `/download` | Static / Dynamic | Latest Android APK release, file size, SHA-256 checksum, changelog & install steps |
-| `/api/download/apk` | Route Handler | Streams `public/downloads/zookd-messenger-latest.apk` as an Android `.apk` attachment |
+| `/download` | Dynamic (SSR + Fallback) | Fetches live APK release size, SHA-256 checksum & timestamp from Neon Object Storage via Backend (`GET /api/v1/releases/apk`) |
+| `/api/download/apk` | Route Handler | Redirects visitors to Neon Object Storage presigned APK URL (`GET /api/v1/releases/apk/download`), or streams local binary if present |
 | `/pricing` | Static (RSC) | Subscription & onboarding plans (1 Month, 1 Year, Custom) |
 | `/contact` | Static + Client Form | Client inquiry & demo request form (`React Hook Form` + `Zod`) |
 | `/components` | Static (`noIndex`) | Internal UI Design System & variant showcase |
@@ -32,18 +32,29 @@ The Zookd Messenger Product Website (`apps/website`, port `3002`) is a **Next.js
 
 ---
 
-## 3. Publishing the Latest Android APK
+## 3. Publishing the Latest Android APK (Neon Object Storage + Presigned URL)
 
-[`src/data/releases.ts`](../apps/website/src/data/releases.ts) automatically checks for a local APK binary at build/request time:
+Because release Android APKs (~135 MB) exceed GitHub's 100 MB per-file push limit and add unnecessary bloat to Vercel deployments, Zookd Messenger stores the latest release APK in **Neon Object Storage** (`uploads` bucket, key `releases/zookd-messenger-latest.apk`) and serves visitors via short-lived **302 presigned download redirects**:
 
-1. **Option A — Direct Local Binary (Recommended)**:
-   Place your signed EAS/release APK at:
-   ```text
-   apps/website/public/downloads/zookd-messenger-latest.apk
+```text
+Visitor clicks Download on Website (/download)
+  └─> Website GET /api/download/apk (302)
+        └─> Render Backend GET /api/v1/releases/apk/download (302, 15m presigned URL)
+              └─> Neon Object Storage streams APK directly to visitor
+```
+
+### Publishing a New APK Release
+
+1. **Recommended — Neon Object Storage (`pnpm apk:upload`)**:
+   After building `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`, run from the monorepo root:
+   ```bash
+   pnpm apk:upload
    ```
-   `/download` will automatically compute the real **MB file size** and **SHA-256 checksum**, and `/api/download/apk` will serve it directly.
+   This streams the APK directly to Neon Object Storage (`releases/zookd-messenger-latest.apk`) with `Content-Type: application/vnd.android.package-archive`, `version`, and `sha256` metadata. Both `/download` (live file size & SHA-256) and `/api/download/apk` update automatically with zero Git commits or Vercel/Render redeploys needed.
 2. **Option B — External Release URL**:
    Set `NEXT_PUBLIC_APK_DOWNLOAD_URL` (e.g. an EAS or GitHub Release `.apk` URL), `NEXT_PUBLIC_APK_VERSION`, and `NEXT_PUBLIC_APK_SIZE` in `apps/website/.env.local` or Vercel environment variables.
+3. **Option C — Local Dev Override**:
+   Placing an APK at `apps/website/public/downloads/zookd-messenger-latest.apk` overrides remote lookup in local development (ignored by `.gitignore`).
 
 ---
 

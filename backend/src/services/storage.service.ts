@@ -4,6 +4,7 @@ import {
   S3Client,
   PutObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   DeleteObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
@@ -165,7 +166,37 @@ export class StorageService {
     return { uploadUrl, storageKey, driver: env.STORAGE_DRIVER };
   }
 
-  async getDownloadUrl(storageKeyOrUrl: string): Promise<string> {
+  async headRemoteObject(storageKey: string): Promise<{
+    contentLength: number;
+    contentType?: string;
+    lastModified?: string;
+    metadata?: Record<string, string>;
+  } | null> {
+    if (!this.s3Client || env.STORAGE_DRIVER === 'local') {
+      return null;
+    }
+    try {
+      const res = await this.s3Client.send(
+        new HeadObjectCommand({
+          Bucket: env.S3_BUCKET,
+          Key: storageKey,
+        })
+      );
+      return {
+        contentLength: res.ContentLength ?? 0,
+        contentType: res.ContentType,
+        lastModified: res.LastModified?.toISOString(),
+        metadata: res.Metadata,
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async getDownloadUrl(
+    storageKeyOrUrl: string,
+    options?: { downloadFilename?: string; expiresInSeconds?: number }
+  ): Promise<string> {
     if (!this.s3Client || env.STORAGE_DRIVER === 'local') {
       return storageKeyOrUrl.startsWith('/uploads/')
         ? storageKeyOrUrl
@@ -175,8 +206,16 @@ export class StorageService {
     const command = new GetObjectCommand({
       Bucket: env.S3_BUCKET,
       Key: storageKeyOrUrl,
+      ...(options?.downloadFilename
+        ? {
+            ResponseContentDisposition: `attachment; filename="${options.downloadFilename}"`,
+            ResponseContentType: 'application/vnd.android.package-archive',
+          }
+        : {}),
     });
-    return getSignedUrl(this.s3Client, command, { expiresIn: 3600 });
+    return getSignedUrl(this.s3Client, command, {
+      expiresIn: options?.expiresInSeconds ?? 3600,
+    });
   }
 
   async getObject(storageKey: string): Promise<{ buffer: Buffer; contentType?: string } | null> {
