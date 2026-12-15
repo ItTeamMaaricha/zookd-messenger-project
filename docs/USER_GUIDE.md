@@ -84,15 +84,14 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 ## 5. Voice Calling (1-on-1 P2P & Group SFU)
 
 - **1-on-1 Peer-to-Peer Calling**: Open any direct friend conversation and tap the **Phone icon** in the top-right chat header (available on Web, and via EAS development builds on native Mobile). Audio streams directly between callers over WebRTC with automatic Google STUN / Coturn TURN traversal. *(Note: Video calling and Stories are intentionally excluded to keep communication focused and private).*
-- **Group Voice Calling (LiveKit SFU)**: Start a group audio call directly from any group chat, powered by **LiveKit SFU** with `ExternalE2EEKeyProvider` end-to-end media frame encryption.
-- **Live Escalation (`Add Participant`)**: While on an active 1-on-1 P2P call, click **Add Participant** to invite another friend and seamlessly escalate the call into a **LiveKit SFU group room** without hanging up.
+- **Group Voice Calling & Live Escalation (`Add Person`)**: Start a group audio call from any group chat, or tap **Add** / **Add Participant** mid-call during a 1-on-1 call to bring additional friends into the same voice call without hanging up (powered by **LiveKit SFU** when configured or automatic **WebRTC Mesh** multi-party audio otherwise).
 - **In-Call Controls**:
   - **Mute / Unmute**: Toggle microphone (`CALL_MUTE` synced across participants).
   - **Audio Output / Speakerphone**: Select output device on supported browsers (`setSinkId`) or toggle speaker output on mobile devices.
   - **Quality & Controls**: Live call duration counter, connection stats indicator, busy/cancel handling (`CALL_BUSY`, `CALL_CANCEL`), and clean call termination.
 - **Minimize Without Hanging Up**: On Mobile, press **Minimize** or the device Back button to return to the app while call audio continues. Tap the floating mini-call card to reopen the call; use its mute or end controls as needed. On Web, minimize the call dialog without ending the active call.
 - **Call History**: Open **Calls** from the Mobile tab bar or Web sidebar to view recent direct and group call activity. Use the phone button on a direct-call row to call that person again.
-- **Incoming Call Notifications**: Keep notifications enabled in app/device settings. Foreground calls ring in-app; background/closed-app alerts require an installed native build and working Expo push configuration. Expo Go does not provide production native call behavior, and full-screen CallKit/Android Telecom UI is not included.
+- **Incoming Call Notifications (Phone & PC)**: Keep notifications enabled in app/browser/device settings. On **PC Web**, incoming calls show a native OS notification with **Accept** and **Hang up** buttons. On **Mobile**, backgrounded apps show high-priority incoming call alerts with **Answer** and **Hang up** buttons (waking a force-closed/killed app requires server push credentials such as Expo EAS / FCM).
 
 ---
 

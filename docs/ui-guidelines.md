@@ -69,13 +69,14 @@ Before creating any component:
 - **Admin Control Panel (`apps/admin/src/components/ui/`)**:
   - Standardized via CVA (`apps/admin/src/lib/cva.ts`): `Alert`, `Avatar`, `Badge`, `Breadcrumb`, `Button`, `Card`, `ConfirmDialog`, `DataTable`, `Dialog`, `EmptyState`, `Field`, `InfoTile`, `Input`, `Textarea`, `Select`, `Switch`, `Progress`, `Skeleton`, `Spinner`, `Table`, `Tabs`, plus shared section components (`AdminShell`, `PageHeader`, `FilterBar`, `StatCard`, `StatusBadge`).
 - **Web Messenger (`apps/web/src/components/`)**:
-  - Modular domain and shared UI components (`SidebarRail`, `ChatList`, `ChatWindow`, `MediaViewerModal`, `ContactProfileModal`, `AudioCallModal`, `AuthScreen`, `SubscriptionGate`, `SettingsModal`, `AvatarCropModal`, `FriendsModal`, `NewGroupModal`, `BrandLogo`, `ErrorBoundary`).
+  - Modular domain and shared UI components (`SidebarRail`, `ChatList`, `ChatWindow`, `MediaViewerModal`, `ContactProfileModal`, `AudioCallModal`, `AuthScreen`, `SubscriptionGate`, `SettingsModal`, `AvatarCropModal`, `FriendsModal`, `NewGroupModal`, `BrandLogo`, `ErrorBoundary`, `ui/LoadingSkeleton`).
 
 ### React Native Component Library (`apps/mobile/components/`)
 
 Keep React Native UI components strictly native—**never** import web-only DOM/HTML/CSS elements into `apps/mobile`:
 - `BrandLogo` — Centralized SVG/vector brand identity consuming `MobileThemeProvider` palette.
 - `MaterialYouTabBar` — Material 3 bottom navigation bar with animated tonal active pills and Android ripple feedback.
+- `LoadingSkeleton` — Theme-aware animated shimmer skeletons (`ChatListSkeleton`, `ContactListSkeleton`, `ChatMessagesSkeleton`) and bouncing `AnimatedLoadingDots` wave indicators.
 - `MediaViewerModal` — Gesture-enabled zoom/pan image viewer, video player, waveform audio player, and document reader modal.
 - `ContactProfileModal` — Contact info, shared media/docs/links, privacy actions, and E2EE 60-digit safety verification sheet.
 - `AvatarCropModal` — Interactive avatar crop/position modal (`expo-image-picker` + `expo-image-manipulator`).

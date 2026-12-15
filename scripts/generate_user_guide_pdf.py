@@ -257,9 +257,9 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
         "Make crystal-clear 1-on-1 peer-to-peer WebRTC calls or LiveKit SFU group audio calls directly from your browser (or EAS mobile dev build):",
         body_style
     ))
-    story.append(Paragraph("• <b>Start 1-on-1 or Group Call</b>: Click the telephone icon in any friend chat (WebRTC P2P) or group chat (LiveKit SFU with E2EE frame keys).", bullet_style))
-    story.append(Paragraph("• <b>Live Escalation (Add Participant)</b>: Add another friend mid-call to upgrade an active 1-on-1 P2P call seamlessly into a LiveKit SFU group room.", bullet_style))
-    story.append(Paragraph("• <b>Controls</b>: Mute microphone, choose audio output device / speakerphone, monitor call duration, or hang up smoothly.", bullet_style))
+    story.append(Paragraph("• <b>Start 1-on-1 or Group Call</b>: Click the telephone icon in any friend chat (WebRTC P2P) or group chat (LiveKit SFU or automatic WebRTC Mesh audio).", bullet_style))
+    story.append(Paragraph("• <b>Live Escalation (Add Person)</b>: Add another friend mid-call to upgrade an active 1-on-1 call into a multi-person voice call without hanging up.", bullet_style))
+    story.append(Paragraph("• <b>Native OS Call Notifications &amp; Controls</b>: Answer or Hang Up directly from PC browser or Mobile notifications, minimize calls into a floating mini-call card, mute microphone, or switch speaker/audio output.", bullet_style))
     story.append(Spacer(1, 10))
 
     # Section 6: Groups, Linked Devices & Account Deletion
