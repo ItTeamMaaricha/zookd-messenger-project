@@ -6,7 +6,7 @@ import { generatePageMetadata } from '@/lib/seo/metadata';
 import { buildBreadcrumbSchema, buildSoftwareApplicationSchema, buildWebPageSchema } from '@/lib/seo/jsonld';
 import { JsonLd } from '@/components/seo/JsonLd';
 import { PageContainer, SectionWrapper } from '@/components/layout/PageContainer';
-import { Alert, Badge, Button, Card, CardDescription, CardHeader, CardTitle, CodeBlock } from '@/components/ui';
+import { Alert, Badge, Button, Card, CardDescription, CardHeader, CardTitle } from '@/components/ui';
 import { PageHeader } from '@/components/sections';
 
 export const metadata = generatePageMetadata({
@@ -103,10 +103,6 @@ export default async function DownloadPage() {
                   Open Web App Instead
                 </Button>
               </div>
-
-              {release.sha256 && (
-                <CodeBlock label="SHA-256 Checksum" code={release.sha256} />
-              )}
             </Card>
 
             {/* Changelog & Install Guide */}
