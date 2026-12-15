@@ -24,7 +24,7 @@ services:
       - key: REDIS_ENABLED
         value: "false"
       - key: ALLOW_DEV_MOCK_OTP
-        value: "false"
+        value: "true"
       - key: DATABASE_URL
         sync: false
       - key: DATABASE_URL_UNPOOLED
