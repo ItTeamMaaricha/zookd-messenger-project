@@ -25,8 +25,6 @@ export class MessengerSocketManager {
       return this.socket;
     }
     if (this.socket && !this.socket.connected) {
-      const token = await this.getAccessToken();
-      this.socket.auth = { token };
       this.socket.connect();
       return this.socket;
     }
@@ -36,15 +34,18 @@ export class MessengerSocketManager {
 
     this.connectingPromise = (async () => {
       try {
-        const token = await this.getAccessToken();
-
         this.socket = io(this.url, {
-          auth: { token },
+          auth: (cb) => {
+            Promise.resolve(this.getAccessToken())
+              .then((token) => cb({ token }))
+              .catch(() => cb({ token: null }));
+          },
           transports: ['websocket', 'polling'],
           autoConnect: true,
           reconnection: true,
-          reconnectionAttempts: 10,
+          reconnectionAttempts: Infinity,
           reconnectionDelay: 1000,
+          reconnectionDelayMax: 10000,
         });
 
         this.socket.on('connect', () => {
@@ -136,16 +137,35 @@ export class MessengerSocketManager {
   }
 
   // WebRTC Audio call signaling helpers
+  sendCallRinging(callId: string, callerId: string): void {
+    this.emit(SOCKET_EVENTS.CALL_RINGING, { callId, targetUserId: callerId });
+  }
+
+  sendCallAccept(callId: string, callerId: string): void {
+    this.emit(SOCKET_EVENTS.CALL_ACCEPT, { callId, targetUserId: callerId });
+  }
+
   sendCallOffer(callId: string, recipientId: string, sdp: any): void {
-    this.emit(SOCKET_EVENTS.CALL_OFFER, { callId, targetUserId: recipientId, payload: sdp });
+    const payload = sdp && typeof sdp === 'object' ? { type: sdp.type, sdp: sdp.sdp } : sdp;
+    this.emit(SOCKET_EVENTS.CALL_OFFER, { callId, targetUserId: recipientId, payload });
   }
 
   sendCallAnswer(callId: string, callerId: string, sdp: any): void {
-    this.emit(SOCKET_EVENTS.CALL_ANSWER, { callId, targetUserId: callerId, payload: sdp });
+    const payload = sdp && typeof sdp === 'object' ? { type: sdp.type, sdp: sdp.sdp } : sdp;
+    this.emit(SOCKET_EVENTS.CALL_ANSWER, { callId, targetUserId: callerId, payload });
   }
 
   sendIceCandidate(callId: string, targetUserId: string, candidate: any): void {
-    this.emit(SOCKET_EVENTS.CALL_ICE_CANDIDATE, { callId, targetUserId, payload: candidate });
+    const payload =
+      candidate && typeof candidate === 'object'
+        ? {
+            candidate: candidate.candidate,
+            sdpMid: candidate.sdpMid ?? null,
+            sdpMLineIndex: candidate.sdpMLineIndex ?? null,
+            ...(candidate.usernameFragment ? { usernameFragment: candidate.usernameFragment } : {}),
+          }
+        : candidate;
+    this.emit(SOCKET_EVENTS.CALL_ICE_CANDIDATE, { callId, targetUserId, payload });
   }
 
   rejectCall(callId: string, targetUserId: string): void {

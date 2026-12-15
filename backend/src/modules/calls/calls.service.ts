@@ -78,11 +78,16 @@ export class CallsService {
     const iceServers: any[] = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
 
     if (env.TURN_SERVER_URL) {
-      iceServers.push({
-        urls: env.TURN_SERVER_URL,
-        ...(env.TURN_SERVER_USERNAME ? { username: env.TURN_SERVER_USERNAME } : {}),
-        ...(env.TURN_SERVER_CREDENTIAL ? { credential: env.TURN_SERVER_CREDENTIAL } : {}),
-      });
+      const turnUrls = env.TURN_SERVER_URL.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (turnUrls.length > 0) {
+        iceServers.push({
+          urls: turnUrls.length === 1 ? turnUrls[0] : turnUrls,
+          ...(env.TURN_SERVER_USERNAME ? { username: env.TURN_SERVER_USERNAME } : {}),
+          ...(env.TURN_SERVER_CREDENTIAL ? { credential: env.TURN_SERVER_CREDENTIAL } : {}),
+        });
+      }
     }
 
     return { iceServers };
