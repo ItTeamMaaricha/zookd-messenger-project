@@ -32,6 +32,7 @@ import { storageService } from './services/storage.service.js';
 
 export const createApp = (): express.Application => {
   const app = express();
+  app.set('trust proxy', 1);
 
   // Security Middleware
   app.use(
