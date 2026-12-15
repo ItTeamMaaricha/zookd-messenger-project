@@ -1008,7 +1008,10 @@ export const MediaViewerModal: React.FC<MediaViewerModalProps> = ({
               {/* Custom Video Control Footer inside Modal Dialog */}
               <View style={styles.videoControlsBar}>
                 <View
-                  onLayout={(e) => setVideoTrackWidth(Math.max(120, e.nativeEvent.layout.width))}
+                  onLayout={(e) => {
+                    const nextW = Math.max(120, e.nativeEvent.layout.width);
+                    setVideoTrackWidth((prev) => (Math.abs(prev - nextW) > 1 ? nextW : prev));
+                  }}
                   onStartShouldSetResponder={() => true}
                   onMoveShouldSetResponder={() => true}
                   onResponderGrant={(e) => {

@@ -67,6 +67,24 @@ export class DevicesController {
       res.status(403).json({ success: false, message: err.message });
     }
   }
+
+  async getKeyBackup(req: Request, res: Response): Promise<void> {
+    try {
+      const backup = await devicesService.getKeyBackup(req.user!.id);
+      res.status(200).json({ success: true, data: backup });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async upsertKeyBackup(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await devicesService.upsertKeyBackup(req.user!.id, req.body);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
 }
 
 export const devicesController = new DevicesController();

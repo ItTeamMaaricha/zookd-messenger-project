@@ -10,6 +10,7 @@ import {
   MESSAGE_EDIT_WINDOW_MINUTES,
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
   MAX_FRIENDS_LIMIT,
+  SOCKET_EVENTS,
 } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
@@ -53,6 +54,8 @@ import {
   Ban,
   Clock,
   AlertTriangle,
+  RefreshCw,
+  KeyRound,
 } from 'lucide-react';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
@@ -76,6 +79,7 @@ interface ChatWindowProps {
   onPinMessage: (messageId: string, pinned: boolean) => Promise<void>;
   onStarMessage: (messageId: string, starred: boolean) => Promise<void>;
   onForwardMessage: (targetConversationId: string, payload: E2eeEnvelopePayload, sourceMessage: Message) => Promise<void>;
+  onRefreshMessages?: () => void;
   onConversationDeleted?: (conversationId: string) => void;
   onRelationshipChanged?: () => void;
 }
@@ -393,7 +397,8 @@ const PlainAttachmentCard: React.FC<{
   apiBaseUrl: string;
   isMe: boolean;
   onOpenViewer?: () => void;
-}> = ({ attachment, messageType, apiBaseUrl, isMe, onOpenViewer }) => {
+  onRequestKeySync?: () => void;
+}> = ({ attachment, messageType, apiBaseUrl, isMe, onOpenViewer, onRequestKeySync }) => {
   const fileName = attachment.fileName || 'Attachment';
   const effectiveMime = inferMimeType(fileName, attachment.mimeType);
   const resolvedUrl = resolveMediaUrl(apiBaseUrl, attachment.url);
@@ -404,14 +409,27 @@ const PlainAttachmentCard: React.FC<{
   // If the file blob itself is AES-GCM encrypted (.enc) without an available key envelope
   if (attachment.isEncrypted || attachment.url.endsWith('.enc')) {
     return (
-      <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2 my-1 min-w-[220px]">
+      <div className="flex items-center gap-3 bg-black/15 border border-wa-border/40 rounded-xl px-3 py-2 my-1 min-w-[230px]">
         <Lock className="w-5 h-5 text-amber-400 shrink-0" />
         <div className="flex-1 min-w-0">
           <p className={`text-xs font-medium truncate ${primaryTextClass}`}>{fileName}</p>
           <p className={`text-[10px] ${mutedTextClass}`}>
-            {formatFileSize(attachment.fileSize)} • Encrypted key unavailable
+            {formatFileSize(attachment.fileSize)} • Encrypted on another device
           </p>
         </div>
+        {onRequestKeySync && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRequestKeySync();
+            }}
+            className="text-[11px] font-medium px-2 py-1 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 transition-colors shrink-0"
+            title="Request key sync from sender or another logged-in device"
+          >
+            Sync
+          </button>
+        )}
       </div>
     );
   }
@@ -726,6 +744,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onPinMessage,
   onStarMessage,
   onForwardMessage,
+  onRefreshMessages,
   onConversationDeleted,
   onRelationshipChanged,
 }) => {
@@ -780,6 +799,12 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     canDeleteForEveryone: boolean;
   } | null>(null);
   const [relActionLoading, setRelActionLoading] = useState(false);
+  const [decryptTick, setDecryptTick] = useState(0);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [showUnlockBackup, setShowUnlockBackup] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockLoading, setUnlockLoading] = useState(false);
+  const autoSyncedMsgsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const ticker = setInterval(() => setNowMs(Date.now()), 30000);
@@ -835,15 +860,69 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
     ? 'online'
     : 'offline';
 
-  // Decrypt all messages once per render cycle
+  // Decrypt all messages in chronological order so X3DH initial envelopes process before subsequent ratchets
   const decryptedMap = useMemo(() => {
-    const map = new Map<string, E2eeEnvelopePayload>();
-    if (!user) return map;
-    for (const m of messages) {
-      map.set(m.id, webE2ee.decryptMessage(user.id, m));
+    if (!user) return new Map<string, E2eeEnvelopePayload>();
+    return webE2ee.decryptMessagesChronologically(user.id, messages);
+  }, [messages, user?.id, decryptTick]);
+
+  const lockedMessageIds = useMemo(() => {
+    const lockedTexts = new Set([
+      '🔒 Encrypted for another device',
+      '🔒 Sent from another device',
+      '🔒 Unable to decrypt message on this device',
+    ]);
+    return messages
+      .filter((m) => !m.isDeletedForEveryone && m.isEncrypted && lockedTexts.has(decryptedMap.get(m.id)?.text || ''))
+      .map((m) => m.id);
+  }, [messages, decryptedMap]);
+
+  const triggerLiveKeySync = async (explicit = false) => {
+    if (!socket || !conversation || !user || lockedMessageIds.length === 0) return;
+    try {
+      const bundle = await webE2ee.ensureDeviceRegistered(api, user.id);
+      socket.emit(SOCKET_EVENTS.E2EE_KEY_SYNC_REQUEST, {
+        conversationId: conversation.id,
+        targetDeviceId: bundle.deviceId,
+        messageIds: lockedMessageIds.slice(0, 100),
+      });
+      if (explicit) {
+        setSyncNotice('Key sync requested. Any online participant or your other device will share keys automatically.');
+        setTimeout(() => setSyncNotice(null), 5000);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!socket || !conversation || !user || lockedMessageIds.length === 0) return;
+    const unrequested = lockedMessageIds.filter((id) => !autoSyncedMsgsRef.current.has(id));
+    if (unrequested.length === 0) return;
+    unrequested.forEach((id) => autoSyncedMsgsRef.current.add(id));
+    triggerLiveKeySync(false);
+  }, [socket, conversation?.id, user?.id, lockedMessageIds.join(',')]);
+
+  const handleUnlockBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user || !unlockPassword.trim()) return;
+    setUnlockLoading(true);
+    try {
+      const res = await webE2ee.restoreOrSyncWithPassword(api, user.id, unlockPassword);
+      setDecryptTick((t) => t + 1);
+      onRefreshMessages?.();
+      setShowUnlockBackup(false);
+      setUnlockPassword('');
+      setSyncNotice(
+        res.restoredCount > 0
+          ? 'Encrypted backup unlocked and messages restored.'
+          : 'Vault checked. If messages were sent before backup existed, use Sync from online device.'
+      );
+      setTimeout(() => setSyncNotice(null), 5000);
+    } catch {
+      setChatError('Could not unlock backup with that password.');
+    } finally {
+      setUnlockLoading(false);
     }
-    return map;
-  }, [messages, user?.id]);
+  };
 
   const pinnedMessages = useMemo(
     () => messages.filter((m) => m.isPinned && !m.isDeletedForEveryone),
@@ -1470,6 +1549,58 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
           </button>
         </div>
 
+        {lockedMessageIds.length > 0 && (
+          <div className="max-w-xl mx-auto mb-3 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3.5 py-2.5 text-xs text-wa-text-primary">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="text-[11.5px] text-wa-text-secondary">
+                  {lockedMessageIds.length} message{lockedMessageIds.length > 1 ? 's/files were' : '/file was'} encrypted on an earlier login.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => triggerLiveKeySync(true)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-wa-green/20 text-wa-green hover:bg-wa-green/30 font-medium text-[11px] transition-colors"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  Sync keys
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowUnlockBackup((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-wa-bg-panel border border-wa-border text-wa-text-primary hover:bg-wa-bg-hover font-medium text-[11px] transition-colors"
+                >
+                  <KeyRound className="w-3 h-3" />
+                  Unlock backup
+                </button>
+              </div>
+            </div>
+            {syncNotice && (
+              <p className="mt-1.5 text-[11px] text-wa-green">{syncNotice}</p>
+            )}
+            {showUnlockBackup && (
+              <form onSubmit={handleUnlockBackup} className="mt-2.5 flex items-center gap-2">
+                <input
+                  type="password"
+                  value={unlockPassword}
+                  onChange={(e) => setUnlockPassword(e.target.value)}
+                  placeholder="Enter account password to unlock key backup..."
+                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-wa-bg-panel border border-wa-border text-xs text-wa-text-primary focus:outline-none focus:border-wa-green"
+                />
+                <button
+                  type="submit"
+                  disabled={unlockLoading || !unlockPassword.trim()}
+                  className="px-3 py-1.5 rounded-lg bg-wa-green text-black font-semibold text-[11px] disabled:opacity-50"
+                >
+                  {unlockLoading ? 'Unlocking...' : 'Unlock'}
+                </button>
+              </form>
+            )}
+          </div>
+        )}
+
         {filteredMessages.length === 0 ? (
           <div className="flex justify-center my-6 select-none">
             <div className="bg-wa-bg-header text-wa-text-secondary text-xs px-4 py-2 rounded-full border border-wa-border text-center">
@@ -1560,6 +1691,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
                           apiBaseUrl={apiBaseUrl}
                           isMe={isMe}
                           onOpenViewer={() => openMediaViewerById(att.id || `${m.id}_att`)}
+                          onRequestKeySync={() => triggerLiveKeySync(true)}
                         />
                       ))}
                     </div>

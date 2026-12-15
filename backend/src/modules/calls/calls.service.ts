@@ -112,6 +112,18 @@ export class CallsService {
       throw new Error('Cannot call this user');
     }
 
+    // Expire stale un-answered ringing calls older than 90s before starting a new call
+    await prisma.callRecord
+      .updateMany({
+        where: {
+          OR: [{ callerId }, { recipientId: callerId }],
+          status: { in: [CallStatus.INITIATING, CallStatus.RINGING] },
+          createdAt: { lt: new Date(Date.now() - 90 * 1000) },
+        },
+        data: { status: CallStatus.MISSED, endedAt: new Date() },
+      })
+      .catch(() => {});
+
     const { call, callerName } = await prisma.$transaction(async (tx) => {
       const session = await tx.callSession.create({
         data: {
@@ -970,6 +982,10 @@ export class CallsService {
         action === 'ACCEPT' ? SOCKET_EVENTS.CALL_ACCEPT : SOCKET_EVENTS.CALL_REJECT,
         { callId, userId }
       );
+      if (action === 'REJECT') {
+        // Also dismiss incoming ringing banner on the recipient's other active devices
+        socketServer.emitToUser(userId, SOCKET_EVENTS.CALL_REJECT, { callId, userId });
+      }
     }
 
     return updated;

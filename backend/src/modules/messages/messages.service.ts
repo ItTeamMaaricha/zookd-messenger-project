@@ -590,6 +590,87 @@ export class MessagesService {
         : null,
     };
   }
+
+  async syncEnvelopes(
+    actorUserId: string,
+    conversationId: string,
+    envelopes: {
+      messageId: string;
+      recipientUserId: string;
+      recipientDeviceId: string;
+      ciphertext: string;
+      nonce: string;
+      dhPublicKey?: string | null;
+      pn?: number | null;
+      n?: number | null;
+      x3dhHeader?: any;
+      senderKeyId?: number | null;
+      senderKeyIteration?: number | null;
+      senderKeySignature?: string | null;
+      senderDeviceId?: string | null;
+    }[]
+  ) {
+    const participant = await prisma.conversationParticipant.findUnique({
+      where: { conversationId_userId: { conversationId, userId: actorUserId } },
+    });
+    if (!participant) {
+      throw new Error('Access denied to conversation');
+    }
+
+    const messageIds = Array.from(new Set(envelopes.map((e) => e.messageId)));
+    const validMessages = await prisma.message.findMany({
+      where: {
+        id: { in: messageIds },
+        conversationId,
+        isEncrypted: true,
+        isDeletedForEveryone: false,
+      },
+      select: { id: true },
+    });
+    const validMsgSet = new Set(validMessages.map((m) => m.id));
+
+    const participants = await prisma.conversationParticipant.findMany({
+      where: { conversationId },
+      select: { userId: true },
+    });
+    const participantSet = new Set(participants.map((p) => p.userId));
+
+    const rows = envelopes
+      .filter((e) => validMsgSet.has(e.messageId) && participantSet.has(e.recipientUserId))
+      .map((e) => ({
+        messageId: e.messageId,
+        recipientUserId: e.recipientUserId,
+        recipientDeviceId: e.recipientDeviceId,
+        ciphertext: e.ciphertext,
+        nonce: e.nonce,
+        dhPublicKey: e.dhPublicKey || null,
+        pn: e.pn ?? null,
+        n: e.n ?? null,
+        x3dhHeader:
+          e.senderDeviceId && e.x3dhHeader && typeof e.x3dhHeader === 'object'
+            ? { ...e.x3dhHeader, syncSenderDeviceId: e.senderDeviceId }
+            : e.x3dhHeader ?? undefined,
+        senderKeyId: e.senderKeyId ?? null,
+        senderKeyIteration: e.senderKeyIteration ?? null,
+        senderKeySignature: e.senderKeySignature || null,
+      }));
+
+    if (rows.length === 0) {
+      return { syncedCount: 0, messageIds: [], targetUserIds: [], targetDeviceIds: [] };
+    }
+
+    const result = await prisma.encryptedMessageEnvelope.createMany({
+      data: rows,
+      skipDuplicates: true,
+    });
+
+    return {
+      syncedCount: result.count,
+      messageIds: Array.from(new Set(rows.map((r) => r.messageId))),
+      targetUserIds: Array.from(new Set(rows.map((r) => r.recipientUserId))),
+      targetDeviceIds: Array.from(new Set(rows.map((r) => r.recipientDeviceId))),
+    };
+  }
 }
 
 export const messagesService = new MessagesService();

@@ -13,7 +13,11 @@ import {
   senderKeyDecrypt,
   encryptAttachmentBytes,
   decryptAttachmentBytes,
+  encryptE2eeKeyBackup,
+  decryptE2eeKeyBackup,
+  buildSelfRemoteBundle,
   RemotePreKeyBundle,
+  E2eeKeyBackupPayload,
 } from '@messenger/shared';
 
 describe('E2EE Cryptographic Engine (X3DH + Double Ratchet + Sender Keys + AES-GCM Media)', () => {
@@ -134,5 +138,90 @@ describe('E2EE Cryptographic Engine (X3DH + Double Ratchet + Sender Keys + AES-G
     expect(() =>
       decryptAttachmentBytes(tampered, enc.mediaKeyB64, enc.ivB64, enc.ciphertextSha256B64)
     ).toThrow(/SHA-256 integrity check failed/);
+  });
+
+  it('encrypts and restores zero-knowledge E2EE key backup vaults with password verification', () => {
+    const aliceOld = generateDeviceKeyBundle('alice_old_web', 5, 1);
+    const payload: E2eeKeyBackupPayload = {
+      v: 1,
+      updatedAt: new Date().toISOString(),
+      primaryBundle: aliceOld,
+      archivedBundles: [],
+      senderKeys: {},
+      decryptedMessages: {
+        'msg-1': {
+          text: 'Check this encrypted photo',
+          media: { url: '/uploads/a.enc', mediaKeyB64: 'abc', ivB64: 'def', fileName: 'photo.jpg' },
+        },
+      },
+    };
+
+    const { envelope } = encryptE2eeKeyBackup(payload, 'StrongPass123!');
+    expect(envelope.encryptedKeyBackup).not.toContain('alice_old_web');
+    expect(envelope.encryptedKeyBackup).not.toContain('photo.jpg');
+
+    const restored = decryptE2eeKeyBackup(
+      envelope.encryptedKeyBackup,
+      envelope.keyBackupSalt,
+      envelope.keyBackupNonce,
+      'StrongPass123!'
+    );
+    expect(restored.payload.primaryBundle.deviceId).toBe('alice_old_web');
+    expect(restored.payload.decryptedMessages?.['msg-1']?.media?.fileName).toBe('photo.jpg');
+
+    expect(() =>
+      decryptE2eeKeyBackup(
+        envelope.encryptedKeyBackup,
+        envelope.keyBackupSalt,
+        envelope.keyBackupNonce,
+        'WrongPass!'
+      )
+    ).toThrow();
+  });
+
+  it('creates stateless X3DH self-envelopes and recovers when peer resets X3DH session', () => {
+    const alice = generateDeviceKeyBundle('alice_dev_self', 2, 1);
+    const selfRemote = buildSelfRemoteBundle(alice, 'user-alice');
+    expect(selfRemote.oneTimePreKey).toBeNull();
+
+    const selfInit = initX3dhSession(alice, selfRemote);
+    const selfAad = 'conv_1:alice_dev_self:alice_dev_self';
+    const selfEnc = ratchetEncrypt(selfInit.session, JSON.stringify({ v: 1, text: 'My own sent file' }), selfAad);
+
+    const selfRecv = acceptX3dhSession(alice, alice.deviceId, selfEnc.header.x3dh!);
+    const selfDec = ratchetDecrypt(selfRecv, selfEnc.header, selfEnc.ciphertextB64, selfEnc.nonceB64, selfAad);
+    expect(JSON.parse(selfDec.plaintext).text).toBe('My own sent file');
+
+    // Peer session reset recovery: Bob already had an older session with Alice, then Alice re-inits X3DH
+    const bob = generateDeviceKeyBundle('bob_dev_2', 5, 1);
+    const bobRemote: RemotePreKeyBundle = buildSelfRemoteBundle(bob, 'user-bob');
+    const firstAlice = initX3dhSession(alice, bobRemote);
+    const aadAB = `conv_2:${alice.deviceId}:${bob.deviceId}`;
+    const firstMsg = ratchetEncrypt(firstAlice.session, 'Old msg', aadAB);
+    const bobOldSess = ratchetDecrypt(
+      acceptX3dhSession(bob, alice.deviceId, firstMsg.header.x3dh!),
+      firstMsg.header,
+      firstMsg.ciphertextB64,
+      firstMsg.nonceB64,
+      aadAB
+    ).session;
+
+    // Alice clears storage and creates new identity/X3DH session
+    const aliceResetInit = initX3dhSession(alice, bobRemote);
+    const resetMsg = ratchetEncrypt(aliceResetInit.session, 'After reset msg', aadAB);
+
+    // Old session fails, fallback acceptX3dhSession succeeds
+    expect(() =>
+      ratchetDecrypt(bobOldSess, resetMsg.header, resetMsg.ciphertextB64, resetMsg.nonceB64, aadAB)
+    ).toThrow();
+    const bobRecovered = acceptX3dhSession(bob, alice.deviceId, resetMsg.header.x3dh!);
+    const recoveredDec = ratchetDecrypt(
+      bobRecovered,
+      resetMsg.header,
+      resetMsg.ciphertextB64,
+      resetMsg.nonceB64,
+      aadAB
+    );
+    expect(recoveredDec.plaintext).toBe('After reset msg');
   });
 });

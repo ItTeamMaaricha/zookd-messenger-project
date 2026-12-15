@@ -317,4 +317,33 @@ describe('Notifications & Authoritative Call Sync Services', () => {
     expect(active?.status).toBe(CallStatus.RINGING);
     expect(active?.e2eeKeySalt).toBe('invite-salt');
   });
+
+  it('expires stale ringing calls before initiating a new call', async () => {
+    vi.spyOn(prisma.friendship, 'findFirst').mockResolvedValueOnce({ id: 'fr-1' } as any);
+    vi.spyOn(prisma.blockedUser, 'findFirst').mockResolvedValueOnce(null);
+    const expireSpy = vi.spyOn(prisma.callRecord, 'updateMany').mockResolvedValueOnce({ count: 1 });
+    vi.spyOn(prisma, '$transaction').mockResolvedValueOnce({
+      call: {
+        id: 'new-call-1',
+        callerId: 'u1',
+        recipientId: 'u2',
+        conversationId: 'conv-1',
+        callSessionId: 'sess-new',
+        mode: 'P2P',
+        roomName: null,
+        status: CallStatus.INITIATING,
+        createdAt: new Date(),
+        caller: { id: 'u1', profile: { displayName: 'Alice', avatarUrl: null } },
+        recipient: { id: 'u2', profile: { displayName: 'Bob', avatarUrl: null } },
+      },
+      callerName: 'Alice',
+    } as any);
+    vi.spyOn(notificationsService, 'notifyIncomingCall').mockResolvedValueOnce(undefined);
+
+    const created = await callsService.initiateCall('u1', 'u2', 'conv-1');
+
+    expect(expireSpy).toHaveBeenCalled();
+    expect(created.id).toBe('new-call-1');
+    expect(created.status).toBe(CallStatus.INITIATING);
+  });
 });

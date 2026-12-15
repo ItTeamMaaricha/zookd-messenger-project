@@ -161,6 +161,33 @@ export class MessagesController {
       res.status(400).json({ success: false, message: err.message });
     }
   }
+
+  async syncEnvelopes(req: Request, res: Response): Promise<void> {
+    try {
+      const { conversationId, envelopes } = req.body;
+      const result = await messagesService.syncEnvelopes(req.user!.id, conversationId, envelopes);
+      const socketServer = SocketServer.getInstance();
+      if (socketServer && result.syncedCount > 0) {
+        for (const uid of result.targetUserIds) {
+          socketServer.emitToUser(uid, SOCKET_EVENTS.E2EE_KEY_SYNC_FULFILLED, {
+            conversationId,
+            messageIds: result.messageIds,
+            targetDeviceIds: result.targetDeviceIds,
+          });
+        }
+      }
+      res.status(200).json({
+        success: true,
+        data: {
+          syncedCount: result.syncedCount,
+          messageIds: result.messageIds,
+          targetDeviceIds: result.targetDeviceIds,
+        },
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
 }
 
 export const messagesController = new MessagesController();

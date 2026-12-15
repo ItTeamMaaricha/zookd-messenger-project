@@ -58,6 +58,7 @@ export default function CallScreen() {
 
   const {
     activeCall,
+    isMinimized,
     muted,
     peerMuted,
     speaker,
@@ -85,6 +86,15 @@ export default function CallScreen() {
   const allowExitRef = useRef(false);
   const sawActiveForIdRef = useRef(false);
   const hasNavigatedOutRef = useRef(false);
+  const initializedCallIdRef = useRef<string | null>(null);
+  const activeCallRef = useRef(activeCall);
+  activeCallRef.current = activeCall;
+  const isMinimizedRef = useRef(isMinimized);
+  isMinimizedRef.current = isMinimized;
+  const showAddModalRef = useRef(showAddModal);
+  showAddModalRef.current = showAddModal;
+  const minimizeCallRef = useRef(minimizeCall);
+  minimizeCallRef.current = minimizeCall;
 
   const navigateOut = useCallback(() => {
     if (hasNavigatedOutRef.current) return;
@@ -98,9 +108,13 @@ export default function CallScreen() {
   }, [router]);
 
   const handleMinimize = useCallback(() => {
-    minimizeCall();
+    allowExitRef.current = true;
+    minimizeCallRef.current();
     navigateOut();
-  }, [minimizeCall, navigateOut]);
+  }, [navigateOut]);
+
+  const handleMinimizeRef = useRef(handleMinimize);
+  handleMinimizeRef.current = handleMinimize;
 
   const handleEndCall = useCallback(() => {
     allowExitRef.current = true;
@@ -116,7 +130,11 @@ export default function CallScreen() {
   }, [setCallScreenVisible]);
 
   useEffect(() => {
-    if (!id) return;
+    if (!id || initializedCallIdRef.current === id) return;
+    initializedCallIdRef.current = id;
+    sawActiveForIdRef.current = false;
+    hasNavigatedOutRef.current = false;
+    allowExitRef.current = false;
     void ensureCallFromScreen({
       callId: id,
       recipientId,
@@ -143,28 +161,33 @@ export default function CallScreen() {
   // Intercept Android Hardware Back -> Minimize instead of cutting the call
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (showAddModal) {
+      if (showAddModalRef.current) {
         setShowAddModal(false);
         return true;
       }
-      if (activeCall && activeCall.callId === id) {
-        handleMinimize();
+      if (activeCallRef.current && activeCallRef.current.callId === id) {
+        handleMinimizeRef.current();
         return true;
       }
       return false;
     });
     return () => sub.remove();
-  }, [activeCall, id, showAddModal, handleMinimize]);
+  }, [id]);
 
   // Intercept iOS swipe-back / stack back -> minimize call seamlessly instead of terminating
   useEffect(() => {
     const unsub = navigation.addListener('beforeRemove', () => {
-      if (!allowExitRef.current && activeCall && activeCall.callId === id) {
-        minimizeCall();
+      if (
+        !allowExitRef.current &&
+        !isMinimizedRef.current &&
+        activeCallRef.current &&
+        activeCallRef.current.callId === id
+      ) {
+        minimizeCallRef.current();
       }
     });
     return unsub;
-  }, [navigation, activeCall, id, minimizeCall]);
+  }, [navigation, id]);
 
   const openAddPersonModal = async () => {
     setShowAddModal(true);

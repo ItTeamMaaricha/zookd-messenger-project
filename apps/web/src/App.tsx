@@ -387,6 +387,15 @@ export const App: React.FC = () => {
       }
     );
 
+    const unKeySyncFulfilled = socket.on(
+      SOCKET_EVENTS.E2EE_KEY_SYNC_FULFILLED,
+      (payload: { conversationId: string }) => {
+        if (payload?.conversationId && payload.conversationId === activeConversationId) {
+          loadMessages(activeConversationId);
+        }
+      }
+    );
+
     return () => {
       unNew();
       unEdit();
@@ -399,6 +408,7 @@ export const App: React.FC = () => {
       unOffline();
       unConvDeleted();
       unPrefsUpdated();
+      unKeySyncFulfilled();
     };
   }, [socket, activeConversationId, user?.id]);
 
@@ -797,6 +807,11 @@ export const App: React.FC = () => {
           onPinMessage={handlePinMessage}
           onStarMessage={handleStarMessage}
           onForwardMessage={handleForwardMessage}
+          onRefreshMessages={() => {
+            if (activeConversationId) {
+              loadMessages(activeConversationId);
+            }
+          }}
           onRelationshipChanged={() => {
             scheduleLoadConversations();
             refreshUser();

@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useEffect, useState, useRef } from 'react';
+import React, { createContext, useContext, useEffect, useState, useRef, useMemo } from 'react';
 import { Room, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
 import { MessengerSocketManager } from '@messenger/api-client';
 import { SOCKET_EVENTS, CallRecord, CallMode, CallStatus } from '@messenger/shared';
 import { useAuth } from './AuthContext';
+import { webE2ee } from '../lib/e2eeClient';
 
 export interface ActiveCallParticipant {
   userId: string;
@@ -79,6 +80,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const statsIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const callStartedAtRef = useRef<number | null>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const creatingOfferForCallRef = useRef<string | null>(null);
+  const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -124,6 +129,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       remoteAudioRef.current.srcObject = null;
     }
     pendingIceRef.current = [];
+    pendingOfferRef.current = null;
+    creatingOfferForCallRef.current = null;
   };
 
   const cleanupCall = () => {
@@ -152,6 +159,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const createPeerConnection = async (callId: string, targetUserId: string) => {
+    if (peerConnectionRef.current && peerConnectionRef.current.signalingState !== 'closed') {
+      return peerConnectionRef.current;
+    }
+
     let iceServers: RTCIceServer[] = [
       { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
     ];
@@ -178,7 +189,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       refreshAudioDevices();
     } catch (mediaErr: any) {
-      setCallNotice('Microphone access unavailable; call audio transmit disabled.');
+      setCallNotice('Microphone access unavailable; listen-only audio mode enabled.');
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch {}
       console.warn('Microphone capture warning:', mediaErr);
     }
 
@@ -189,9 +203,25 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     };
 
     pc.ontrack = (event) => {
-      if (remoteAudioRef.current && event.streams[0]) {
-        remoteAudioRef.current.srcObject = event.streams[0];
+      const remoteStream =
+        event.streams && event.streams[0]
+          ? event.streams[0]
+          : new MediaStream([event.track]);
+      if (remoteAudioRef.current) {
+        remoteAudioRef.current.srcObject = remoteStream;
         remoteAudioRef.current.play().catch(() => {});
+      }
+      if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'connected') {
+        setNetworkQuality('GOOD');
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      } else if (pc.connectionState === 'failed') {
+        setNetworkQuality('POOR');
       }
     };
 
@@ -334,7 +364,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   useEffect(() => {
-    if (!user) {
+    const userId = user?.id;
+    if (!userId) {
+      cleanupCall();
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
@@ -352,6 +384,45 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     socketRef.current = socketManager;
     setSocket(socketManager);
 
+    const startOfferAsCaller = async (callId: string, responderId: string) => {
+      if (creatingOfferForCallRef.current === callId || peerConnectionRef.current?.localDescription) {
+        return;
+      }
+      creatingOfferForCallRef.current = callId;
+      try {
+        const pc = await createPeerConnection(callId, responderId);
+        if (!pc.localDescription) {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          socketManager.sendCallOffer(callId, responderId, offer);
+        }
+      } catch (err: any) {
+        creatingOfferForCallRef.current = null;
+        setCallNotice(err?.message || 'Failed to establish WebRTC audio offer');
+      }
+    };
+
+    const handleIncomingOffer = async (callId: string, callerId: string, payload: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || cur.id !== callId) {
+        // Queue offer if user is still completing acceptCall UI transition
+        pendingOfferRef.current = { callId, callerId, payload };
+        return;
+      }
+      const pc = peerConnectionRef.current || (await createPeerConnection(callId, callerId));
+      await pc.setRemoteDescription(new RTCSessionDescription(payload));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      socketManager.sendCallAnswer(callId, callerId, answer);
+
+      for (const cand of pendingIceRef.current) {
+        await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+      }
+      pendingIceRef.current = [];
+      if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+    };
+
     const syncActiveCall = () => {
       api
         .getActiveCall()
@@ -359,11 +430,23 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           const serverCall = res.data;
           if (activeCallRef.current && (!serverCall || serverCall.id !== activeCallRef.current.id)) {
             cleanupCall();
+            return;
+          }
+          if (
+            activeCallRef.current &&
+            serverCall &&
+            serverCall.id === activeCallRef.current.id &&
+            serverCall.status === CallStatus.CONNECTED &&
+            serverCall.callerId === userId &&
+            !peerConnectionRef.current?.localDescription
+          ) {
+            void startOfferAsCaller(serverCall.id, serverCall.recipientId);
           }
           if (
             !activeCallRef.current &&
-            serverCall?.status === CallStatus.RINGING &&
-            serverCall.recipientId === user.id
+            serverCall &&
+            (serverCall.status === CallStatus.RINGING || serverCall.status === CallStatus.INITIATING) &&
+            serverCall.recipientId === userId
           ) {
             setIncomingCall({
               callId: serverCall.id,
@@ -390,6 +473,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, async () => {
       alert('Your account has been permanently deleted.');
       await logout();
+    });
+
+    socketManager.on(SOCKET_EVENTS.E2EE_KEY_SYNC_REQUEST, (req: any) => {
+      if (!req?.conversationId || !req?.targetBundle || !Array.isArray(req?.messageIds)) return;
+      webE2ee.fulfillKeySyncRequest(api, userId, req).catch(() => {});
     });
 
     // 1-on-1 incoming call
@@ -471,28 +559,15 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!cur || cur.id !== callId) return;
 
       setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTING } : null));
-      try {
-        const pc = await createPeerConnection(callId, responderId);
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        socketManager.sendCallOffer(callId, responderId, offer);
-      } catch (err: any) {
-        setCallNotice(err.message || 'Failed to establish WebRTC audio offer');
+      const targetId = responderId || cur.recipientId;
+      if (targetId) {
+        await startOfferAsCaller(callId, targetId);
       }
     });
 
     socketManager.on(SOCKET_EVENTS.CALL_OFFER, async ({ callId, callerId, payload }: any) => {
       try {
-        const pc = peerConnectionRef.current || (await createPeerConnection(callId, callerId));
-        await pc.setRemoteDescription(new RTCSessionDescription(payload));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        socketManager.sendCallAnswer(callId, callerId, answer);
-
-        for (const cand of pendingIceRef.current) {
-          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-        }
-        pendingIceRef.current = [];
+        await handleIncomingOffer(callId, callerId, payload);
       } catch (err) {
         console.warn('Error handling WebRTC offer:', err);
       }
@@ -506,6 +581,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             await peerConnectionRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
           }
           pendingIceRef.current = [];
+          if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+          setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
         }
       } catch (err) {
         console.warn('Error handling WebRTC answer:', err);
@@ -544,7 +621,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       cleanupCall();
       socketManager.disconnect();
     };
-  }, [user]);
+  }, [user?.id]);
 
   const initiateAudioCall = async (recipientId: string, conversationId?: string) => {
     if (!socketRef.current) return;
@@ -609,24 +686,26 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const acceptCall = async () => {
-    if (!incomingCall || !socketRef.current) return;
-    const invite = incomingCall;
+    const invite = incomingCallRef.current || incomingCall;
+    if (!invite) return;
     setIncomingCall(null);
 
     if (invite.isGroupInvite) {
       try {
         setCallMode(CallMode.SFU_GROUP);
-        setActiveCall({
+        const groupCall: CallRecord = {
           id: invite.callId,
           callerId: invite.inviterId,
-          recipientId: user?.id || '',
+          recipientId: userRef.current?.id || '',
           conversationId: invite.conversationId,
           callSessionId: invite.callSessionId,
           mode: CallMode.SFU_GROUP,
           roomName: invite.roomName,
           status: CallStatus.CONNECTING,
           createdAt: new Date().toISOString(),
-        });
+        };
+        activeCallRef.current = groupCall;
+        setActiveCall(groupCall);
         await connectToLiveKitRoom(invite.callId, invite.e2eeKeySalt);
       } catch (err: any) {
         setCallNotice(err.message || 'Unable to join SFU group call');
@@ -635,14 +714,44 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const record = invite.callRecord!;
+    const record: CallRecord = invite.callRecord || {
+      id: invite.callId,
+      callerId: invite.inviterId,
+      recipientId: userRef.current?.id || '',
+      conversationId: invite.conversationId || null,
+      callSessionId: invite.callSessionId || null,
+      mode: CallMode.P2P,
+      status: CallStatus.CONNECTING,
+      createdAt: new Date().toISOString(),
+    };
+    const nextActive: CallRecord = { ...record, status: CallStatus.CONNECTING };
     setCallMode(CallMode.P2P);
-    setActiveCall({ ...record, status: CallStatus.CONNECTING });
+    activeCallRef.current = nextActive;
+    setActiveCall(nextActive);
+
     try {
+      const pc = await createPeerConnection(record.id, record.callerId);
       const response = await api.respondToCall(record.id, 'ACCEPT');
-      if (response.success) return;
-      cleanupCall();
-      setCallNotice(response.message || 'This call is no longer available');
+      if (!response.success) {
+        cleanupCall();
+        setCallNotice(response.message || 'This call is no longer available');
+        return;
+      }
+      // Process any offer that arrived while microphone / response was initializing
+      const queuedOffer = pendingOfferRef.current;
+      if (queuedOffer && queuedOffer.callId === record.id) {
+        pendingOfferRef.current = null;
+        await pc.setRemoteDescription(new RTCSessionDescription(queuedOffer.payload));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socketRef.current?.sendCallAnswer(record.id, queuedOffer.callerId, answer);
+        for (const cand of pendingIceRef.current) {
+          await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
+        }
+        pendingIceRef.current = [];
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      }
     } catch (err: any) {
       cleanupCall();
       setCallNotice(err?.message || 'Unable to accept this call');
@@ -721,34 +830,50 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   };
 
+  const contextValue = useMemo(
+    () => ({
+      socket,
+      isConnected,
+      activeCall,
+      incomingCall,
+      callMode,
+      isMuted,
+      networkQuality,
+      sfuParticipants,
+      audioDevices,
+      selectedSinkId,
+      callNotice,
+      isCallMinimized,
+      initiateAudioCall,
+      initiateGroupAudioCall,
+      escalateCallToGroup,
+      acceptCall,
+      rejectCall,
+      endCall,
+      minimizeCall: () => setIsCallMinimized(true),
+      restoreCall: () => setIsCallMinimized(false),
+      toggleMute,
+      selectAudioOutput,
+      clearCallNotice: () => setCallNotice(null),
+    }),
+    [
+      socket,
+      isConnected,
+      activeCall,
+      incomingCall,
+      callMode,
+      isMuted,
+      networkQuality,
+      sfuParticipants,
+      audioDevices,
+      selectedSinkId,
+      callNotice,
+      isCallMinimized,
+    ]
+  );
+
   return (
-    <SocketContext.Provider
-      value={{
-        socket,
-        isConnected,
-        activeCall,
-        incomingCall,
-        callMode,
-        isMuted,
-        networkQuality,
-        sfuParticipants,
-        audioDevices,
-        selectedSinkId,
-        callNotice,
-        isCallMinimized,
-        initiateAudioCall,
-        initiateGroupAudioCall,
-        escalateCallToGroup,
-        acceptCall,
-        rejectCall,
-        endCall,
-        minimizeCall: () => setIsCallMinimized(true),
-        restoreCall: () => setIsCallMinimized(false),
-        toggleMute,
-        selectAudioOutput,
-        clearCallNotice: () => setCallNotice(null),
-      }}
-    >
+    <SocketContext.Provider value={contextValue}>
       {children}
     </SocketContext.Provider>
   );

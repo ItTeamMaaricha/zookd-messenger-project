@@ -9,9 +9,11 @@ import {
   SenderKeyDistributionPayload,
   E2eeEnvelopePayload,
   DecryptedMediaPointer,
+  E2eeKeyBackupPayload,
   Message,
   ConversationType,
   generateDeviceKeyBundle,
+  generateOneTimePreKeys,
   initX3dhSession,
   acceptX3dhSession,
   ratchetEncrypt,
@@ -23,6 +25,10 @@ import {
   encryptAttachmentBytes,
   decryptAttachmentBytes,
   computeSafetyNumber,
+  buildSelfRemoteBundle,
+  deriveBackupVaultKey,
+  encryptE2eeKeyBackupWithKey,
+  decryptE2eeKeyBackup,
 } from '@messenger/shared';
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -37,7 +43,10 @@ import { MessengerApiClient } from '@messenger/api-client';
 
 const DEVICE_ID_KEY = 'zookd_mobile_device_id';
 const BUNDLE_KEY_PREFIX = 'zookd_mobile_bundle_';
+const ARCHIVED_BUNDLES_PREFIX = 'zookd_mobile_archived_';
+const VAULT_KEY_PREFIX = 'zookd_mobile_vault_';
 const SESSIONS_KEY_PREFIX = 'zookd_mobile_sessions_';
+const ARCHIVED_SESSIONS_PREFIX = 'zookd_mobile_arch_sess_';
 const LOCAL_SK_PREFIX = 'zookd_mobile_local_sk_';
 const REMOTE_SK_PREFIX = 'zookd_mobile_remote_sk_';
 const CACHE_KEY_PREFIX = 'zookd_mobile_msg_payload_cache_';
@@ -45,7 +54,7 @@ const CONV_INDEX_KEY_PREFIX = 'zookd_mobile_conv_index_';
 
 const SECURE_STORE_CHUNK_SIZE = 1800;
 const memJsonCache = new Map<string, any>();
-const MAX_DECRYPTED_CACHE_ENTRIES = 150;
+const MAX_DECRYPTED_CACHE_ENTRIES = 400;
 
 async function getStorageItem(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
@@ -137,9 +146,42 @@ export interface MobilePickedFile {
 
 export class MobileE2eeManager {
   private decryptedUriCache = new Map<string, string>();
+  private registeredSessionSet = new Set<string>();
+  private boundApi: MessengerApiClient | null = null;
+  private vaultSyncTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
-  async ensureDeviceRegistered(api: MessengerApiClient, userId: string): Promise<LocalDeviceKeyBundle> {
+  private async getArchivedBundles(userId: string): Promise<LocalDeviceKeyBundle[]> {
+    return getSecureJson<LocalDeviceKeyBundle[]>(`${ARCHIVED_BUNDLES_PREFIX}${userId}`, []);
+  }
+
+  private async saveArchivedBundles(userId: string, bundles: LocalDeviceKeyBundle[]): Promise<void> {
+    const seen = new Set<string>();
+    const deduped: LocalDeviceKeyBundle[] = [];
+    for (const b of bundles) {
+      if (b?.deviceId && !seen.has(b.deviceId)) {
+        seen.add(b.deviceId);
+        deduped.push(b);
+      }
+    }
+    await setSecureJson(`${ARCHIVED_BUNDLES_PREFIX}${userId}`, deduped.slice(0, 15));
+  }
+
+  async hasVaultKey(userId: string): Promise<boolean> {
+    const vk = await getSecureJson<{ vaultKeyB64: string; saltB64: string } | null>(
+      `${VAULT_KEY_PREFIX}${userId}`,
+      null
+    );
+    return Boolean(vk?.vaultKeyB64 && vk?.saltB64);
+  }
+
+  async ensureDeviceRegistered(
+    api: MessengerApiClient,
+    userId: string,
+    force = false
+  ): Promise<LocalDeviceKeyBundle> {
+    this.boundApi = api;
     let bundle = await getSecureJson<LocalDeviceKeyBundle | null>(`${BUNDLE_KEY_PREFIX}${userId}`, null);
+    let createdNew = false;
     if (!bundle) {
       let deviceId = await getStorageItem(`${DEVICE_ID_KEY}_${userId}`);
       if (!deviceId) {
@@ -148,27 +190,189 @@ export class MobileE2eeManager {
       }
       bundle = generateDeviceKeyBundle(deviceId, 20, 1);
       await setSecureJson(`${BUNDLE_KEY_PREFIX}${userId}`, bundle);
+      createdNew = true;
     }
 
-    await api.registerDevice({
-      deviceId: bundle.deviceId,
-      deviceName:
-        Platform.OS === 'web'
-          ? 'Mobile Web Preview'
-          : Platform.OS === 'ios'
-          ? 'iOS Device'
-          : 'Android Device',
-      platform: Platform.OS === 'web' ? 'web' : Platform.OS === 'ios' ? 'ios' : 'android',
-      registrationId: bundle.registrationId,
-      identityDhPublicKey: bundle.identityDhPublicKeyB64,
-      identitySigningPublicKey: bundle.identitySigningPublicKeyB64,
-      signedPreKeyId: bundle.signedPreKeyId,
-      signedPreKeyPublic: bundle.signedPreKeyPublicB64,
-      signedPreKeySignature: bundle.signedPreKeySignatureB64,
-      oneTimePreKeys: bundle.oneTimePreKeys.map((k) => ({ keyId: k.keyId, publicKey: k.publicKeyB64 })),
-    });
+    const sessionKey = `${userId}:${bundle.deviceId}`;
+    if (force || createdNew || !this.registeredSessionSet.has(sessionKey)) {
+      const regRes = await api.registerDevice({
+        deviceId: bundle.deviceId,
+        deviceName:
+          Platform.OS === 'web'
+            ? 'Mobile Web Preview'
+            : Platform.OS === 'ios'
+            ? 'iOS Device'
+            : 'Android Device',
+        platform: Platform.OS === 'web' ? 'web' : Platform.OS === 'ios' ? 'ios' : 'android',
+        registrationId: bundle.registrationId,
+        identityDhPublicKey: bundle.identityDhPublicKeyB64,
+        identitySigningPublicKey: bundle.identitySigningPublicKeyB64,
+        signedPreKeyId: bundle.signedPreKeyId,
+        signedPreKeyPublic: bundle.signedPreKeyPublicB64,
+        signedPreKeySignature: bundle.signedPreKeySignatureB64,
+        oneTimePreKeys: bundle.oneTimePreKeys.map((k) => ({ keyId: k.keyId, publicKey: k.publicKeyB64 })),
+      });
+      this.registeredSessionSet.add(sessionKey);
+
+      const availableCount = regRes?.data?.availablePreKeysCount;
+      if (typeof availableCount === 'number' && availableCount < 5) {
+        const maxExistingId = bundle.oneTimePreKeys.reduce((m, k) => Math.max(m, k.keyId), 0);
+        const freshOtks = generateOneTimePreKeys(maxExistingId + 1, 20);
+        bundle = {
+          ...bundle,
+          oneTimePreKeys: [...bundle.oneTimePreKeys, ...freshOtks].slice(-60),
+        };
+        await setSecureJson(`${BUNDLE_KEY_PREFIX}${userId}`, bundle);
+        await api
+          .replenishPreKeys(bundle.deviceId, {
+            oneTimePreKeys: freshOtks.map((k) => ({ keyId: k.keyId, publicKey: k.publicKeyB64 })),
+          })
+          .catch(() => {});
+        this.scheduleVaultSync(api, userId);
+      }
+    }
 
     return bundle;
+  }
+
+  async restoreOrSyncWithPassword(
+    api: MessengerApiClient,
+    userId: string,
+    password: string
+  ): Promise<{ restoredCount: number }> {
+    this.boundApi = api;
+    let restoredCount = 0;
+    try {
+      const backupRes = await api.getKeyBackup();
+      const backup = backupRes?.data;
+
+      if (backup?.encryptedKeyBackup && backup.keyBackupSalt && backup.keyBackupNonce) {
+        try {
+          const { payload, vaultKeyB64 } = decryptE2eeKeyBackup(
+            backup.encryptedKeyBackup,
+            backup.keyBackupSalt,
+            backup.keyBackupNonce,
+            password
+          );
+          await setSecureJson(`${VAULT_KEY_PREFIX}${userId}`, {
+            vaultKeyB64,
+            saltB64: backup.keyBackupSalt,
+          });
+
+          const localBundle = await this.ensureDeviceRegistered(api, userId);
+          const importedBundles = [payload.primaryBundle, ...(payload.archivedBundles || [])].filter(
+            (b) => b && b.deviceId && b.deviceId !== localBundle.deviceId
+          );
+          const existingArchived = await this.getArchivedBundles(userId);
+          await this.saveArchivedBundles(userId, [...existingArchived, ...importedBundles]);
+
+          if (payload.senderKeys) {
+            const curLocalSk = await getSecureJson<Record<string, SenderKeyState>>(
+              `${LOCAL_SK_PREFIX}${userId}`,
+              {}
+            );
+            const mergedSk = { ...curLocalSk };
+            for (const [convId, byDev] of Object.entries(payload.senderKeys)) {
+              const firstKey = Object.values(byDev)[0];
+              if (firstKey && !mergedSk[convId]) {
+                mergedSk[convId] = firstKey;
+              }
+            }
+            await setSecureJson(`${LOCAL_SK_PREFIX}${userId}`, mergedSk);
+          }
+
+          if (payload.remoteSenderKeys) {
+            const curRemoteSk = await getSecureJson<Record<string, SenderKeyDistributionPayload>>(
+              `${REMOTE_SK_PREFIX}${userId}`,
+              {}
+            );
+            await setSecureJson(`${REMOTE_SK_PREFIX}${userId}`, {
+              ...payload.remoteSenderKeys,
+              ...curRemoteSk,
+            });
+          }
+
+          if (payload.decryptedMessages) {
+            const cacheKey = `${CACHE_KEY_PREFIX}${userId}`;
+            const cache = {
+              ...(await getSecureJson<Record<string, E2eeEnvelopePayload>>(cacheKey, {})),
+            };
+            for (const [msgKey, entry] of Object.entries(payload.decryptedMessages)) {
+              if (!cache[msgKey] && entry) {
+                cache[msgKey] = { v: 1, text: entry.text, media: entry.media ?? null };
+                restoredCount += 1;
+              }
+            }
+            await setSecureJson(cacheKey, cache);
+          }
+
+          await this.uploadVaultBackup(api, userId);
+          return { restoredCount: restoredCount + importedBundles.length };
+        } catch {
+          // Backup encrypted with an older password; re-anchor with new password below
+        }
+      }
+
+      await this.ensureDeviceRegistered(api, userId);
+      const { vaultKeyB64, saltB64 } = deriveBackupVaultKey(password);
+      await setSecureJson(`${VAULT_KEY_PREFIX}${userId}`, { vaultKeyB64, saltB64 });
+      await this.uploadVaultBackup(api, userId);
+    } catch {}
+    return { restoredCount };
+  }
+
+  private async uploadVaultBackup(api: MessengerApiClient, userId: string): Promise<void> {
+    const vk = await getSecureJson<{ vaultKeyB64: string; saltB64: string } | null>(
+      `${VAULT_KEY_PREFIX}${userId}`,
+      null
+    );
+    const localBundle = await getSecureJson<LocalDeviceKeyBundle | null>(`${BUNDLE_KEY_PREFIX}${userId}`, null);
+    if (!vk?.vaultKeyB64 || !vk?.saltB64 || !localBundle) return;
+
+    const localSk = await getSecureJson<Record<string, SenderKeyState>>(`${LOCAL_SK_PREFIX}${userId}`, {});
+    const senderKeysByConv: Record<string, Record<string, SenderKeyState>> = {};
+    for (const [convId, sk] of Object.entries(localSk)) {
+      senderKeysByConv[convId] = { [sk.senderDeviceId]: sk };
+    }
+
+    const cache = await getSecureJson<Record<string, E2eeEnvelopePayload>>(`${CACHE_KEY_PREFIX}${userId}`, {});
+    const decryptedMessages: E2eeKeyBackupPayload['decryptedMessages'] = {};
+    for (const [k, val] of Object.entries(cache).slice(-MAX_DECRYPTED_CACHE_ENTRIES)) {
+      if (val && typeof val.text === 'string') {
+        decryptedMessages[k] = {
+          text: val.text,
+          ...(val.media ? { media: val.media } : {}),
+        };
+      }
+    }
+
+    const payload: E2eeKeyBackupPayload = {
+      v: 1,
+      updatedAt: new Date().toISOString(),
+      primaryBundle: localBundle,
+      archivedBundles: await this.getArchivedBundles(userId),
+      senderKeys: senderKeysByConv,
+      remoteSenderKeys: await getSecureJson<Record<string, SenderKeyDistributionPayload>>(
+        `${REMOTE_SK_PREFIX}${userId}`,
+        {}
+      ),
+      decryptedMessages,
+    };
+
+    const envelope = encryptE2eeKeyBackupWithKey(payload, vk.vaultKeyB64, vk.saltB64);
+    await api.upsertKeyBackup(envelope);
+  }
+
+  scheduleVaultSync(api: MessengerApiClient, userId: string): void {
+    const prev = this.vaultSyncTimers.get(userId);
+    if (prev) clearTimeout(prev);
+    const timer = setTimeout(async () => {
+      this.vaultSyncTimers.delete(userId);
+      if (await this.hasVaultKey(userId)) {
+        this.uploadVaultBackup(api, userId).catch(() => {});
+      }
+    }, 2500);
+    this.vaultSyncTimers.set(userId, timer);
   }
 
   private async recordConvMessageKey(userId: string, conversationId: string, key: string): Promise<void> {
@@ -205,6 +409,9 @@ export class MobileE2eeManager {
     await setSecureJson(cacheKey, cache);
     if (conversationId) {
       await this.recordConvMessageKey(userId, conversationId, messageIdOrClientId);
+    }
+    if (this.boundApi) {
+      this.scheduleVaultSync(this.boundApi, userId);
     }
   }
 
@@ -349,7 +556,26 @@ export class MobileE2eeManager {
       }
     }
 
+    // Seal a stateless X3DH self-envelope whenever peer/device encryption ran
+    if (remoteBundles.length > 0) {
+      const selfRemote = buildSelfRemoteBundle(localBundle, userId);
+      const selfInit = initX3dhSession(localBundle, selfRemote);
+      const selfAad = `${conversationId}:${localBundle.deviceId}:${localBundle.deviceId}`;
+      const selfEnc = ratchetEncrypt(selfInit.session, JSON.stringify(basePayload), selfAad);
+      envelopes.push({
+        recipientUserId: userId,
+        recipientDeviceId: localBundle.deviceId,
+        ciphertext: selfEnc.ciphertextB64,
+        nonce: selfEnc.nonceB64,
+        dhPublicKey: selfEnc.header.dhPublicKeyB64,
+        pn: selfEnc.header.pn,
+        n: selfEnc.header.n,
+        x3dhHeader: selfEnc.header.x3dh || null,
+      });
+    }
+
     await setSecureJson(`${SESSIONS_KEY_PREFIX}${userId}`, sessions);
+    this.scheduleVaultSync(api, userId);
     return { senderDeviceId: localBundle.deviceId, envelopes, localPayload: basePayload };
   }
 
@@ -396,29 +622,40 @@ export class MobileE2eeManager {
       return { v: 1, text: '🔒 Encrypted message' };
     }
 
-    const env = (msg.envelopes || []).find((e) => e.recipientDeviceId === bundle.deviceId);
-    if (!env) {
+    const candidateBundles = [bundle, ...(await this.getArchivedBundles(userId))];
+    let matchedBundle: LocalDeviceKeyBundle | undefined;
+    let env: any;
+    for (const cand of candidateBundles) {
+      const match = (msg.envelopes || []).find((e) => e.recipientDeviceId === cand.deviceId);
+      if (match) {
+        matchedBundle = cand;
+        env = match;
+        break;
+      }
+    }
+
+    if (!env || !matchedBundle) {
       return {
         v: 1,
         text: msg.senderId === userId ? '🔒 Sent from another device' : '🔒 Encrypted for another device',
       };
     }
 
-    try {
-      const sessions = await getSecureJson<Record<string, DoubleRatchetSessionState>>(
-        `${SESSIONS_KEY_PREFIX}${userId}`,
-        {}
-      );
-      const senderKey = msg.senderDeviceId || `sender_${msg.senderId}`;
-      let sess = sessions[senderKey];
-      if (!sess && env.x3dhHeader) {
-        sess = acceptX3dhSession(bundle, senderKey, env.x3dhHeader);
-      }
+    const isPrimaryBundle = matchedBundle.deviceId === bundle.deviceId;
+    const syncSenderDeviceId = (env.x3dhHeader as any)?.syncSenderDeviceId as string | undefined;
+    const isStatelessSelfEnvelope =
+      Boolean(env.x3dhHeader) &&
+      !syncSenderDeviceId &&
+      msg.senderDeviceId === matchedBundle.deviceId;
 
-      if (sess && env.dhPublicKey) {
-        const aad = `${msg.conversationId}:${senderKey}:${bundle.deviceId}`;
+    try {
+      const senderKey = syncSenderDeviceId || msg.senderDeviceId || `sender_${msg.senderId}`;
+      const aad = `${msg.conversationId}:${senderKey}:${matchedBundle.deviceId}`;
+
+      if ((syncSenderDeviceId || isStatelessSelfEnvelope) && env.x3dhHeader && env.dhPublicKey) {
+        const transientSess = acceptX3dhSession(matchedBundle, senderKey, env.x3dhHeader);
         const dec = ratchetDecrypt(
-          sess,
+          transientSess,
           {
             dhPublicKeyB64: env.dhPublicKey,
             pn: env.pn ?? 0,
@@ -429,8 +666,55 @@ export class MobileE2eeManager {
           env.nonce,
           aad
         );
-        sessions[senderKey] = dec.session;
-        await setSecureJson(`${SESSIONS_KEY_PREFIX}${userId}`, sessions);
+        const parsed = JSON.parse(dec.plaintext) as E2eeEnvelopePayload;
+        await this.setCachedDecrypted(userId, msg.id, parsed, msg.updatedAt, msg.conversationId);
+        return parsed;
+      }
+
+      const sessionsKey = isPrimaryBundle ? `${SESSIONS_KEY_PREFIX}${userId}` : `${ARCHIVED_SESSIONS_PREFIX}${userId}`;
+      const sessions = await getSecureJson<Record<string, DoubleRatchetSessionState>>(sessionsKey, {});
+      const sessionKey = isPrimaryBundle ? senderKey : `${matchedBundle.deviceId}:${senderKey}`;
+      let sess = sessions[sessionKey];
+      if (!sess && env.x3dhHeader) {
+        sess = acceptX3dhSession(matchedBundle, senderKey, env.x3dhHeader);
+      }
+
+      if (sess && env.dhPublicKey) {
+        let dec: { session: DoubleRatchetSessionState; plaintext: string };
+        try {
+          dec = ratchetDecrypt(
+            sess,
+            {
+              dhPublicKeyB64: env.dhPublicKey,
+              pn: env.pn ?? 0,
+              n: env.n ?? 0,
+              x3dh: env.x3dhHeader || null,
+            },
+            env.ciphertext,
+            env.nonce,
+            aad
+          );
+        } catch (firstErr) {
+          if (env.x3dhHeader) {
+            const freshSess = acceptX3dhSession(matchedBundle, senderKey, env.x3dhHeader);
+            dec = ratchetDecrypt(
+              freshSess,
+              {
+                dhPublicKeyB64: env.dhPublicKey,
+                pn: env.pn ?? 0,
+                n: env.n ?? 0,
+                x3dh: env.x3dhHeader || null,
+              },
+              env.ciphertext,
+              env.nonce,
+              aad
+            );
+          } else {
+            throw firstErr;
+          }
+        }
+        sessions[sessionKey] = dec.session;
+        await setSecureJson(sessionsKey, sessions);
 
         const parsed = JSON.parse(dec.plaintext) as E2eeEnvelopePayload;
         if (parsed.senderKeyDistribution) {
@@ -471,6 +755,68 @@ export class MobileE2eeManager {
     } catch {}
 
     return { v: 1, text: '🔒 Unable to decrypt on this device' };
+  }
+
+  async decryptConversationMessages(
+    userId: string,
+    messages: Message[]
+  ): Promise<Record<string, E2eeEnvelopePayload>> {
+    const next: Record<string, E2eeEnvelopePayload> = {};
+    const ordered = [...messages].sort(
+      (a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
+    );
+    for (const m of ordered) {
+      next[m.id] = await this.decryptMessagePayload(userId, m);
+    }
+    return next;
+  }
+
+  async fulfillKeySyncRequest(
+    api: MessengerApiClient,
+    userId: string,
+    req: {
+      conversationId: string;
+      requesterUserId: string;
+      targetDeviceId: string;
+      targetBundle: RemotePreKeyBundle;
+      messageIds: string[];
+    }
+  ): Promise<number> {
+    const localBundle = await getSecureJson<LocalDeviceKeyBundle | null>(`${BUNDLE_KEY_PREFIX}${userId}`, null);
+    if (!localBundle || !req.targetBundle || req.targetDeviceId === localBundle.deviceId) {
+      return 0;
+    }
+
+    const cache = await getSecureJson<Record<string, E2eeEnvelopePayload>>(`${CACHE_KEY_PREFIX}${userId}`, {});
+    const envelopes: any[] = [];
+
+    for (const msgId of req.messageIds) {
+      const payload = cache[msgId];
+      if (!payload) continue;
+      try {
+        const init = initX3dhSession(localBundle, req.targetBundle);
+        const aad = `${req.conversationId}:${localBundle.deviceId}:${req.targetBundle.deviceId}`;
+        const enc = ratchetEncrypt(init.session, JSON.stringify(payload), aad);
+        envelopes.push({
+          messageId: msgId,
+          recipientUserId: req.requesterUserId,
+          recipientDeviceId: req.targetBundle.deviceId,
+          senderDeviceId: localBundle.deviceId,
+          ciphertext: enc.ciphertextB64,
+          nonce: enc.nonceB64,
+          dhPublicKey: enc.header.dhPublicKeyB64,
+          pn: enc.header.pn,
+          n: enc.header.n,
+          x3dhHeader: enc.header.x3dh
+            ? { ...enc.header.x3dh, syncSenderDeviceId: localBundle.deviceId }
+            : null,
+        });
+      } catch {}
+    }
+
+    if (envelopes.length === 0) return 0;
+    const res = await api.syncEnvelopes({ conversationId: req.conversationId, envelopes });
+    return res?.data?.syncedCount ?? 0;
   }
 
   async decryptMessage(userId: string, msg: Message): Promise<string> {

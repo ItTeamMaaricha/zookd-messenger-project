@@ -8,6 +8,7 @@ import { prisma } from '../database/prisma.js';
 import { SOCKET_EVENTS, CallStatus, hasAdminPermission } from '@messenger/shared';
 import { messagesService } from '../modules/messages/messages.service.js';
 import { callsService } from '../modules/calls/calls.service.js';
+import { devicesService } from '../modules/devices/devices.service.js';
 import {
   socketActiveConnections,
   socketConnectionFailuresTotal,
@@ -307,6 +308,42 @@ export class SocketServer {
           });
         } catch {}
       });
+
+      // Live E2EE Key Re-Sync Request for older/other-device messages & attachments
+      socket.on(
+        SOCKET_EVENTS.E2EE_KEY_SYNC_REQUEST,
+        async (data: { conversationId: string; targetDeviceId: string; messageIds: string[] }) => {
+          try {
+            if (!data?.conversationId || !data?.targetDeviceId || !Array.isArray(data?.messageIds) || data.messageIds.length === 0) {
+              return;
+            }
+            const participant = await prisma.conversationParticipant.findUnique({
+              where: { conversationId_userId: { conversationId: data.conversationId, userId } },
+            });
+            if (!participant) return;
+
+            const targetBundle = await devicesService.getSingleDevicePreKeyBundle(userId, data.targetDeviceId);
+            if (!targetBundle) return;
+
+            const participants = await prisma.conversationParticipant.findMany({
+              where: { conversationId: data.conversationId },
+              select: { userId: true },
+            });
+
+            const syncPayload = {
+              conversationId: data.conversationId,
+              requesterUserId: userId,
+              targetDeviceId: data.targetDeviceId,
+              targetBundle,
+              messageIds: data.messageIds.slice(0, 100),
+            };
+
+            participants.forEach((p) => {
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.E2EE_KEY_SYNC_REQUEST, syncPayload);
+            });
+          } catch {}
+        }
+      );
 
       socket.on(SOCKET_EVENTS.TYPING_STOP, async ({ conversationId }) => {
         socket.to(`conversation:${conversationId}`).emit(SOCKET_EVENTS.TYPING_STOP, {

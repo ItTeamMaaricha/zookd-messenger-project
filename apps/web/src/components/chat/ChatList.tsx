@@ -26,6 +26,7 @@ const formatLastMessagePreview = (currentUserId: string | undefined, lastMsg: Me
   const hasEncryptedLock =
     text === '🔒 Encrypted message' ||
     text === '🔒 Sent from another device' ||
+    text === '🔒 Encrypted for another device' ||
     text.startsWith('🔒 Unable to decrypt');
   if (hasEncryptedLock) return text;
 

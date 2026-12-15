@@ -1,5 +1,6 @@
 import { x25519, ed25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
+import { pbkdf2 } from '@noble/hashes/pbkdf2.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { gcm } from '@noble/ciphers/aes.js';
 import { randomBytes } from '@noble/ciphers/utils.js';
@@ -687,4 +688,122 @@ export function decryptAttachmentBytes(
     }
   }
   return new Uint8Array(gcm(fromBase64(mediaKeyB64), fromBase64(ivB64)).decrypt(ciphertext));
+}
+
+// -----------------------------------------------------------------------------
+// ZERO-KNOWLEDGE ENCRYPTED KEY BACKUP VAULT (PBKDF2-SHA256 + AES-256-GCM)
+// -----------------------------------------------------------------------------
+
+const KEY_BACKUP_AAD = textEncoder.encode('Zookd_KeyBackup_v1');
+const KEY_BACKUP_PBKDF2_ITERATIONS = 15000;
+
+export interface DecryptedMessageVaultEntry {
+  text: string;
+  media?: any;
+  updatedAt?: string;
+}
+
+export interface E2eeKeyBackupPayload {
+  v: 1;
+  updatedAt: string;
+  primaryBundle: LocalDeviceKeyBundle;
+  archivedBundles: LocalDeviceKeyBundle[];
+  senderKeys: Record<string, Record<string, SenderKeyState>>;
+  remoteSenderKeys?: Record<string, SenderKeyDistributionPayload>;
+  decryptedMessages?: Record<string, DecryptedMessageVaultEntry>;
+}
+
+export interface EncryptedKeyBackupEnvelope {
+  encryptedKeyBackup: string;
+  keyBackupSalt: string;
+  keyBackupNonce: string;
+}
+
+/**
+ * Derive a deterministic 256-bit AES-GCM vault key from the user's password + random salt.
+ * Used purely client-side so the server never learns the key or plaintext backup.
+ */
+export function deriveBackupVaultKey(
+  password: string,
+  saltB64?: string
+): { vaultKeyB64: string; saltB64: string } {
+  const saltBytes = saltB64 ? fromBase64(saltB64) : randomBytes(16);
+  const keyBytes = pbkdf2(sha256, textEncoder.encode(password), saltBytes, {
+    c: KEY_BACKUP_PBKDF2_ITERATIONS,
+    dkLen: 32,
+  });
+  return {
+    vaultKeyB64: toBase64(keyBytes),
+    saltB64: toBase64(saltBytes),
+  };
+}
+
+export function encryptE2eeKeyBackupWithKey(
+  payload: E2eeKeyBackupPayload,
+  vaultKeyB64: string,
+  saltB64: string
+): EncryptedKeyBackupEnvelope {
+  const nonce = randomBytes(12);
+  const plaintext = textEncoder.encode(JSON.stringify(payload));
+  const ciphertext = gcm(fromBase64(vaultKeyB64), nonce, KEY_BACKUP_AAD).encrypt(plaintext);
+  return {
+    encryptedKeyBackup: toBase64(ciphertext),
+    keyBackupSalt: saltB64,
+    keyBackupNonce: toBase64(nonce),
+  };
+}
+
+export function encryptE2eeKeyBackup(
+  payload: E2eeKeyBackupPayload,
+  password: string,
+  existingSaltB64?: string
+): { envelope: EncryptedKeyBackupEnvelope; vaultKeyB64: string } {
+  const { vaultKeyB64, saltB64 } = deriveBackupVaultKey(password, existingSaltB64);
+  const envelope = encryptE2eeKeyBackupWithKey(payload, vaultKeyB64, saltB64);
+  return { envelope, vaultKeyB64 };
+}
+
+export function decryptE2eeKeyBackupWithKey(
+  encryptedKeyBackup: string,
+  keyBackupNonce: string,
+  vaultKeyB64: string
+): E2eeKeyBackupPayload {
+  const plaintext = gcm(
+    fromBase64(vaultKeyB64),
+    fromBase64(keyBackupNonce),
+    KEY_BACKUP_AAD
+  ).decrypt(fromBase64(encryptedKeyBackup));
+  return JSON.parse(textDecoder.decode(plaintext)) as E2eeKeyBackupPayload;
+}
+
+export function decryptE2eeKeyBackup(
+  encryptedKeyBackup: string,
+  keyBackupSalt: string,
+  keyBackupNonce: string,
+  password: string
+): { payload: E2eeKeyBackupPayload; vaultKeyB64: string } {
+  const { vaultKeyB64 } = deriveBackupVaultKey(password, keyBackupSalt);
+  const payload = decryptE2eeKeyBackupWithKey(encryptedKeyBackup, keyBackupNonce, vaultKeyB64);
+  return { payload, vaultKeyB64 };
+}
+
+/**
+ * Construct a RemotePreKeyBundle for the sender's own local device without consuming a One-Time PreKey,
+ * allowing stateless X3DH self-envelopes so sent messages remain decryptable after re-login.
+ */
+export function buildSelfRemoteBundle(
+  localBundle: LocalDeviceKeyBundle,
+  userId: string
+): RemotePreKeyBundle {
+  return {
+    deviceId: localBundle.deviceId,
+    userId,
+    registrationId: localBundle.registrationId,
+    identityDhPublicKeyB64: localBundle.identityDhPublicKeyB64,
+    identitySigningPublicKeyB64: localBundle.identitySigningPublicKeyB64,
+    signedPreKeyId: localBundle.signedPreKeyId,
+    signedPreKeyPublicB64: localBundle.signedPreKeyPublicB64,
+    signedPreKeySignatureB64: localBundle.signedPreKeySignatureB64,
+    oneTimePreKey: null,
+  };
 }

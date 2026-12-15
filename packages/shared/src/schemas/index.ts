@@ -309,6 +309,25 @@ export const replenishPreKeysSchema = z.object({
     .max(200),
 });
 
+export const upsertKeyBackupSchema = z.object({
+  encryptedKeyBackup: z.string().min(16).max(8_000_000),
+  keyBackupSalt: z.string().min(8).max(255),
+  keyBackupNonce: z.string().min(8).max(255),
+});
+
+export const syncEnvelopesSchema = z.object({
+  conversationId: z.string().uuid(),
+  envelopes: z
+    .array(
+      encryptedEnvelopeSchema.extend({
+        messageId: z.string().uuid(),
+        senderDeviceId: z.string().min(3).max(128).optional().nullable(),
+      })
+    )
+    .min(1)
+    .max(200),
+});
+
 export const toggleReactionSchema = z.object({
   emoji: z.string().trim().min(1).max(16),
 });

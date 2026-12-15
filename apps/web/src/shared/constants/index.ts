@@ -56,6 +56,8 @@ export const SOCKET_EVENTS = {
   DEVICE_REGISTERED: 'device:registered',
   DEVICE_REVOKED: 'device:revoked',
   GROUP_KEY_ROTATED: 'group:key:rotated',
+  E2EE_KEY_SYNC_REQUEST: 'e2ee:key:sync:request',
+  E2EE_KEY_SYNC_FULFILLED: 'e2ee:key:sync:fulfilled',
 
   // Typing
   TYPING_START: 'typing:start',

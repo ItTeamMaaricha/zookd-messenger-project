@@ -70,6 +70,8 @@ import {
   Ban,
   Clock,
   AlertTriangle,
+  RefreshCw,
+  KeyRound,
 } from 'lucide-react-native';
 import { mobileE2ee, MobilePickedFile } from '../../lib/e2eeMobile';
 import { useMobileTheme } from '../../lib/theme';
@@ -439,8 +441,10 @@ const MobileVoicePlayer: React.FC<{
           ref={waveViewRef}
           onLayout={(e) => {
             const w = Math.max(80, e.nativeEvent.layout.width);
-            waveBoxRef.current.width = w;
-            setWaveWidth(w);
+            if (Math.abs(w - waveBoxRef.current.width) > 1) {
+              waveBoxRef.current.width = w;
+              setWaveWidth(w);
+            }
             updateWaveBox();
           }}
           {...panResponder.panHandlers}
@@ -740,6 +744,12 @@ export default function ChatScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [decryptTick, setDecryptTick] = useState(0);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [showUnlockBackup, setShowUnlockBackup] = useState(false);
+  const [unlockPassword, setUnlockPassword] = useState('');
+  const [unlockLoading, setUnlockLoading] = useState(false);
+  const autoSyncedMsgsRef = useRef<Set<string>>(new Set());
 
   // Rich interactive states
   const [showSearch, setShowSearch] = useState(false);
@@ -850,16 +860,70 @@ export default function ChatScreen() {
     if (!user) return;
     let cancelled = false;
     (async () => {
-      const next: Record<string, E2eeEnvelopePayload> = {};
-      for (const m of messages) {
-        next[m.id] = await mobileE2ee.decryptMessagePayload(user.id, m);
-      }
+      const next = await mobileE2ee.decryptConversationMessages(user.id, messages);
       if (!cancelled) setDecryptedMap(next);
     })();
     return () => {
       cancelled = true;
     };
-  }, [messages, user?.id]);
+  }, [messages, user?.id, decryptTick]);
+
+  const lockedMessageIds = useMemo(() => {
+    const lockedTexts = new Set([
+      '🔒 Encrypted for another device',
+      '🔒 Sent from another device',
+      '🔒 Unable to decrypt on this device',
+    ]);
+    return messages
+      .filter((m) => !m.isDeletedForEveryone && m.isEncrypted && lockedTexts.has(decryptedMap[m.id]?.text || ''))
+      .map((m) => m.id);
+  }, [messages, decryptedMap]);
+
+  const triggerLiveKeySync = async (explicit = false) => {
+    if (!user || !id || lockedMessageIds.length === 0) return;
+    try {
+      const bundle = await mobileE2ee.ensureDeviceRegistered(apiClient, user.id);
+      socketManager.emit(SOCKET_EVENTS.E2EE_KEY_SYNC_REQUEST, {
+        conversationId: id,
+        targetDeviceId: bundle.deviceId,
+        messageIds: lockedMessageIds.slice(0, 100),
+      });
+      if (explicit) {
+        setSyncNotice('Key sync requested from connected devices.');
+        setTimeout(() => setSyncNotice(null), 5000);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    if (!user || !id || lockedMessageIds.length === 0) return;
+    const unrequested = lockedMessageIds.filter((mid) => !autoSyncedMsgsRef.current.has(mid));
+    if (unrequested.length === 0) return;
+    unrequested.forEach((mid) => autoSyncedMsgsRef.current.add(mid));
+    triggerLiveKeySync(false);
+  }, [user?.id, id, lockedMessageIds.join(',')]);
+
+  const handleUnlockBackup = async () => {
+    if (!user || !unlockPassword.trim()) return;
+    setUnlockLoading(true);
+    try {
+      const res = await mobileE2ee.restoreOrSyncWithPassword(apiClient, user.id, unlockPassword);
+      setDecryptTick((t) => t + 1);
+      await loadData();
+      setShowUnlockBackup(false);
+      setUnlockPassword('');
+      setSyncNotice(
+        res.restoredCount > 0
+          ? 'Encrypted backup unlocked and messages restored.'
+          : 'Vault checked. Tap Sync keys if another device is online.'
+      );
+      setTimeout(() => setSyncNotice(null), 5000);
+    } catch {
+      setChatError('Could not unlock backup with that password.');
+    } finally {
+      setUnlockLoading(false);
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -1050,6 +1114,15 @@ export default function ChatScreen() {
     const unRel6 = socketManager.on(SOCKET_EVENTS.USER_FRIEND_LIMIT_UPDATED, () => {
       refreshUser().catch(() => {});
     });
+    const unKeySyncFulfilled = socketManager.on(
+      SOCKET_EVENTS.E2EE_KEY_SYNC_FULFILLED,
+      (payload: { conversationId: string }) => {
+        if (payload?.conversationId === id) {
+          setDecryptTick((t) => t + 1);
+          loadData();
+        }
+      }
+    );
 
     return () => {
       socketManager.leaveConversation(id);
@@ -1072,6 +1145,7 @@ export default function ChatScreen() {
       unRel4();
       unRel5();
       unRel6();
+      unKeySyncFulfilled();
       if (remoteTypingTimeoutRef.current) clearTimeout(remoteTypingTimeoutRef.current);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
@@ -1777,6 +1851,104 @@ export default function ChatScreen() {
         </View>
       )}
 
+      {/* Orphaned / Multi-device E2EE Recovery Banner */}
+      {lockedMessageIds.length > 0 && (
+        <View
+          style={{
+            marginHorizontal: 12,
+            marginTop: 8,
+            padding: 10,
+            borderRadius: 12,
+            backgroundColor: 'rgba(245, 158, 11, 0.12)',
+            borderWidth: 1,
+            borderColor: 'rgba(245, 158, 11, 0.3)',
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+              <Lock color="#fbbf24" size={14} />
+              <Text style={{ color: palette.textSecondary, fontSize: 11.5, flex: 1 }}>
+                {lockedMessageIds.length} item{lockedMessageIds.length > 1 ? 's were' : ' was'} encrypted on another login.
+              </Text>
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <TouchableOpacity
+                onPress={() => triggerLiveKeySync(true)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: `${palette.primaryColor.primary}25`,
+                  paddingHorizontal: 9,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                }}
+              >
+                <RefreshCw color={palette.primaryColor.primary} size={12} />
+                <Text style={{ color: palette.primaryColor.primary, fontSize: 11, fontWeight: '600' }}>Sync</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => setShowUnlockBackup((v) => !v)}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 4,
+                  backgroundColor: palette.bgHeader,
+                  borderWidth: 0.5,
+                  borderColor: palette.border,
+                  paddingHorizontal: 9,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                }}
+              >
+                <KeyRound color={palette.textPrimary} size={12} />
+                <Text style={{ color: palette.textPrimary, fontSize: 11, fontWeight: '600' }}>Unlock</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+          {syncNotice && (
+            <Text style={{ color: palette.primaryColor.primary, fontSize: 11, marginTop: 6 }}>{syncNotice}</Text>
+          )}
+          {showUnlockBackup && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+              <TextInput
+                value={unlockPassword}
+                onChangeText={setUnlockPassword}
+                placeholder="Account password..."
+                placeholderTextColor={palette.textSecondary}
+                secureTextEntry
+                style={{
+                  flex: 1,
+                  backgroundColor: palette.bgHeader,
+                  borderWidth: 0.5,
+                  borderColor: palette.border,
+                  borderRadius: 8,
+                  paddingHorizontal: 10,
+                  paddingVertical: 6,
+                  color: palette.textPrimary,
+                  fontSize: 12,
+                }}
+              />
+              <TouchableOpacity
+                onPress={handleUnlockBackup}
+                disabled={unlockLoading || !unlockPassword.trim()}
+                style={{
+                  backgroundColor: palette.primaryColor.primary,
+                  paddingHorizontal: 12,
+                  paddingVertical: 7,
+                  borderRadius: 8,
+                  opacity: unlockLoading || !unlockPassword.trim() ? 0.5 : 1,
+                }}
+              >
+                <Text style={{ color: '#000', fontSize: 11.5, fontWeight: '700' }}>
+                  {unlockLoading ? '...' : 'Unlock'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      )}
+
       {/* Messages List */}
       <FlatList
         data={filteredMessages}
@@ -1909,17 +2081,22 @@ export default function ChatScreen() {
                         const attId = att.id || `${item.id}_att`;
                         if (att.isEncrypted || att.url.endsWith('.enc')) {
                           return (
-                            <View key={att.id} style={styles.docCard}>
+                            <TouchableOpacity
+                              key={att.id}
+                              style={styles.docCard}
+                              onPress={() => triggerLiveKeySync(true)}
+                              activeOpacity={0.75}
+                            >
                               <Lock color={palette.primaryColor.primary} size={18} />
                               <View style={styles.docInfo}>
                                 <Text style={[styles.docName, isMe && { color: palette.bubbleOutText }]} numberOfLines={1}>
                                   {fileName}
                                 </Text>
                                 <Text style={[styles.docMeta, isMe && { color: palette.bubbleOutMuted }]}>
-                                  {formatMobileFileSize(att.fileSize)} • Encrypted key unavailable
+                                  {formatMobileFileSize(att.fileSize)} • Encrypted on another device (tap to sync)
                                 </Text>
                               </View>
-                            </View>
+                            </TouchableOpacity>
                           );
                         }
                         if (item.type === MessageType.IMAGE || effMime.startsWith('image/')) {

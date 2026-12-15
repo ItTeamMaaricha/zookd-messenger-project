@@ -50,18 +50,20 @@ export class DevicesService {
       });
 
       if (data.oneTimePreKeys.length > 0) {
-        // Replace unused keys on re-registration or upsert new ones
-        await tx.oneTimePreKey.deleteMany({
+        const currentCount = await tx.oneTimePreKey.count({
           where: { deviceId: device.id, isUsed: false },
         });
-        await tx.oneTimePreKey.createMany({
-          data: data.oneTimePreKeys.map((k) => ({
-            deviceId: device.id,
-            keyId: k.keyId,
-            publicKey: k.publicKey,
-          })),
-          skipDuplicates: true,
-        });
+        if (currentCount === 0) {
+          // Only seed missing keys if pool is empty; avoid deleting active unused OTKs
+          await tx.oneTimePreKey.createMany({
+            data: data.oneTimePreKeys.map((k) => ({
+              deviceId: device.id,
+              keyId: k.keyId,
+              publicKey: k.publicKey,
+            })),
+            skipDuplicates: true,
+          });
+        }
       }
 
       const availablePreKeysCount = await tx.oneTimePreKey.count({
@@ -274,6 +276,62 @@ export class DevicesService {
       allBundles.push(...userBundles);
     }
     return allBundles;
+  }
+
+  async getSingleDevicePreKeyBundle(userId: string, deviceId: string): Promise<RemotePreKeyBundle | null> {
+    const dev = await prisma.userDevice.findUnique({
+      where: { userId_deviceId: { userId, deviceId } },
+    });
+    if (!dev || dev.isRevoked) return null;
+    return {
+      deviceId: dev.deviceId,
+      userId: dev.userId,
+      registrationId: dev.registrationId,
+      identityDhPublicKeyB64: dev.identityDhPublicKey,
+      identitySigningPublicKeyB64: dev.identitySigningPublicKey,
+      signedPreKeyId: dev.signedPreKeyId,
+      signedPreKeyPublicB64: dev.signedPreKeyPublic,
+      signedPreKeySignatureB64: dev.signedPreKeySignature,
+      oneTimePreKey: null,
+    };
+  }
+
+  async getKeyBackup(userId: string) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        encryptedKeyBackup: true,
+        keyBackupSalt: true,
+        keyBackupNonce: true,
+        keyBackupUpdatedAt: true,
+      },
+    });
+    if (!user || !user.encryptedKeyBackup || !user.keyBackupSalt || !user.keyBackupNonce) {
+      return null;
+    }
+    return {
+      encryptedKeyBackup: user.encryptedKeyBackup,
+      keyBackupSalt: user.keyBackupSalt,
+      keyBackupNonce: user.keyBackupNonce,
+      keyBackupUpdatedAt: user.keyBackupUpdatedAt?.toISOString() ?? null,
+    };
+  }
+
+  async upsertKeyBackup(
+    userId: string,
+    data: { encryptedKeyBackup: string; keyBackupSalt: string; keyBackupNonce: string }
+  ) {
+    const updated = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        encryptedKeyBackup: data.encryptedKeyBackup,
+        keyBackupSalt: data.keyBackupSalt,
+        keyBackupNonce: data.keyBackupNonce,
+        keyBackupUpdatedAt: new Date(),
+      },
+      select: { keyBackupUpdatedAt: true },
+    });
+    return { keyBackupUpdatedAt: updated.keyBackupUpdatedAt?.toISOString() ?? new Date().toISOString() };
   }
 }
 

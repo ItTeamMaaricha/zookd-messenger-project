@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { Platform, useColorScheme } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import { MessengerApiClient } from '@messenger/api-client';
@@ -169,24 +169,40 @@ export const MobileThemeProvider: React.FC<MobileThemeProviderProps> = ({
   );
 
   const resolvedThemeMode = resolveThemeMode(themeMode, systemPrefersDark);
-  const primaryColorOption = getPrimaryColorOption(primaryColor);
-  const palette = getThemePalette(themeMode, primaryColor, systemPrefersDark);
+  const primaryColorOption = useMemo(() => getPrimaryColorOption(primaryColor), [primaryColor]);
+  const palette = useMemo(
+    () => getThemePalette(themeMode, primaryColor, systemPrefersDark),
+    [themeMode, primaryColor, systemPrefersDark]
+  );
+
+  const contextValue = useMemo(
+    () => ({
+      themeMode,
+      resolvedThemeMode,
+      primaryColor,
+      primaryColorOption,
+      palette,
+      colorOptions: THEME_PRIMARY_COLORS,
+      savingAppearance,
+      setAppearance,
+      setThemeMode,
+      setPrimaryColor,
+    }),
+    [
+      themeMode,
+      resolvedThemeMode,
+      primaryColor,
+      primaryColorOption,
+      palette,
+      savingAppearance,
+      setAppearance,
+      setThemeMode,
+      setPrimaryColor,
+    ]
+  );
 
   return (
-    <MobileThemeContext.Provider
-      value={{
-        themeMode,
-        resolvedThemeMode,
-        primaryColor,
-        primaryColorOption,
-        palette,
-        colorOptions: THEME_PRIMARY_COLORS,
-        savingAppearance,
-        setAppearance,
-        setThemeMode,
-        setPrimaryColor,
-      }}
-    >
+    <MobileThemeContext.Provider value={contextValue}>
       {children}
     </MobileThemeContext.Provider>
   );

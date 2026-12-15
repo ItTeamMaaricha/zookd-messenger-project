@@ -1,5 +1,5 @@
 import '../lib/webrtc-polyfills';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
@@ -109,7 +109,7 @@ export default function RootLayout() {
   const segments = useSegments();
   const rootNavigationState = useRootNavigationState();
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     try {
       const res = await apiClient.getMe();
       if (res.success && res.data) {
@@ -138,7 +138,7 @@ export default function RootLayout() {
         await saveCachedUser(null);
       }
     }
-  };
+  }, []);
 
   useEffect(() => {
     const init = async () => {
@@ -177,10 +177,15 @@ export default function RootLayout() {
     const unSubUpdated = socketManager.on(SOCKET_EVENTS.SUBSCRIPTION_UPDATED, () => {
       refreshUser();
     });
+    const unKeySyncReq = socketManager.on(SOCKET_EVENTS.E2EE_KEY_SYNC_REQUEST, (req: any) => {
+      if (!req?.conversationId || !req?.targetBundle || !Array.isArray(req?.messageIds)) return;
+      mobileE2ee.fulfillKeySyncRequest(apiClient, user.id, req).catch(() => {});
+    });
 
     return () => {
       unDeleted();
       unSubUpdated();
+      unKeySyncReq();
       socketManager.disconnect();
     };
   }, [user?.id]);
@@ -209,49 +214,58 @@ export default function RootLayout() {
 
   const runtimePlatform = Platform.OS === 'web' ? 'web' : Platform.OS === 'ios' ? 'ios' : 'android';
 
-  const loginWithPassword = async (phoneNumber: string, password: string) => {
+  const loginWithPassword = useCallback(async (phoneNumber: string, password: string) => {
     const res = await apiClient.loginWithPassword(phoneNumber, password, { platform: runtimePlatform });
     if (!res.success || !res.data) throw new Error(res.message || 'Login failed');
+    if (res.data.user.subscriptionStatus === 'ACTIVE') {
+      await mobileE2ee.restoreOrSyncWithPassword(apiClient, res.data.user.id, password).catch(() => {});
+    }
     setUser(res.data.user);
     await refreshUser();
-  };
+  }, [refreshUser, runtimePlatform]);
 
-  const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
+  const registerWithPassword = useCallback(async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
     const res = await apiClient.registerWithPassword({
       ...data,
       deviceInfo: { platform: runtimePlatform },
     });
     if (!res.success || !res.data) throw new Error(res.message || 'Registration failed');
+    if (res.data.user.subscriptionStatus === 'ACTIVE') {
+      await mobileE2ee.restoreOrSyncWithPassword(apiClient, res.data.user.id, data.password).catch(() => {});
+    }
     setUser(res.data.user);
     await refreshUser();
-  };
+  }, [refreshUser, runtimePlatform]);
 
-  const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {
+  const resetPassword = useCallback(async (phoneNumber: string, otp: string, newPassword: string) => {
     const res = await apiClient.resetPassword({ phoneNumber, otp, newPassword });
     if (!res.success) throw new Error(res.message || 'Password reset failed');
-  };
+  }, []);
 
-  const verifyFirebaseToken = async (idToken: string, phoneNumber: string, password?: string) => {
+  const verifyFirebaseToken = useCallback(async (idToken: string, phoneNumber: string, password?: string) => {
     const res = await apiClient.verifyFirebaseToken(idToken, phoneNumber, password, { platform: runtimePlatform });
     if (!res.success || !res.data) throw new Error(res.message || 'Firebase verification failed');
+    if (password && res.data.user.subscriptionStatus === 'ACTIVE') {
+      await mobileE2ee.restoreOrSyncWithPassword(apiClient, res.data.user.id, password).catch(() => {});
+    }
     setUser(res.data.user);
     await refreshUser();
-  };
+  }, [refreshUser, runtimePlatform]);
 
-  const sendOtp = async (phoneNumber: string, purpose?: string) => {
+  const sendOtp = useCallback(async (phoneNumber: string, purpose?: string) => {
     const res = await apiClient.sendOtp(phoneNumber, purpose);
     if (!res.success || !res.data) throw new Error(res.message || 'Failed to send OTP');
     return res.data;
-  };
+  }, []);
 
-  const verifyOtp = async (phoneNumber: string, otp: string) => {
+  const verifyOtp = useCallback(async (phoneNumber: string, otp: string) => {
     const res = await apiClient.verifyOtp(phoneNumber, otp, { platform: runtimePlatform });
     if (!res.success || !res.data) throw new Error(res.message || 'Invalid code');
     setUser(res.data.user);
     await refreshUser();
-  };
+  }, [refreshUser, runtimePlatform]);
 
-  const logout = async () => {
+  const logout = useCallback(async () => {
     try {
       await PushNotificationService.unregisterOnLogout();
     } catch {}
@@ -262,12 +276,39 @@ export default function RootLayout() {
     await saveCachedUser(null);
     socketManager.disconnect();
     setUser(null);
-  };
+  }, []);
+
+  const authValue = useMemo(
+    () => ({
+      user,
+      isLoading,
+      loginWithPassword,
+      registerWithPassword,
+      resetPassword,
+      verifyFirebaseToken,
+      sendOtp,
+      verifyOtp,
+      logout,
+      refreshUser,
+    }),
+    [
+      user,
+      isLoading,
+      loginWithPassword,
+      registerWithPassword,
+      resetPassword,
+      verifyFirebaseToken,
+      sendOtp,
+      verifyOtp,
+      logout,
+      refreshUser,
+    ]
+  );
 
   return (
     <SafeAreaProvider>
       <MobileErrorBoundary>
-        <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
+        <AuthContext.Provider value={authValue}>
           <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
             <MobileCallProvider user={user}>
               <MobileNotificationProvider user={user}>

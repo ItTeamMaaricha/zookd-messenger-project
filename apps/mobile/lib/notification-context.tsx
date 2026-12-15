@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
@@ -60,6 +60,8 @@ export const MobileNotificationProvider: React.FC<{
   const [bannerNotification, setBannerNotification] = useState<NotificationRecord | null>(null);
 
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
   const syncOsPermission = useCallback(async () => {
     const status = await NotificationPermissionService.getPermissionStatus();
@@ -213,10 +215,10 @@ export const MobileNotificationProvider: React.FC<{
           referenceId: item.referenceId,
         },
         undefined,
-        router
+        routerRef.current
       );
     },
-    [dismissBanner, markRead, router]
+    [dismissBanner, markRead]
   );
 
   // Initial setup + token registration + AppState permission sync
@@ -329,7 +331,7 @@ export const MobileNotificationProvider: React.FC<{
       void NotificationNavigationService.handleResponse(
         data,
         response.actionIdentifier,
-        router,
+        routerRef.current,
         {
           responseKey: response.notification.request.identifier,
           notificationIdentifier: response.notification.request.identifier,
@@ -345,7 +347,7 @@ export const MobileNotificationProvider: React.FC<{
           void NotificationNavigationService.handleResponse(
             data,
             response.actionIdentifier,
-            router,
+            routerRef.current,
             {
               responseKey: `cold-${response.notification.request.identifier}`,
               notificationIdentifier: response.notification.request.identifier,
@@ -360,32 +362,55 @@ export const MobileNotificationProvider: React.FC<{
       receivedSub.remove();
       responseSub.remove();
     };
-  }, [user?.id, router, setIncomingFromExternal]);
+  }, [user?.id, setIncomingFromExternal]);
+
+  const contextValue = useMemo(
+    () => ({
+      notifications,
+      unreadCount,
+      loading,
+      nextCursor,
+      preferences,
+      osPermission,
+      bannerNotification,
+      refreshNotifications,
+      loadMoreNotifications,
+      refreshPreferences,
+      updatePreferences,
+      markRead,
+      markAllRead,
+      deleteNotification,
+      clearAllNotifications,
+      dismissBanner,
+      requestOsPermission,
+      openOsSettings,
+      openNotification,
+    }),
+    [
+      notifications,
+      unreadCount,
+      loading,
+      nextCursor,
+      preferences,
+      osPermission,
+      bannerNotification,
+      refreshNotifications,
+      loadMoreNotifications,
+      refreshPreferences,
+      updatePreferences,
+      markRead,
+      markAllRead,
+      deleteNotification,
+      clearAllNotifications,
+      dismissBanner,
+      requestOsPermission,
+      openOsSettings,
+      openNotification,
+    ]
+  );
 
   return (
-    <NotificationContext.Provider
-      value={{
-        notifications,
-        unreadCount,
-        loading,
-        nextCursor,
-        preferences,
-        osPermission,
-        bannerNotification,
-        refreshNotifications,
-        loadMoreNotifications,
-        refreshPreferences,
-        updatePreferences,
-        markRead,
-        markAllRead,
-        deleteNotification,
-        clearAllNotifications,
-        dismissBanner,
-        requestOsPermission,
-        openOsSettings,
-        openNotification,
-      }}
-    >
+    <NotificationContext.Provider value={contextValue}>
       {children}
     </NotificationContext.Provider>
   );

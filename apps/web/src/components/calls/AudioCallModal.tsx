@@ -202,7 +202,7 @@ export const AudioCallModal: React.FC = () => {
       )}
 
       {activeCall && !isCallMinimized && (
-        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-green/40 rounded-2xl p-5 z-50 w-84 text-center shadow-2xl">
+        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-green/40 rounded-2xl p-5 z-50 w-80 text-center shadow-2xl">
           <div className="flex items-center justify-between text-[11px] text-wa-text-secondary mb-3">
             <span className="inline-flex items-center gap-1 text-wa-green">
               <ShieldCheck className="w-3.5 h-3.5" />
@@ -248,7 +248,15 @@ export const AudioCallModal: React.FC = () => {
               : activeCall.caller?.profile?.displayName || 'Friend'}
           </h4>
           <p className="text-xs text-wa-green font-mono mt-1">
-            {isConnected ? formatDuration(duration) : activeCall.status}
+            {isConnected
+              ? formatDuration(duration)
+              : activeCall.status === CallStatus.CONNECTING
+                ? 'Connecting audio...'
+                : activeCall.status === CallStatus.RINGING
+                  ? 'Ringing...'
+                  : activeCall.status === CallStatus.INITIATING
+                    ? 'Calling...'
+                    : activeCall.status}
           </p>
 
           {/* Active SFU Participants */}

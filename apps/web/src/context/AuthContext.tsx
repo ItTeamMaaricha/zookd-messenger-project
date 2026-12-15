@@ -69,8 +69,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!res.success || !res.data) {
       throw new Error(res.message || 'Login failed');
     }
+    if (res.data.user.subscriptionStatus === 'ACTIVE') {
+      await webE2ee.restoreOrSyncWithPassword(apiClient, res.data.user.id, password).catch(() => {});
+    }
     setUser(res.data.user);
-    ensureDeviceAsync(res.data.user);
   };
 
   const registerWithPassword = async (data: { phoneNumber: string; otp: string; password: string; displayName?: string }) => {
@@ -81,8 +83,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!res.success || !res.data) {
       throw new Error(res.message || 'Registration failed');
     }
+    if (res.data.user.subscriptionStatus === 'ACTIVE') {
+      await webE2ee.restoreOrSyncWithPassword(apiClient, res.data.user.id, data.password).catch(() => {});
+    }
     setUser(res.data.user);
-    ensureDeviceAsync(res.data.user);
   };
 
   const resetPassword = async (phoneNumber: string, otp: string, newPassword: string) => {
@@ -96,6 +100,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const res = await apiClient.verifyFirebaseToken(idToken, phoneNumber, password, { platform: 'web' });
     if (!res.success || !res.data) {
       throw new Error(res.message || 'Firebase verification failed');
+    }
+    if (password && res.data.user.subscriptionStatus === 'ACTIVE') {
+      await webE2ee.restoreOrSyncWithPassword(apiClient, res.data.user.id, password).catch(() => {});
+    } else {
+      ensureDeviceAsync(res.data.user);
     }
     setUser(res.data.user);
   };
@@ -113,6 +122,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!res.success || !res.data) {
       throw new Error(res.message || 'Failed to verify OTP');
     }
+    ensureDeviceAsync(res.data.user);
     setUser(res.data.user);
   };
 

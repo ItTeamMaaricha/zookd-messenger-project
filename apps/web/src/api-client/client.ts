@@ -493,6 +493,46 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  async getKeyBackup(): Promise<
+    ApiResponse<{
+      encryptedKeyBackup: string;
+      keyBackupSalt: string;
+      keyBackupNonce: string;
+      keyBackupUpdatedAt: string | null;
+    } | null>
+  > {
+    const res = await this.http.get('/devices/key-backup');
+    return res.data;
+  }
+
+  async upsertKeyBackup(data: {
+    encryptedKeyBackup: string;
+    keyBackupSalt: string;
+    keyBackupNonce: string;
+  }): Promise<ApiResponse<{ keyBackupUpdatedAt: string }>> {
+    const res = await this.http.post('/devices/key-backup', data);
+    return res.data;
+  }
+
+  async syncEnvelopes(data: {
+    conversationId: string;
+    envelopes: {
+      messageId: string;
+      recipientUserId: string;
+      recipientDeviceId: string;
+      ciphertext: string;
+      nonce: string;
+      dhPublicKey?: string | null;
+      pn?: number | null;
+      n?: number | null;
+      x3dhHeader?: any;
+      senderDeviceId?: string | null;
+    }[];
+  }): Promise<ApiResponse<{ syncedCount: number; messageIds: string[]; targetDeviceIds: string[] }>> {
+    const res = await this.http.post('/messages/sync-envelopes', data);
+    return res.data;
+  }
+
   // Groups
   async createGroup(data: { name: string; description?: string | null; avatarUrl?: string | null; memberIds: string[] }): Promise<ApiResponse<Conversation>> {
     const res = await this.http.post('/groups', data);

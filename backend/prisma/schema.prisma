@@ -29,6 +29,10 @@ model User {
   subscriptionProofName      String?   @db.VarChar(255)
   subscriptionNotes          String?   @db.Text
   subscriptionActivatedById  String?   @db.Uuid
+  encryptedKeyBackup         String?   @db.Text
+  keyBackupSalt              String?   @db.VarChar(128)
+  keyBackupNonce             String?   @db.VarChar(128)
+  keyBackupUpdatedAt         DateTime?
   createdAt                  DateTime  @default(now())
   updatedAt                  DateTime  @updatedAt
 

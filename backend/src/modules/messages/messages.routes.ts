@@ -2,11 +2,15 @@ import { Router } from 'express';
 import { messagesController } from './messages.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validateRequest } from '../../middleware/validation.middleware.js';
-import { sendMessageSchema, editMessageSchema, toggleReactionSchema } from '@messenger/shared';
+import { sendMessageSchema, editMessageSchema, toggleReactionSchema, syncEnvelopesSchema } from '@messenger/shared';
 
 const router = Router();
 
 router.use(requireAuth);
+
+router.post('/sync-envelopes', validateRequest(syncEnvelopesSchema), (req, res) => {
+  messagesController.syncEnvelopes(req, res);
+});
 
 router.get('/:conversationId', (req, res, next) => {
   messagesController.getMessages(req, res, next);
