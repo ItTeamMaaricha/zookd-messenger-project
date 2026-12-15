@@ -5,7 +5,8 @@ import { prisma } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
 import { smsService } from '../../services/sms.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
-import { AuthTokens, User } from '@messenger/shared';
+import { AuthTokens, User, NotificationCategory, NotificationType } from '@messenger/shared';
+import { notificationsService } from '../notifications/notifications.service.js';
 
 function resolveOtpStatus(record: { status: string; expiresAt: Date }): string {
   if (record.status === 'ACTIVE' && new Date() > record.expiresAt) {
@@ -498,6 +499,28 @@ export class AuthService {
       .updateMany({
         where: { phoneNumber: user.phoneNumber, userId: null },
         data: { userId: user.id },
+      })
+      .catch(() => {});
+
+    const deviceLabel =
+      [deviceInfo?.deviceName, deviceInfo?.platform].filter(Boolean).join(' • ') ||
+      'a new session';
+    void notificationsService
+      .createAndDispatch({
+        recipientId: user.id,
+        type: NotificationType.SECURITY_NEW_LOGIN,
+        category: NotificationCategory.SECURITY,
+        title: 'New Sign-In Detected',
+        body: `Your Zookd Messenger account signed in on ${deviceLabel}.`,
+        referenceId: sessionId,
+        dedupeKey: `login-${sessionId}`,
+        channelId: 'security_system',
+        allowSelf: true,
+        data: {
+          sessionId,
+          deviceName: deviceInfo?.deviceName || null,
+          platform: deviceInfo?.platform || null,
+        },
       })
       .catch(() => {});
 

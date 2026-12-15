@@ -1,6 +1,7 @@
 import '../lib/webrtc-polyfills';
 import React, { useState, useEffect } from 'react';
 import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SOCKET_EVENTS, User } from '@messenger/shared';
@@ -9,6 +10,11 @@ import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 import { SubscriptionGate } from '../components/SubscriptionGate';
 import { AuthContext } from '../lib/app-context';
 import { apiClient, socketManager, getCachedUser, saveCachedUser, RESOLVED_API_URL } from '../lib/app-services';
+import { MobileCallProvider, useMobileCall } from '../lib/call-manager';
+import { MobileNotificationProvider } from '../lib/notification-context';
+import { PushNotificationService } from '../lib/notifications';
+import { MiniCallCard } from '../components/MiniCallCard';
+import { InAppNotificationBanner } from '../components/InAppNotificationBanner';
 
 export { AuthContext, useAuth } from '../lib/app-context';
 export { apiClient, socketManager } from '../lib/app-services';
@@ -30,22 +36,75 @@ function AppStack() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
         <Stack.Screen name="call/[id]" options={{ title: 'Audio Call', headerShown: false }} />
+        <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="group/new" options={{ title: 'New Group' }} />
       </Stack>
     </>
   );
 }
 
+function IncomingCallOverlay() {
+  const { incomingCall, acceptIncomingCall, rejectIncomingCall } = useMobileCall();
+  if (!incomingCall) return null;
+  return (
+    <View style={incomingStyles.banner}>
+      <View style={{ flex: 1 }}>
+        <Text style={incomingStyles.title}>
+          {incomingCall.isGroupInvite ? 'Incoming Group Audio Call' : 'Incoming Audio Call'}
+        </Text>
+        <Text style={incomingStyles.caller}>{incomingCall.callerName}</Text>
+      </View>
+      <TouchableOpacity
+        style={[incomingStyles.btn, { backgroundColor: '#ef4444' }]}
+        onPress={() => void rejectIncomingCall()}
+      >
+        <Text style={incomingStyles.btnText}>Decline</Text>
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[incomingStyles.btn, { backgroundColor: '#00a884' }]}
+        onPress={() => void acceptIncomingCall()}
+      >
+        <Text style={incomingStyles.btnText}>Answer</Text>
+      </TouchableOpacity>
+    </View>
+  );
+}
+
+class MobileErrorBoundary extends React.Component<
+  { children: React.ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: React.ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || 'Unexpected application error' };
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <View style={errorStyles.container}>
+          <Text style={errorStyles.title}>Something went wrong</Text>
+          <Text style={errorStyles.message}>{this.state.message}</Text>
+          <TouchableOpacity
+            style={errorStyles.btn}
+            onPress={() => this.setState({ hasError: false, message: '' })}
+          >
+            <Text style={errorStyles.btnText}>Recover</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function RootLayout() {
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [incomingCall, setIncomingCall] = useState<{
-    callId: string;
-    callerId: string;
-    callerName: string;
-    isGroupInvite?: boolean;
-    e2eeKeySalt?: string;
-  } | null>(null);
   const router = useRouter();
   const segments = useSegments();
   const rootNavigationState = useRootNavigationState();
@@ -110,37 +169,6 @@ export default function RootLayout() {
     if (!user) return;
     socketManager.connect().catch(() => {});
 
-    const unIncoming = socketManager.on(SOCKET_EVENTS.CALL_INCOMING, (call: any) => {
-      const callId = call.id || call.callId;
-      setIncomingCall((prev) => {
-        if (prev?.callId === callId) return prev;
-        return {
-          callId,
-          callerId: call.callerId,
-          callerName: call.caller?.profile?.displayName || call.callerName || 'Friend',
-        };
-      });
-      socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
-        callId,
-        targetUserId: call.callerId,
-      });
-    });
-
-    const unGroupInvite = socketManager.on(SOCKET_EVENTS.CALL_PARTICIPANT_INVITED, (payload: any) => {
-      setIncomingCall((prev) => {
-        if (prev?.callId === payload.callId) return prev;
-        return {
-          callId: payload.callId,
-          callerId: payload.inviterId,
-          callerName: 'Group Audio Call',
-          isGroupInvite: true,
-          e2eeKeySalt: payload.e2eeKeySalt,
-        };
-      });
-    });
-
-    const unCancel = socketManager.on(SOCKET_EVENTS.CALL_CANCEL, () => setIncomingCall(null));
-    const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, () => setIncomingCall(null));
     const unDeleted = socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, () => {
       apiClient.clearTokens().catch(() => {});
       saveCachedUser(null).catch(() => {});
@@ -151,10 +179,6 @@ export default function RootLayout() {
     });
 
     return () => {
-      unIncoming();
-      unGroupInvite();
-      unCancel();
-      unEnd();
       unDeleted();
       unSubUpdated();
       socketManager.disconnect();
@@ -229,66 +253,42 @@ export default function RootLayout() {
 
   const logout = async () => {
     try {
+      await PushNotificationService.unregisterOnLogout();
+    } catch {}
+    try {
       await apiClient.logout();
     } catch {}
     await apiClient.clearTokens();
     await saveCachedUser(null);
     socketManager.disconnect();
-    setIncomingCall(null);
     setUser(null);
   };
 
   return (
-    <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
-      <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
-        <AppStack />
-        {user && !isSubscribed && (
-          <SubscriptionGate
-            user={user}
-            apiClient={apiClient}
-            refreshUser={refreshUser}
-            logout={logout}
-          />
-        )}
-        {incomingCall && (
-          <View style={incomingStyles.banner}>
-            <View style={{ flex: 1 }}>
-              <Text style={incomingStyles.title}>Incoming Audio Call</Text>
-              <Text style={incomingStyles.caller}>{incomingCall.callerName}</Text>
-            </View>
-            <TouchableOpacity
-              style={[incomingStyles.btn, { backgroundColor: '#ef4444' }]}
-              onPress={() => {
-                socketManager.rejectCall(incomingCall.callId, incomingCall.callerId);
-                setIncomingCall(null);
-              }}
-            >
-              <Text style={incomingStyles.btnText}>Decline</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[incomingStyles.btn, { backgroundColor: '#00a884' }]}
-              onPress={() => {
-                const call = incomingCall;
-                setIncomingCall(null);
-                router.push({
-                  pathname: '/call/[id]',
-                  params: {
-                    id: call.callId,
-                    recipientId: call.callerId,
-                    name: call.callerName,
-                    isGroup: call.isGroupInvite ? 'true' : 'false',
-                    e2eeKeySalt: call.e2eeKeySalt || '',
-                    direction: 'incoming',
-                  },
-                });
-              }}
-            >
-              <Text style={incomingStyles.btnText}>Answer</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-      </MobileThemeProvider>
-    </AuthContext.Provider>
+    <SafeAreaProvider>
+      <MobileErrorBoundary>
+        <AuthContext.Provider value={{ user, isLoading, loginWithPassword, registerWithPassword, resetPassword, verifyFirebaseToken, sendOtp, verifyOtp, logout, refreshUser }}>
+          <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
+            <MobileCallProvider user={user}>
+              <MobileNotificationProvider user={user}>
+                <AppStack />
+                <MiniCallCard />
+                <InAppNotificationBanner />
+                <IncomingCallOverlay />
+                {user && !isSubscribed && (
+                  <SubscriptionGate
+                    user={user}
+                    apiClient={apiClient}
+                    refreshUser={refreshUser}
+                    logout={logout}
+                  />
+                )}
+              </MobileNotificationProvider>
+            </MobileCallProvider>
+          </MobileThemeProvider>
+        </AuthContext.Provider>
+      </MobileErrorBoundary>
+    </SafeAreaProvider>
   );
 }
 
@@ -312,5 +312,24 @@ const incomingStyles = StyleSheet.create({
   caller: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
   btn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
   btnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
+});
+
+const errorStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: '#111b21',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  title: { color: '#e9edef', fontSize: 18, fontWeight: '700', marginBottom: 8 },
+  message: { color: '#8696a0', fontSize: 13, textAlign: 'center', marginBottom: 20 },
+  btn: {
+    backgroundColor: '#00a884',
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  btnText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
 });
 

@@ -13,6 +13,8 @@ import {
   Volume2,
   X,
   ShieldCheck,
+  Minimize2,
+  Maximize2,
 } from 'lucide-react';
 
 export const AudioCallModal: React.FC = () => {
@@ -27,9 +29,12 @@ export const AudioCallModal: React.FC = () => {
     audioDevices,
     selectedSinkId,
     callNotice,
+    isCallMinimized,
     acceptCall,
     rejectCall,
     endCall,
+    minimizeCall,
+    restoreCall,
     toggleMute,
     escalateCallToGroup,
     selectAudioOutput,
@@ -54,6 +59,20 @@ export const AudioCallModal: React.FC = () => {
       if (timer) clearInterval(timer);
     };
   }, [isConnected]);
+
+  useEffect(() => {
+    if (!activeCall || isCallMinimized) return;
+    const onPopState = () => minimizeCall();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !showAddParticipant) minimizeCall();
+    };
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeCall, isCallMinimized, showAddParticipant, minimizeCall]);
 
   const openAddParticipant = async () => {
     setShowAddParticipant(true);
@@ -129,27 +148,88 @@ export const AudioCallModal: React.FC = () => {
         </div>
       )}
 
-      {/* 2. Active Call Window */}
-      {activeCall && (
-        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-green/40 rounded-2xl p-5 z-50 w-84 text-center">
+      {/* 2. Active Call Window or Floating Mini-Call Card */}
+      {activeCall && isCallMinimized && (
+        <div
+          onClick={restoreCall}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => e.key === 'Enter' && restoreCall()}
+          className="fixed bottom-5 right-5 z-50 bg-wa-bg-header border border-wa-green/60 rounded-2xl px-4 py-2.5 shadow-2xl flex items-center gap-3 cursor-pointer hover:border-wa-green transition-all max-w-xs"
+        >
+          <div className="relative w-9 h-9 rounded-full bg-wa-green/20 text-wa-green flex items-center justify-center shrink-0">
+            {callMode === CallMode.SFU_GROUP ? <Users className="w-4 h-4" /> : <Phone className="w-4 h-4" />}
+            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-wa-bg-header animate-pulse" />
+          </div>
+          <div className="min-w-0 flex-1 text-left">
+            <p className="text-sm font-medium text-wa-text-primary truncate">
+              {callMode === CallMode.SFU_GROUP
+                ? `Group Call (${sfuParticipants.length || 1})`
+                : activeCall.callerId === user?.id
+                  ? activeCall.recipient?.profile?.displayName || 'Friend'
+                  : activeCall.caller?.profile?.displayName || 'Friend'}
+            </p>
+            <p className="text-[11px] text-wa-green font-mono">
+              {isConnected ? `Connected • ${formatDuration(duration)}` : activeCall.status}
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={toggleMute}
+              title={isMuted ? 'Unmute' : 'Mute'}
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                isMuted ? 'bg-amber-500/20 text-amber-400' : 'bg-wa-bg-panel text-wa-text-primary hover:bg-wa-bg-active'
+              }`}
+            >
+              {isMuted ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+            <button
+              onClick={restoreCall}
+              title="Expand call"
+              className="w-8 h-8 rounded-full bg-wa-bg-panel text-wa-text-primary hover:bg-wa-bg-active flex items-center justify-center transition-colors"
+            >
+              <Maximize2 className="w-4 h-4" />
+            </button>
+            <button
+              onClick={endCall}
+              title="End call"
+              className="w-8 h-8 rounded-full bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-colors"
+            >
+              <PhoneOff className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeCall && !isCallMinimized && (
+        <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-green/40 rounded-2xl p-5 z-50 w-84 text-center shadow-2xl">
           <div className="flex items-center justify-between text-[11px] text-wa-text-secondary mb-3">
             <span className="inline-flex items-center gap-1 text-wa-green">
               <ShieldCheck className="w-3.5 h-3.5" />
               {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'P2P Encrypted'}
             </span>
-            <span
-              className={`inline-flex items-center gap-1 ${
-                networkQuality === 'GOOD'
-                  ? 'text-emerald-400'
-                  : networkQuality === 'FAIR'
-                  ? 'text-amber-400'
-                  : 'text-rose-400'
-              }`}
-              title={`Network quality: ${networkQuality}`}
-            >
-              <Wifi className="w-3.5 h-3.5" />
-              {networkQuality}
-            </span>
+            <div className="flex items-center gap-2">
+              <span
+                className={`inline-flex items-center gap-1 ${
+                  networkQuality === 'GOOD'
+                    ? 'text-emerald-400'
+                    : networkQuality === 'FAIR'
+                    ? 'text-amber-400'
+                    : 'text-rose-400'
+                }`}
+                title={`Network quality: ${networkQuality}`}
+              >
+                <Wifi className="w-3.5 h-3.5" />
+                {networkQuality}
+              </span>
+              <button
+                onClick={minimizeCall}
+                title="Minimize call"
+                className="p-1 rounded-lg hover:bg-wa-bg-panel text-wa-text-secondary hover:text-wa-text-primary transition-colors"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
 
           <div className="w-14 h-14 rounded-full bg-wa-green/20 text-wa-green flex items-center justify-center mx-auto mb-2.5">

@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { BrandLogo, APP_NAME } from '../brand/BrandLogo';
 import {
   MessageSquare,
@@ -8,14 +9,16 @@ import {
   Settings,
   Phone,
   UserPlus,
+  Bell,
 } from 'lucide-react';
 
 interface SidebarRailProps {
-  currentTab: 'CHATS' | 'FRIENDS' | 'ARCHIVED';
-  setCurrentTab: (tab: 'CHATS' | 'FRIENDS' | 'ARCHIVED') => void;
+  currentTab: 'CHATS' | 'FRIENDS' | 'ARCHIVED' | 'CALLS';
+  setCurrentTab: (tab: 'CHATS' | 'FRIENDS' | 'ARCHIVED' | 'CALLS') => void;
   openFriendsModal: () => void;
   openNewGroupModal: () => void;
   openSettingsModal: () => void;
+  openNotificationsModal: () => void;
   unreadCount: number;
 }
 
@@ -25,9 +28,11 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
   openFriendsModal,
   openNewGroupModal,
   openSettingsModal,
+  openNotificationsModal,
   unreadCount,
 }) => {
   const { user, api } = useAuth();
+  const { unreadCount: notifUnreadCount } = useNotifications();
   const friendCount = user?.friendCount || 0;
 
   return (
@@ -120,11 +125,46 @@ export const SidebarRail: React.FC<SidebarRailProps> = ({
               Archived
             </span>
           </button>
+          <button
+            onClick={() => setCurrentTab('CALLS')}
+            title="Call history"
+            className="w-full py-1.5 rounded-2xl flex flex-col items-center justify-center group transition-colors"
+          >
+            <span
+              className={`w-12 h-8 rounded-full flex items-center justify-center transition-all duration-200 ${
+                currentTab === 'CALLS'
+                  ? 'bg-wa-green/20 text-wa-green'
+                  : 'text-wa-text-secondary group-hover:bg-wa-bg-active/70 group-hover:text-wa-text-primary'
+              }`}
+            >
+              <Phone className="w-[19px] h-[19px]" strokeWidth={currentTab === 'CALLS' ? 2.4 : 1.9} />
+            </span>
+            <span
+              className={`text-[11px] mt-1 tracking-tight ${
+                currentTab === 'CALLS' ? 'text-wa-text-primary font-semibold' : 'text-wa-text-secondary font-medium'
+              }`}
+            >
+              Calls
+            </span>
+          </button>
         </nav>
       </div>
 
       {/* Bottom Profile & Settings */}
       <div className="flex flex-col items-center gap-2 w-full px-2">
+        <button
+          onClick={openNotificationsModal}
+          title="Notifications"
+          className="relative w-10 h-10 rounded-xl text-wa-text-secondary hover:bg-wa-bg-active/70 hover:text-wa-green flex items-center justify-center transition-colors"
+        >
+          <Bell className="w-5 h-5" />
+          {notifUnreadCount > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-wa-green text-white text-[10px] font-bold flex items-center justify-center leading-none">
+              {notifUnreadCount > 99 ? '99+' : notifUnreadCount}
+            </span>
+          )}
+        </button>
+
         <button
           onClick={openFriendsModal}
           title="Add Friend & Requests"

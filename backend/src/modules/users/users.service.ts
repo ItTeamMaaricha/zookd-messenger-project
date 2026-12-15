@@ -436,11 +436,19 @@ export class UsersService {
     };
   }
 
-  async registerPushToken(userId: string, token: string, platform: string): Promise<void> {
-    await prisma.pushToken.upsert({
-      where: { token },
-      create: { userId, token, platform },
-      update: { userId, platform },
+  async registerPushToken(
+    userId: string,
+    token: string,
+    platform: string,
+    meta?: { deviceId?: string | null; deviceName?: string | null; notificationProvider?: string }
+  ): Promise<void> {
+    const { notificationsService } = await import('../notifications/notifications.service.js');
+    await notificationsService.registerPushToken(userId, {
+      token,
+      platform,
+      deviceId: meta?.deviceId,
+      deviceName: meta?.deviceName,
+      notificationProvider: meta?.notificationProvider,
     });
   }
 }

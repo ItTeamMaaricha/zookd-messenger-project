@@ -17,10 +17,13 @@ import { apiClient } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
+  LockScreenPrivacy,
   MAX_FRIENDS_LIMIT,
+  NotificationCategory,
   ThemePalette,
   UserDevice,
 } from '@messenger/shared';
+import { useMobileNotifications } from '../../lib/notification-context';
 
 const USERNAME_PATTERN = /^[a-z0-9_]{3,30}$/;
 import { useMobileTheme } from '../../lib/theme';
@@ -41,15 +44,17 @@ import {
   AlertOctagon,
   LogOut,
   Camera,
+  Bell,
 } from 'lucide-react-native';
 
-type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'devices' | 'account';
+type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'notifications' | 'devices' | 'account';
 
 const PAGE_TITLES: Record<SettingsPage, string> = {
   menu: 'Settings',
   profile: 'Profile',
   appearance: 'Appearance',
   privacy: 'Privacy',
+  notifications: 'Notifications',
   devices: 'Linked E2EE Devices',
   account: 'Account & Security',
 };
@@ -66,6 +71,26 @@ export default function SettingsScreen() {
     setThemeMode,
     setPrimaryColor,
   } = useMobileTheme();
+  const {
+    preferences: notifPrefs,
+    osPermission,
+    updatePreferences: updateNotifPreferences,
+    requestOsPermission,
+    openOsSettings,
+  } = useMobileNotifications();
+
+  const getNotifPref = (cat: NotificationCategory) =>
+    notifPrefs.find((p) => p.category === cat) || {
+      category: cat,
+      enabled: true,
+      soundEnabled: true,
+      vibrationEnabled: true,
+      showPreview: true,
+      lockScreenPrivacy: 'SHOW_ALL' as LockScreenPrivacy,
+    };
+  const masterNotif = getNotifPref(NotificationCategory.ALL);
+  const osDenied = osPermission === 'denied';
+  const osGranted = osPermission === 'granted';
   const styles = useMemo(() => createStyles(palette), [palette]);
 
   const [activePage, setActivePage] = useState<SettingsPage>('menu');
@@ -377,6 +402,16 @@ export default function SettingsScreen() {
       title: 'Privacy',
       subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${user?.maxFriends ?? MAX_FRIENDS_LIMIT} friends`,
       icon: <Shield color={palette.primaryColor.primary} size={19} />,
+    },
+    {
+      id: 'notifications',
+      title: 'Notifications',
+      subtitle: !osGranted
+        ? 'System notifications permission needed'
+        : masterNotif.enabled
+          ? 'Calls, messages, groups & alerts active'
+          : 'Notifications paused',
+      icon: <Bell color={palette.primaryColor.primary} size={19} />,
     },
     {
       id: 'devices',
@@ -799,6 +834,143 @@ export default function SettingsScreen() {
               </View>
             </View>
           </>
+        )}
+
+        {/* SUB-PAGE: NOTIFICATIONS */}
+        {activePage === 'notifications' && (
+          <View style={styles.sectionCard}>
+            <View style={styles.sectionHeader}>
+              <View style={styles.rowCenter}>
+                <Bell color={palette.primaryColor.primary} size={16} />
+                <Text style={[styles.cardTitle, { marginLeft: 8 }]}>NOTIFICATION PREFERENCES</Text>
+              </View>
+            </View>
+
+            {!osGranted && (
+              <View style={[styles.errorBanner, { borderColor: '#f59e0b', backgroundColor: 'rgba(245, 158, 11, 0.12)' }]}>
+                <Text style={[styles.errorBannerText, { color: palette.textPrimary }]}>
+                  {osDenied
+                    ? 'OS notification permission is blocked on this device. Enable notifications in System Settings to receive calls and messages when closed.'
+                    : 'Allow device notification permission so incoming calls and messages can alert you.'}
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    if (osDenied) openOsSettings();
+                    else void requestOsPermission();
+                  }}
+                  style={[styles.saveBtn, { backgroundColor: palette.primaryColor.primary, marginTop: 10, paddingVertical: 8 }]}
+                >
+                  <Text style={styles.saveBtnText}>
+                    {osDenied ? 'Open OS Notification Settings' : 'Allow Notifications'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>All Notifications</Text>
+              <Switch
+                value={osGranted && masterNotif.enabled}
+                disabled={!osGranted}
+                trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                onValueChange={(val) =>
+                  void updateNotifPreferences([{ category: NotificationCategory.ALL, enabled: val }])
+                }
+              />
+            </View>
+
+            {(
+              [
+                { cat: NotificationCategory.MESSAGES, label: 'Direct Messages & Replies' },
+                { cat: NotificationCategory.GROUPS, label: 'Group Messages & Updates' },
+                { cat: NotificationCategory.FRIENDS, label: 'Friend Requests & Accepts' },
+                { cat: NotificationCategory.CALLS, label: 'Incoming Voice Calls' },
+                { cat: NotificationCategory.MISSED_CALLS, label: 'Missed Call Alerts' },
+                { cat: NotificationCategory.SECURITY, label: 'Account & Security Alerts' },
+                { cat: NotificationCategory.SYSTEM, label: 'System Announcements' },
+              ] as const
+            ).map((row) => {
+              const pref = getNotifPref(row.cat);
+              return (
+                <View key={row.cat} style={styles.switchRow}>
+                  <Text style={styles.switchLabel}>{row.label}</Text>
+                  <Switch
+                    value={osGranted && masterNotif.enabled && pref.enabled}
+                    disabled={!osGranted || !masterNotif.enabled}
+                    trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                    onValueChange={(val) =>
+                      void updateNotifPreferences([{ category: row.cat, enabled: val }])
+                    }
+                  />
+                </View>
+              );
+            })}
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Notification Sound</Text>
+              <Switch
+                value={masterNotif.soundEnabled}
+                trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                onValueChange={(val) =>
+                  void updateNotifPreferences([{ category: NotificationCategory.ALL, soundEnabled: val }])
+                }
+              />
+            </View>
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Vibration</Text>
+              <Switch
+                value={masterNotif.vibrationEnabled}
+                trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                onValueChange={(val) =>
+                  void updateNotifPreferences([{ category: NotificationCategory.ALL, vibrationEnabled: val }])
+                }
+              />
+            </View>
+
+            <View style={styles.switchRow}>
+              <Text style={styles.switchLabel}>Show Notification Previews</Text>
+              <Switch
+                value={masterNotif.showPreview}
+                trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                onValueChange={(val) =>
+                  void updateNotifPreferences([{ category: NotificationCategory.ALL, showPreview: val }])
+                }
+              />
+            </View>
+
+            <Text style={styles.subLabel}>Lock Screen Privacy</Text>
+            <View style={styles.modeRow}>
+              {(
+                [
+                  { id: 'SHOW_ALL', label: 'Show All' },
+                  { id: 'HIDE_CONTENT', label: 'Hide Content' },
+                  { id: 'HIDE_ALL', label: 'Private' },
+                ] as const
+              ).map((opt) => {
+                const active = masterNotif.lockScreenPrivacy === opt.id;
+                return (
+                  <TouchableOpacity
+                    key={opt.id}
+                    style={[
+                      styles.modeBtn,
+                      active && {
+                        borderColor: palette.primaryColor.primary,
+                        backgroundColor: `${palette.primaryColor.primary}1F`,
+                      },
+                    ]}
+                    onPress={() =>
+                      void updateNotifPreferences([
+                        { category: NotificationCategory.ALL, lockScreenPrivacy: opt.id },
+                      ])
+                    }
+                  >
+                    <Text style={styles.modeBtnText}>{opt.label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
         )}
 
         {/* SUB-PAGE: LINKED E2EE DEVICES */}

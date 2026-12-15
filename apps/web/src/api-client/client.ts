@@ -10,6 +10,8 @@ import {
   Message,
   CallRecord,
   AccountDeletionStatus,
+  NotificationRecord,
+  NotificationPreferenceItem,
 } from '@messenger/shared';
 
 export interface StorageAdapter {
@@ -590,9 +592,83 @@ export class MessengerApiClient {
     return res.data;
   }
 
-  // Push Notifications
-  async registerPushToken(token: string, platform: 'expo' | 'fcm' | 'apns' | 'voip_apns' | 'web'): Promise<ApiResponse<void>> {
-    const res = await this.http.post('/users/me/push-token', { token, platform });
+  async getActiveCall(): Promise<ApiResponse<CallRecord | null>> {
+    const res = await this.http.get('/calls/active');
+    return res.data;
+  }
+
+  async respondToCall(callId: string, action: 'ACCEPT' | 'REJECT'): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post(`/calls/${callId}/respond`, { action });
+    return res.data;
+  }
+
+  async respondToGroupCallInvite(
+    callSessionId: string,
+    action: 'ACCEPT' | 'REJECT'
+  ): Promise<ApiResponse<{ callSessionId: string; status: string }>> {
+    const res = await this.http.post(`/calls/${callSessionId}/invitation/respond`, { action });
+    return res.data;
+  }
+
+  // Push & Notification Center / Preferences
+  async registerPushToken(
+    token: string,
+    platform: 'expo' | 'fcm' | 'apns' | 'voip_apns' | 'web',
+    meta?: { deviceId?: string; deviceName?: string; notificationProvider?: 'expo' | 'fcm' | 'apns' | 'webpush' }
+  ): Promise<ApiResponse<void>> {
+    const res = await this.http.post('/notifications/tokens', { token, platform, ...meta });
+    return res.data;
+  }
+
+  async unregisterPushToken(token?: string, deviceId?: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete('/notifications/tokens', { data: { token, deviceId } });
+    return res.data;
+  }
+
+  async getNotifications(params?: {
+    cursor?: string;
+    limit?: number;
+    unreadOnly?: boolean;
+    category?: string;
+  }): Promise<ApiResponse<{ items: NotificationRecord[]; unreadCount: number; nextCursor?: string }>> {
+    const res = await this.http.get('/notifications', { params });
+    return res.data;
+  }
+
+  async markNotificationRead(notificationId: string): Promise<ApiResponse<NotificationRecord>> {
+    const res = await this.http.patch(`/notifications/${notificationId}/read`);
+    return res.data;
+  }
+
+  async markAllNotificationsRead(): Promise<ApiResponse<{ updatedCount: number }>> {
+    const res = await this.http.post('/notifications/read-all');
+    return res.data;
+  }
+
+  async deleteNotification(notificationId: string): Promise<ApiResponse<void>> {
+    const res = await this.http.delete(`/notifications/${notificationId}`);
+    return res.data;
+  }
+
+  async clearNotifications(): Promise<ApiResponse<{ deletedCount: number }>> {
+    const res = await this.http.delete('/notifications');
+    return res.data;
+  }
+
+  async getNotificationPreferences(): Promise<ApiResponse<NotificationPreferenceItem[]>> {
+    const res = await this.http.get('/notifications/preferences');
+    return res.data;
+  }
+
+  async updateNotificationPreferences(
+    preferences: Partial<NotificationPreferenceItem>[]
+  ): Promise<ApiResponse<NotificationPreferenceItem[]>> {
+    const res = await this.http.patch('/notifications/preferences', { preferences });
+    return res.data;
+  }
+
+  async ackNotificationDelivery(notificationId: string, status: 'DELIVERED' | 'OPENED'): Promise<ApiResponse<void>> {
+    const res = await this.http.post(`/notifications/${notificationId}/ack`, { status });
     return res.data;
   }
 

@@ -134,13 +134,15 @@ Once deployed (e.g. `https://zookd-messenger-api.onrender.com`):
 
 ## 6. Step 5 — Deploy Mobile App (`apps/mobile` via Expo EAS)
 
-> **Important**: While Expo Go supports messaging & `MobileE2eeManager`, native WebRTC (`react-native-webrtc`), CallKit/PushKit, and Android Telecom background ringing require an **EAS Development / Production Build**.
+> **Important**: Expo Go supports messaging but not native WebRTC calling. Install an EAS Development / Production Build for native audio calls and native push notifications. The app currently uses standard Expo notifications; it does not implement CallKit/PushKit or Android Telecom full-screen call integration.
 
 1. Set `apps/mobile/.env` (or configure EAS `env` in `eas.json`):
    ```env
    EXPO_PUBLIC_API_URL=https://<your-backend-domain>/api/v1
    EXPO_PUBLIC_SOCKET_URL=https://<your-backend-domain>
+   EXPO_PUBLIC_EAS_PROJECT_ID=<your-eas-project-uuid>
    ```
+   Set `EXPO_PUBLIC_EAS_PROJECT_ID` in the EAS build profile environment (or `EAS_PROJECT_ID`) so `expo-notifications` can register Expo push tokens. Configure the EAS project's Android/iOS push credentials and set backend `EXPO_ACCESS_TOKEN` when using authenticated Expo push delivery. Without these provider credentials, permission prompts alone do not enable remote incoming-call alerts.
 2. Build & submit with EAS CLI:
    ```bash
    cd apps/mobile

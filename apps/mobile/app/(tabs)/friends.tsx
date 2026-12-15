@@ -16,6 +16,7 @@ import { Friendship, FriendRequest, MAX_FRIENDS_LIMIT, SOCKET_EVENTS, ThemePalet
 import { Phone, UserMinus } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
 import { showAlert } from '../../lib/alert';
+import { useMobileCall } from '../../lib/call-manager';
 
 export default function FriendsScreen() {
   const [friends, setFriends] = useState<Friendship[]>([]);
@@ -28,6 +29,7 @@ export default function FriendsScreen() {
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
+  const { startOutgoingCall } = useMobileCall();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
 
@@ -180,23 +182,10 @@ export default function FriendsScreen() {
     try {
       const res = await apiClient.createPrivateConversation(friendId);
       if (res.success && res.data) {
-        const convId = res.data.id;
-        const callRes = await apiClient.initiateCall(friendId, convId);
-        const callId = callRes.data?.id || convId;
-        const sock = await socketManager.connect();
-        sock.emit(SOCKET_EVENTS.CALL_INITIATE, {
-          callId,
+        await startOutgoingCall({
           recipientId: friendId,
-          conversationId: convId,
-        });
-        router.push({
-          pathname: '/call/[id]',
-          params: {
-            id: callId,
-            recipientId: friendId,
-            name: friendName || 'Friend',
-            direction: 'outgoing',
-          },
+          conversationId: res.data.id,
+          displayName: friendName || 'Friend',
         });
       }
     } catch (err: any) {

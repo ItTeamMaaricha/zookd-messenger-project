@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Archive, MessageSquare, Settings, Users, type LucideIcon } from 'lucide-react-native';
+import { Archive, MessageSquare, Phone, Settings, Users, type LucideIcon } from 'lucide-react-native';
 import { useMobileTheme } from '../lib/theme';
 
 interface TabBarProps {
@@ -19,6 +19,7 @@ interface TabBarProps {
 const TAB_ICONS: Record<string, LucideIcon> = {
   index: MessageSquare,
   friends: Users,
+  calls: Phone,
   archived: Archive,
   settings: Settings,
 };

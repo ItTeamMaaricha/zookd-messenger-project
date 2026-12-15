@@ -1,14 +1,17 @@
 import React, { useState, useEffect, useRef, lazy, Suspense } from 'react';
 import { useAuth } from './context/AuthContext';
 import { useSocket } from './context/SocketContext';
+import { useNotifications } from './context/NotificationContext';
 import { AuthScreen } from './components/auth/AuthScreen';
 import { SubscriptionGate } from './components/auth/SubscriptionGate';
 import { SidebarRail } from './components/layout/SidebarRail';
 import { ChatList } from './components/chat/ChatList';
 import { ChatWindow } from './components/chat/ChatWindow';
+import { CallHistoryPanel } from './components/calls/CallHistoryPanel';
 import { Conversation, Message, MessageType, ConversationType, DecryptedMediaPointer, E2eeEnvelopePayload, SOCKET_EVENTS } from '@messenger/shared';
 import { APP_NAME } from './components/brand/BrandLogo';
 import { webE2ee } from './lib/e2eeClient';
+import { Phone } from 'lucide-react';
 
 const FriendsModal = lazy(() =>
   import('./components/friends/FriendsModal').then((m) => ({ default: m.FriendsModal }))
@@ -22,17 +25,23 @@ const SettingsModal = lazy(() =>
 const AudioCallModal = lazy(() =>
   import('./components/calls/AudioCallModal').then((m) => ({ default: m.AudioCallModal }))
 );
+const NotificationCenterModal = lazy(() =>
+  import('./components/notifications/NotificationCenterModal').then((m) => ({
+    default: m.NotificationCenterModal,
+  }))
+);
 
 export const App: React.FC = () => {
   const { user, isLoading, api, refreshUser } = useAuth();
   const { socket } = useSocket();
+  const { toastNotification, dismissToast, markRead } = useNotifications();
 
   const isSubscribed =
     Boolean(user) &&
     user?.subscriptionStatus === 'ACTIVE' &&
     (!user?.subscriptionExpiresAt || new Date(user.subscriptionExpiresAt) > new Date());
 
-  const [currentTab, setCurrentTab] = useState<'CHATS' | 'FRIENDS' | 'ARCHIVED'>('CHATS');
+  const [currentTab, setCurrentTab] = useState<'CHATS' | 'FRIENDS' | 'ARCHIVED' | 'CALLS'>('CHATS');
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -53,6 +62,7 @@ export const App: React.FC = () => {
   const [isFriendsModalOpen, setIsFriendsModalOpen] = useState(false);
   const [isNewGroupModalOpen, setIsNewGroupModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [isNotificationsModalOpen, setIsNotificationsModalOpen] = useState(false);
 
   // Coalesced & debounced conversation loader
   const inflightConvLoadRef = useRef<Promise<void> | null>(null);
@@ -93,6 +103,10 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (user && isSubscribed) {
+      if (currentTab === 'CALLS') {
+        setActiveConversationId(null);
+        return;
+      }
       loadConversations();
     } else {
       setConversations([]);
@@ -727,57 +741,76 @@ export const App: React.FC = () => {
         openFriendsModal={() => setIsFriendsModalOpen(true)}
         openNewGroupModal={() => setIsNewGroupModalOpen(true)}
         openSettingsModal={() => setIsSettingsModalOpen(true)}
+        openNotificationsModal={() => setIsNotificationsModalOpen(true)}
         unreadCount={conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0)}
       />
 
       {/* 2. Chat List Column */}
-      <ChatList
-        conversations={conversations}
-        activeConversationId={activeConversationId}
-        onSelectConversation={(id) => {
-          setActiveConversationId(id);
-          const target = conversations.find((c) => c.id === id);
-          if (target?.markedUnread) {
-            handleMarkUnreadToggle(id, false);
-          }
-        }}
-        openNewGroupModal={() => setIsNewGroupModalOpen(true)}
-        openFriendsModal={() => setIsFriendsModalOpen(true)}
-        currentUserId={user.id}
-        typingConversations={typingConversations}
-        onPinToggle={handlePinToggle}
-        onMuteToggle={handleMuteToggle}
-        onMarkUnreadToggle={handleMarkUnreadToggle}
-        onArchiveToggle={handleArchiveToggle}
-        onDeleteConversationPermanently={handleDeleteConversationFromList}
-      />
+      {currentTab === 'CALLS' ? (
+        <CallHistoryPanel />
+      ) : (
+        <ChatList
+          conversations={conversations}
+          activeConversationId={activeConversationId}
+          onSelectConversation={(id) => {
+            setActiveConversationId(id);
+            const target = conversations.find((c) => c.id === id);
+            if (target?.markedUnread) {
+              handleMarkUnreadToggle(id, false);
+            }
+          }}
+          openNewGroupModal={() => setIsNewGroupModalOpen(true)}
+          openFriendsModal={() => setIsFriendsModalOpen(true)}
+          currentUserId={user.id}
+          typingConversations={typingConversations}
+          onPinToggle={handlePinToggle}
+          onMuteToggle={handleMuteToggle}
+          onMarkUnreadToggle={handleMarkUnreadToggle}
+          onArchiveToggle={handleArchiveToggle}
+          onDeleteConversationPermanently={handleDeleteConversationFromList}
+        />
+      )}
 
       {/* 3. Main Chat Viewport */}
-      <ChatWindow
-        conversation={activeConversation}
-        conversations={conversations}
-        messages={messages}
-        onSendMessage={handleSendMessage}
-        onEditMessage={handleEditMessage}
-        onDeleteMessage={handleDeleteMessage}
-        onArchiveToggle={handleArchiveToggle}
-        onToggleReaction={handleToggleReaction}
-        onPinMessage={handlePinMessage}
-        onStarMessage={handleStarMessage}
-        onForwardMessage={handleForwardMessage}
-        onRelationshipChanged={() => {
-          scheduleLoadConversations();
-          refreshUser();
-        }}
-        onConversationDeleted={(convId) => {
-          setConversations((prev) => prev.filter((c) => c.id !== convId));
-          if (activeConversationId === convId) {
-            setMessages([]);
-            setActiveConversationId(null);
-          }
-          showNotice('Conversation and shared files permanently deleted', 'info');
-        }}
-      />
+      {currentTab === 'CALLS' ? (
+        <section className="flex-1 min-w-0 flex items-center justify-center bg-wa-bg-panel text-center px-8">
+          <div className="max-w-sm">
+            <div className="mx-auto mb-4 w-16 h-16 rounded-full bg-wa-green/10 text-wa-green flex items-center justify-center">
+              <Phone className="w-7 h-7" />
+            </div>
+            <h2 className="text-base font-semibold text-wa-text-primary">Your call history</h2>
+            <p className="mt-2 text-sm text-wa-text-secondary">
+              Select a recent call to call that contact again.
+            </p>
+          </div>
+        </section>
+      ) : (
+        <ChatWindow
+          conversation={activeConversation}
+          conversations={conversations}
+          messages={messages}
+          onSendMessage={handleSendMessage}
+          onEditMessage={handleEditMessage}
+          onDeleteMessage={handleDeleteMessage}
+          onArchiveToggle={handleArchiveToggle}
+          onToggleReaction={handleToggleReaction}
+          onPinMessage={handlePinMessage}
+          onStarMessage={handleStarMessage}
+          onForwardMessage={handleForwardMessage}
+          onRelationshipChanged={() => {
+            scheduleLoadConversations();
+            refreshUser();
+          }}
+          onConversationDeleted={(convId) => {
+            setConversations((prev) => prev.filter((c) => c.id !== convId));
+            if (activeConversationId === convId) {
+              setMessages([]);
+              setActiveConversationId(null);
+            }
+            showNotice('Conversation and shared files permanently deleted', 'info');
+          }}
+        />
+      )}
 
       {/* Modals & Audio Call Overlay */}
       <Suspense fallback={null}>
@@ -807,8 +840,51 @@ export const App: React.FC = () => {
           />
         )}
 
+        {isNotificationsModalOpen && (
+          <NotificationCenterModal
+            isOpen={isNotificationsModalOpen}
+            onClose={() => setIsNotificationsModalOpen(false)}
+            onSelectConversation={(convId) => {
+              setCurrentTab('CHATS');
+              setActiveConversationId(convId);
+            }}
+            onOpenFriendsTab={() => setIsFriendsModalOpen(true)}
+          />
+        )}
+
         <AudioCallModal />
       </Suspense>
+
+      {toastNotification && (
+        <div
+          onClick={() => {
+            if (!toastNotification.isRead) void markRead(toastNotification.id);
+            const convId = toastNotification.data?.conversationId;
+            if (typeof convId === 'string') {
+              setActiveConversationId(convId);
+            } else {
+              setIsNotificationsModalOpen(true);
+            }
+            dismissToast();
+          }}
+          className="fixed top-4 right-4 z-[55] max-w-sm bg-wa-bg-header border border-wa-green/60 text-wa-text-primary rounded-xl px-4 py-3 shadow-2xl cursor-pointer flex items-start justify-between gap-3"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-wa-green truncate">{toastNotification.title}</p>
+            <p className="text-xs text-wa-text-secondary line-clamp-2 mt-0.5">{toastNotification.body}</p>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              dismissToast();
+            }}
+            className="text-wa-text-secondary hover:text-white text-xs px-1"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {toastNotice && (
         <div

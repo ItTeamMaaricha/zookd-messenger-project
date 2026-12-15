@@ -9,7 +9,7 @@ import {
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS,
 } from '@messenger/shared';
 import { messagesDispatchedTotal } from '../../services/metrics.service.js';
-import { queueService } from '../../services/queue.service.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 
 const slimSenderSelect = {
   id: true,
@@ -121,7 +121,13 @@ export class MessagesService {
           select: {
             id: true,
             type: true,
-            participants: { select: { userId: true } },
+            name: true,
+            participants: {
+              select: {
+                userId: true,
+                user: { select: { profile: { select: { username: true } } } },
+              },
+            },
           },
         },
       },
@@ -288,17 +294,23 @@ export class MessagesService {
       .filter((id) => id !== senderId);
 
     if (recipientIds.length > 0) {
-      queueService
-        .enqueue(
-          'push:notify',
-          {
-            recipientUserIds: recipientIds,
-            eventType: 'MESSAGE',
-            conversationId: data.conversationId,
-            senderDisplayName: participant.user?.profile?.displayName || 'Zookd Contact',
-          },
-          `push-msg-${message.id}`
-        )
+      void notificationsService
+        .notifyNewMessage({
+          messageId: message.id,
+          conversationId: data.conversationId,
+          conversationName: conversation.name || null,
+          isGroup: conversation.type === ConversationType.GROUP,
+          senderId,
+          senderName: participant.user?.profile?.displayName || 'Zookd Contact',
+          recipientIds,
+          isEncrypted,
+          content: isEncrypted ? '' : data.content,
+          replyToSenderId: message.replyTo?.senderId || null,
+          participantsWithUsernames: conversation.participants.map((p: any) => ({
+            userId: p.userId,
+            username: p.user?.profile?.username || null,
+          })),
+        })
         .catch(() => {});
     }
 
@@ -408,12 +420,13 @@ export class MessagesService {
   async toggleReaction(userId: string, messageId: string, emoji: string) {
     const msg = await prisma.message.findUnique({
       where: { id: messageId },
-      select: { id: true, conversationId: true },
+      select: { id: true, conversationId: true, senderId: true },
     });
     if (!msg) throw new Error('Message not found');
 
     const participant = await prisma.conversationParticipant.findUnique({
       where: { conversationId_userId: { conversationId: msg.conversationId, userId } },
+      include: { user: { include: { profile: { select: { displayName: true } } } } },
     });
     if (!participant) throw new Error('Access denied');
 
@@ -425,6 +438,18 @@ export class MessagesService {
       await prisma.messageReaction.delete({ where: { id: existing.id } });
     } else {
       await prisma.messageReaction.create({ data: { messageId, userId, emoji } });
+      if (msg.senderId && msg.senderId !== userId) {
+        void notificationsService
+          .notifyMessageReaction({
+            messageId,
+            conversationId: msg.conversationId,
+            actorId: userId,
+            actorName: participant.user?.profile?.displayName || 'Zookd Contact',
+            messageAuthorId: msg.senderId,
+            emoji,
+          })
+          .catch(() => {});
+      }
     }
 
     const reactions = await prisma.messageReaction.findMany({

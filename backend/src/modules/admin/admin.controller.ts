@@ -142,6 +142,15 @@ export class AdminController {
     }
   }
 
+  async listNotificationDeliveries(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await adminService.listNotificationDeliveries(Number(req.query.limit) || 100);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
   async forceEndCall(req: Request, res: Response): Promise<void> {
     try {
       const data = await adminService.forceEndCall(req.admin!, String(req.params.id), req.ip);
@@ -357,6 +366,44 @@ export class AdminController {
         limit: Number(req.query.limit) || 50,
       });
       res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async broadcastAnnouncement(req: Request, res: Response): Promise<void> {
+    try {
+      const { title, body, userIds } = req.body || {};
+      if (!title || !body) {
+        res.status(400).json({ success: false, message: 'Title and body are required' });
+        return;
+      }
+      const { prisma } = await import('../../database/prisma.js');
+      const { notificationsService } = await import('../notifications/notifications.service.js');
+      const { NotificationCategory, NotificationType } = await import('@messenger/shared');
+      const targets: Array<{ id: string }> = Array.isArray(userIds) && userIds.length > 0
+        ? userIds.map((id: string) => ({ id }))
+        : await prisma.user.findMany({ where: { isSuspended: false }, select: { id: true } });
+
+      const batchKey = `sys-${Date.now()}`;
+      await Promise.all(
+        targets.map((u) =>
+          notificationsService
+            .createAndDispatch({
+              recipientId: u.id,
+              type: NotificationType.SYSTEM_ANNOUNCEMENT,
+              category: NotificationCategory.SYSTEM,
+              title: String(title).trim(),
+              body: String(body).trim(),
+              referenceId: batchKey,
+              dedupeKey: `${batchKey}-${u.id}`,
+              channelId: 'security_system',
+              allowSelf: true,
+            })
+            .catch(() => {})
+        )
+      );
+      res.status(200).json({ success: true, data: { sentCount: targets.length } });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });
     }

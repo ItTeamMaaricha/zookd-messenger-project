@@ -34,12 +34,15 @@ interface SocketContextType {
   audioDevices: MediaDeviceInfo[];
   selectedSinkId: string;
   callNotice: string | null;
+  isCallMinimized: boolean;
   initiateAudioCall: (recipientId: string, conversationId?: string) => Promise<void>;
   initiateGroupAudioCall: (conversationId: string) => Promise<void>;
   escalateCallToGroup: (inviteeUserIds: string[]) => Promise<void>;
   acceptCall: () => Promise<void>;
-  rejectCall: () => void;
+  rejectCall: () => Promise<void>;
   endCall: () => void;
+  minimizeCall: () => void;
+  restoreCall: () => void;
   toggleMute: () => void;
   selectAudioOutput: (deviceId: string) => Promise<void>;
   clearCallNotice: () => void;
@@ -62,6 +65,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedSinkId, setSelectedSinkId] = useState<string>('default');
   const [callNotice, setCallNotice] = useState<string | null>(null);
+  const [isCallMinimized, setIsCallMinimized] = useState(false);
 
   const socketRef = useRef<MessengerSocketManager | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
@@ -142,6 +146,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setIncomingCall(null);
     setCallMode(CallMode.P2P);
     setIsMuted(false);
+    setIsCallMinimized(false);
     setNetworkQuality('GOOD');
     callStartedAtRef.current = null;
   };
@@ -347,10 +352,39 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     socketRef.current = socketManager;
     setSocket(socketManager);
 
+    const syncActiveCall = () => {
+      api
+        .getActiveCall()
+        .then((res) => {
+          const serverCall = res.data;
+          if (activeCallRef.current && (!serverCall || serverCall.id !== activeCallRef.current.id)) {
+            cleanupCall();
+          }
+          if (
+            !activeCallRef.current &&
+            serverCall?.status === CallStatus.RINGING &&
+            serverCall.recipientId === user.id
+          ) {
+            setIncomingCall({
+              callId: serverCall.id,
+              callSessionId: serverCall.callSessionId || undefined,
+              roomName: serverCall.roomName || undefined,
+              e2eeKeySalt: serverCall.e2eeKeySalt || undefined,
+              inviterId: serverCall.callerId,
+              conversationId: serverCall.conversationId || undefined,
+              isGroupInvite: serverCall.mode === CallMode.SFU_GROUP,
+              callRecord: serverCall.mode === CallMode.SFU_GROUP ? undefined : serverCall,
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
     socketManager.connect().then((s) => {
       setIsConnected(s.connected);
-      s.on('connect', () => setIsConnected(true));
+      s.on('connect', syncActiveCall);
       s.on('disconnect', () => setIsConnected(false));
+      syncActiveCall();
     });
 
     socketManager.on(SOCKET_EVENTS.ACCOUNT_DELETED, async () => {
@@ -377,6 +411,26 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isGroupInvite: false,
         callRecord: call,
       });
+      if (
+        typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible' &&
+        typeof window !== 'undefined' &&
+        'Notification' in window &&
+        window.Notification.permission === 'granted'
+      ) {
+        try {
+          const callerName = call.caller?.profile?.displayName || 'Zookd Friend';
+          const browserNotif = new window.Notification(`Incoming Audio Call • ${callerName}`, {
+            body: 'Click to answer in Zookd Messenger',
+            tag: `call-${call.id}`,
+            requireInteraction: true,
+          });
+          browserNotif.onclick = () => {
+            window.focus();
+            browserNotif.close();
+          };
+        } catch {}
+      }
       socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
         callId: call.id,
         targetUserId: call.callerId,
@@ -499,11 +553,6 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (res.success && res.data) {
         setCallMode(CallMode.P2P);
         setActiveCall(res.data);
-        socketRef.current.emit(SOCKET_EVENTS.CALL_INITIATE, {
-          callId: res.data.id,
-          recipientId,
-          conversationId,
-        });
 
         // 45s missed-call timeout
         missedTimerRef.current = setTimeout(() => {
@@ -589,16 +638,32 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const record = invite.callRecord!;
     setCallMode(CallMode.P2P);
     setActiveCall({ ...record, status: CallStatus.CONNECTING });
-    socketRef.current.emit(SOCKET_EVENTS.CALL_ACCEPT, {
-      callId: record.id,
-      targetUserId: record.callerId,
-    });
+    try {
+      const response = await api.respondToCall(record.id, 'ACCEPT');
+      if (response.success) return;
+      cleanupCall();
+      setCallNotice(response.message || 'This call is no longer available');
+    } catch (err: any) {
+      cleanupCall();
+      setCallNotice(err?.message || 'Unable to accept this call');
+    }
   };
 
-  const rejectCall = () => {
-    if (!incomingCall || !socketRef.current) return;
+  const rejectCall = async () => {
+    if (!incomingCall) return;
     if (!incomingCall.isGroupInvite) {
-      socketRef.current.rejectCall(incomingCall.callId, incomingCall.inviterId);
+      try {
+        const response = await api.respondToCall(incomingCall.callId, 'REJECT');
+        if (!response.success) {
+          setCallNotice(response.message || 'Unable to decline this call');
+        }
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Unable to decline this call');
+      }
+    } else {
+      void api
+        .respondToGroupCallInvite(incomingCall.callSessionId || incomingCall.callId, 'REJECT')
+        .catch((err: any) => setCallNotice(err?.message || 'Unable to decline this group call'));
     }
     setIncomingCall(null);
   };
@@ -618,6 +683,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } else {
         socketRef.current.endCall(activeCall.id, targetUserId, durationSeconds);
       }
+    } else if (callMode === CallMode.SFU_GROUP) {
+      api.updateCallState(activeCall.id, CallStatus.ENDED, durationSeconds).catch((err: any) => {
+        setCallNotice(err?.message || 'Unable to end the group call');
+      });
     }
     cleanupCall();
   };
@@ -666,12 +735,15 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         audioDevices,
         selectedSinkId,
         callNotice,
+        isCallMinimized,
         initiateAudioCall,
         initiateGroupAudioCall,
         escalateCallToGroup,
         acceptCall,
         rejectCall,
         endCall,
+        minimizeCall: () => setIsCallMinimized(true),
+        restoreCall: () => setIsCallMinimized(false),
         toggleMute,
         selectAudioOutput,
         clearCallNotice: () => setCallNotice(null),

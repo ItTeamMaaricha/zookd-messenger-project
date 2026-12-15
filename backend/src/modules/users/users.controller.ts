@@ -86,8 +86,12 @@ export class UsersController {
 
   async registerPushToken(req: Request, res: Response): Promise<void> {
     try {
-      const { token, platform } = req.body;
-      await usersService.registerPushToken(req.user!.id, token, platform);
+      const { token, platform, deviceId, deviceName, notificationProvider } = req.body;
+      await usersService.registerPushToken(req.user!.id, token, platform, {
+        deviceId,
+        deviceName,
+        notificationProvider,
+      });
       res.status(200).json({ success: true, message: 'Push token registered' });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });

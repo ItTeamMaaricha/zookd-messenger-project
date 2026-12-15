@@ -1,7 +1,8 @@
 import { prisma } from '../../database/prisma.js';
-import { MAX_FRIENDS_LIMIT, FriendRequestStatus, SOCKET_EVENTS } from '@messenger/shared';
+import { MAX_FRIENDS_LIMIT, FriendRequestStatus, SOCKET_EVENTS, NotificationCategory, NotificationType } from '@messenger/shared';
 import { canViewerSeePhoneNumber } from '../users/users.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
+import { notificationsService } from '../notifications/notifications.service.js';
 
 export class FriendsService {
   async getFriends(userId: string) {
@@ -144,6 +145,22 @@ export class FriendsService {
       });
     }
 
+    const senderDisplayName = request.sender?.profile?.displayName || 'Someone';
+    void notificationsService
+      .createAndDispatch({
+        recipientId,
+        senderId,
+        type: NotificationType.FRIEND_REQUEST,
+        category: NotificationCategory.FRIENDS,
+        title: 'New Friend Request',
+        body: `${senderDisplayName} sent you a friend request`,
+        referenceId: request.id,
+        dedupeKey: `friend-req-${request.id}-${request.updatedAt.getTime()}`,
+        channelId: 'groups_friends',
+        data: { requestId: request.id, senderId },
+      })
+      .catch(() => {});
+
     return request;
   }
 
@@ -247,6 +264,28 @@ export class FriendsService {
       socketServer.emitToUser(result.recipientId, SOCKET_EVENTS.FRIEND_REQUEST_ACCEPTED, payload);
     }
 
+    const acceptorName = result.friendship.friend?.profile?.displayName
+      ? undefined
+      : undefined;
+    const recipientUser = await prisma.userProfile.findUnique({
+      where: { userId: result.recipientId },
+      select: { displayName: true },
+    });
+    void notificationsService
+      .createAndDispatch({
+        recipientId: result.senderId,
+        senderId: result.recipientId,
+        type: NotificationType.FRIEND_ACCEPTED,
+        category: NotificationCategory.FRIENDS,
+        title: 'Friend Request Accepted',
+        body: `${recipientUser?.displayName || 'Your contact'} accepted your friend request`,
+        referenceId: requestId,
+        dedupeKey: `friend-acc-${requestId}`,
+        channelId: 'groups_friends',
+        data: { requestId, friendId: result.recipientId },
+      })
+      .catch(() => {});
+
     return result.friendship;
   }
 
@@ -275,6 +314,25 @@ export class FriendsService {
       socketServer.emitToUser(request.senderId, SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, payload);
       socketServer.emitToUser(request.recipientId, SOCKET_EVENTS.FRIEND_REQUEST_REJECTED, payload);
     }
+
+    const rejectorProfile = await prisma.userProfile.findUnique({
+      where: { userId: currentUserId },
+      select: { displayName: true },
+    });
+    void notificationsService
+      .createAndDispatch({
+        recipientId: request.senderId,
+        senderId: currentUserId,
+        type: NotificationType.FRIEND_REJECTED,
+        category: NotificationCategory.FRIENDS,
+        title: 'Friend Request Declined',
+        body: `${rejectorProfile?.displayName || 'User'} declined your friend request`,
+        referenceId: requestId,
+        dedupeKey: `friend-rej-${requestId}`,
+        channelId: 'groups_friends',
+        data: { requestId },
+      })
+      .catch(() => {});
   }
 
   async cancelFriendRequest(senderId: string, requestId: string) {

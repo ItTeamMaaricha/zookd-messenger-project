@@ -90,6 +90,9 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
   - **Mute / Unmute**: Toggle microphone (`CALL_MUTE` synced across participants).
   - **Audio Output / Speakerphone**: Select output device on supported browsers (`setSinkId`) or toggle speaker output on mobile devices.
   - **Quality & Controls**: Live call duration counter, connection stats indicator, busy/cancel handling (`CALL_BUSY`, `CALL_CANCEL`), and clean call termination.
+- **Minimize Without Hanging Up**: On Mobile, press **Minimize** or the device Back button to return to the app while call audio continues. Tap the floating mini-call card to reopen the call; use its mute or end controls as needed. On Web, minimize the call dialog without ending the active call.
+- **Call History**: Open **Calls** from the Mobile tab bar or Web sidebar to view recent direct and group call activity. Use the phone button on a direct-call row to call that person again.
+- **Incoming Call Notifications**: Keep notifications enabled in app/device settings. Foreground calls ring in-app; background/closed-app alerts require an installed native build and working Expo push configuration. Expo Go does not provide production native call behavior, and full-screen CallKit/Android Telecom UI is not included.
 
 ---
 

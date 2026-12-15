@@ -15,13 +15,17 @@ export default function CallsPage() {
   const [mode, setMode] = useState('ALL');
   const [status, setStatus] = useState('ALL');
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
+    setError(null);
     try {
       const q = new URLSearchParams({ mode, status, limit: '50' }).toString();
       const data = await adminFetch<{ calls: any[] }>(`/calls?${q}`);
       setCalls(data.calls);
+    } catch (err: any) {
+      setError(err?.message || 'Unable to load call sessions');
     } finally {
       setLoading(false);
     }
@@ -109,12 +113,21 @@ export default function CallsPage() {
           <option value="ALL">All Statuses</option>
           <option value="INITIATING">INITIATING</option>
           <option value="RINGING">RINGING</option>
+          <option value="CONNECTING">CONNECTING</option>
           <option value="CONNECTED">CONNECTED</option>
+          <option value="RECONNECTING">RECONNECTING</option>
           <option value="ENDED">ENDED</option>
           <option value="MISSED">MISSED</option>
           <option value="REJECTED">REJECTED</option>
+          <option value="CANCELED">CANCELED</option>
         </Select>
       </FilterBar>
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-sm text-rose-300">
+          {error}
+        </div>
+      )}
 
       <DataTable
         columns={columns}

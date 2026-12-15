@@ -2,11 +2,74 @@ import crypto from 'crypto';
 import { AccessToken } from 'livekit-server-sdk';
 import { prisma } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
-import { CallStatus, CallMode } from '@messenger/shared';
+import { CallStatus, CallMode, NotificationType, SOCKET_EVENTS } from '@messenger/shared';
 import { callsInitiatedTotal, callsEscalatedTotal } from '../../services/metrics.service.js';
-import { queueService } from '../../services/queue.service.js';
+import { notificationsService } from '../notifications/notifications.service.js';
+import { SocketServer } from '../../sockets/socket.server.js';
 
 export class CallsService {
+  private formatCallRecord(call: any, status = call.status) {
+    return {
+      id: call.id,
+      callerId: call.callerId,
+      recipientId: call.recipientId,
+      conversationId: call.conversationId,
+      callSessionId: call.callSessionId,
+      mode: (call.mode || CallMode.P2P) as CallMode,
+      roomName: call.roomName,
+      status: status as CallStatus,
+      startedAt: call.startedAt?.toISOString() || null,
+      endedAt: call.endedAt?.toISOString() || null,
+      durationSeconds: call.durationSeconds,
+      createdAt: call.createdAt.toISOString(),
+      caller: { id: call.caller.id, profile: call.caller.profile },
+      recipient: { id: call.recipient.id, profile: call.recipient.profile },
+    };
+  }
+
+  private formatGroupCallSession(session: any, userId: string, status?: CallStatus) {
+    const self = session.participants.find((participant: any) => participant.userId === userId);
+    const startedAt = session.startedAt || session.createdAt;
+    const participantStartedAt = self?.joinedAt || startedAt;
+    const endedAt = self?.leftAt || session.endedAt;
+    const callStatus =
+      status ||
+      (self?.status === 'INVITED'
+        ? CallStatus.RINGING
+        : self?.status === 'REJECTED'
+          ? CallStatus.REJECTED
+          : (session.status as CallStatus));
+    const durationSeconds = self?.joinedAt
+      ? Math.max(
+          0,
+          Math.floor(
+            ((endedAt ? endedAt.getTime() : Date.now()) - participantStartedAt.getTime()) / 1000
+          )
+        )
+      : 0;
+
+    return {
+      id: session.id,
+      callerId: session.initiatorId,
+      recipientId: userId,
+      conversationId: session.conversationId,
+      callSessionId: session.id,
+      mode: CallMode.SFU_GROUP,
+      roomName: session.roomName,
+      e2eeKeySalt: session.e2eeKeySalt,
+      status: callStatus,
+      startedAt: self?.joinedAt?.toISOString() || startedAt?.toISOString() || null,
+      endedAt: endedAt?.toISOString() || null,
+      durationSeconds,
+      createdAt: session.createdAt.toISOString(),
+      caller: { id: session.initiator.id, profile: session.initiator.profile },
+      recipient: {
+        id: self?.user?.id || userId,
+        profile: self?.user?.profile || null,
+      },
+    };
+  }
+
   getIceServers() {
     const stunUrls = env.STUN_SERVERS.split(',')
       .map((s) => s.trim())
@@ -95,18 +158,15 @@ export class CallsService {
 
     callsInitiatedTotal.inc({ mode: CallMode.P2P });
 
-    queueService
-      .enqueue(
-        'push:notify',
-        {
-          recipientUserIds: [recipientId],
-          eventType: 'CALL_INCOMING',
-          conversationId,
-          callId: call.id,
-          senderDisplayName: callerName,
-        },
-        `push-call-${call.id}`
-      )
+    void notificationsService
+      .notifyIncomingCall({
+        callId: call.id,
+        callerId,
+        recipientId,
+        callerName,
+        callerAvatarUrl: call.caller.profile?.avatarUrl || null,
+        conversationId: conversationId || null,
+      })
       .catch(() => {});
 
     return {
@@ -191,18 +251,20 @@ export class CallsService {
     callsInitiatedTotal.inc({ mode: CallMode.SFU_GROUP });
 
     if (otherUserIds.length > 0) {
-      queueService
-        .enqueue(
-          'push:notify',
-          {
-            recipientUserIds: otherUserIds,
-            eventType: 'CALL_INVITE',
-            conversationId,
-            callId: session.id,
-            senderDisplayName: participant.user?.profile?.displayName || 'Group Call',
-          },
-          `push-group-call-${session.id}`
-        )
+      void notificationsService
+        .notifyGroupCallInvite({
+          callId: session.id,
+          callSessionId: session.id,
+          inviterId: initiatorId,
+          inviterName:
+            participant.conversation.name ||
+            participant.user?.profile?.displayName ||
+            'Group Call',
+          recipientIds: otherUserIds,
+          conversationId,
+          roomName,
+          e2eeKeySalt,
+        })
         .catch(() => {});
     }
 
@@ -327,18 +389,17 @@ export class CallsService {
     });
 
     if (distinctInvitees.length > 0) {
-      queueService
-        .enqueue(
-          'push:notify',
-          {
-            recipientUserIds: distinctInvitees,
-            eventType: 'CALL_INVITE',
-            conversationId: session.conversationId || undefined,
-            callId: callRecord?.id || session.id,
-            senderDisplayName: actor?.profile?.displayName || 'Zookd Call',
-          },
-          `push-escalate-${session.id}-${Date.now()}`
-        )
+      void notificationsService
+        .notifyGroupCallInvite({
+          callId: callRecord?.id || session.id,
+          callSessionId: session.id,
+          inviterId: actorUserId,
+          inviterName: actor?.profile?.displayName || 'Zookd Group Call',
+          recipientIds: distinctInvitees,
+          conversationId: session.conversationId || null,
+          roomName,
+          e2eeKeySalt,
+        })
         .catch(() => {});
     }
 
@@ -423,13 +484,58 @@ export class CallsService {
     };
   }
 
-  async updateCallState(userId: string, callId: string, status: string, durationSeconds?: number) {
+  async updateCallState(
+    userId: string,
+    callId: string,
+    status: CallStatus,
+    durationSeconds?: number
+  ) {
+    if (!Object.values(CallStatus).includes(status)) {
+      throw new Error('Invalid call status');
+    }
+
     const call = await prisma.callRecord.findUnique({
       where: { id: callId },
     });
 
-    if (!call || (call.callerId !== userId && call.recipientId !== userId)) {
+    if (!call) {
+      return this.updateGroupCallState(userId, callId, status);
+    }
+
+    if (
+      call.mode === CallMode.SFU_GROUP &&
+      call.callSessionId &&
+      call.callerId !== userId &&
+      call.recipientId !== userId
+    ) {
+      return this.updateGroupCallState(userId, call.callSessionId, status);
+    }
+
+    if (call.callerId !== userId && call.recipientId !== userId) {
       throw new Error('Call record not found or access denied');
+    }
+    if (call.mode === CallMode.SFU_GROUP && call.callSessionId && status === CallStatus.ENDED) {
+      return this.updateGroupCallState(userId, call.callSessionId, status);
+    }
+
+    const terminalStatuses = new Set<string>([
+      CallStatus.ENDED,
+      CallStatus.REJECTED,
+      CallStatus.CANCELED,
+      CallStatus.BUSY,
+      CallStatus.MISSED,
+      CallStatus.FAILED,
+    ]);
+    if (call.status === status || terminalStatuses.has(call.status)) {
+      const current = await prisma.callRecord.findUnique({
+        where: { id: callId },
+        include: {
+          caller: { include: { profile: true } },
+          recipient: { include: { profile: true } },
+        },
+      });
+      if (!current) throw new Error('Call record not found or access denied');
+      return this.formatCallRecord(current);
     }
 
     const updated = await prisma.callRecord.update({
@@ -438,7 +544,14 @@ export class CallsService {
         status,
         durationSeconds: durationSeconds ?? call.durationSeconds,
         ...(status === CallStatus.CONNECTED && !call.startedAt && { startedAt: new Date() }),
-        ...(status === CallStatus.ENDED && { endedAt: new Date() }),
+        ...([
+          CallStatus.ENDED,
+          CallStatus.REJECTED,
+          CallStatus.CANCELED,
+          CallStatus.BUSY,
+          CallStatus.MISSED,
+          CallStatus.FAILED,
+        ].includes(status as CallStatus) && { endedAt: new Date() }),
       },
       include: {
         caller: { include: { profile: true } },
@@ -447,18 +560,99 @@ export class CallsService {
     });
 
     if (call.callSessionId) {
-      await prisma.callSession
-        .update({
-          where: { id: call.callSessionId },
+      const session = await prisma.callSession.findUnique({
+        where: { id: call.callSessionId },
+        select: { initiatorId: true },
+      });
+      const isTerminal = [
+        CallStatus.ENDED,
+        CallStatus.REJECTED,
+        CallStatus.CANCELED,
+        CallStatus.MISSED,
+        CallStatus.FAILED,
+      ].includes(status as CallStatus);
+      const isGroupParticipantLeaving =
+        call.mode === CallMode.SFU_GROUP && session?.initiatorId !== userId && status === CallStatus.ENDED;
+
+      if (isGroupParticipantLeaving) {
+        await prisma.callParticipant.updateMany({
+          where: { callSessionId: call.callSessionId, userId },
+          data: { status: 'LEFT', leftAt: new Date() },
+        });
+        await prisma.callEvent.create({
           data: {
-            status,
-            ...(status === CallStatus.CONNECTED && { startedAt: updated.startedAt || new Date() }),
-            ...((status === CallStatus.ENDED || status === CallStatus.REJECTED || status === CallStatus.CANCELED) && {
-              endedAt: new Date(),
-            }),
+            callSessionId: call.callSessionId,
+            actorUserId: userId,
+            eventType: 'PARTICIPANT_LEFT_SFU',
           },
+        });
+      } else {
+        await prisma.callSession
+          .update({
+            where: { id: call.callSessionId },
+            data: {
+              status,
+              ...(status === CallStatus.CONNECTED && { startedAt: updated.startedAt || new Date() }),
+              ...(isTerminal && { endedAt: new Date() }),
+            },
+          })
+          .catch(() => {});
+
+        if (call.mode === CallMode.SFU_GROUP && status === CallStatus.ENDED) {
+          await prisma.callParticipant.updateMany({
+            where: { callSessionId: call.callSessionId, status: 'JOINED' },
+            data: { status: 'LEFT', leftAt: new Date() },
+          });
+          const participants = await prisma.callParticipant.findMany({
+            where: { callSessionId: call.callSessionId },
+            select: { userId: true },
+          });
+          for (const participant of participants) {
+            if (participant.userId !== userId) {
+              SocketServer.getInstance()?.emitToUser(participant.userId, SOCKET_EVENTS.CALL_END, {
+                callId: call.id,
+                userId,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    const actorIsCaller = userId === updated.callerId;
+    const peerId = actorIsCaller ? updated.recipientId : updated.callerId;
+    const actorName = actorIsCaller
+      ? updated.caller.profile?.displayName || 'Zookd Friend'
+      : updated.recipient.profile?.displayName || 'Zookd Friend';
+
+    if (status === CallStatus.CONNECTED) {
+      void notificationsService.notifyCallDismissSilent(updated.recipientId, updated.id, 'CONNECTED');
+      void notificationsService.notifyCallDismissSilent(updated.callerId, updated.id, 'CONNECTED');
+    } else if (status === CallStatus.MISSED || (status === CallStatus.CANCELED && actorIsCaller)) {
+      void notificationsService
+        .notifyCallTerminal({
+          callId: updated.id,
+          recipientId: updated.recipientId,
+          actorId: updated.callerId,
+          actorName: updated.caller.profile?.displayName || 'Zookd Friend',
+          type: NotificationType.CALL_MISSED,
+          conversationId: updated.conversationId,
         })
         .catch(() => {});
+    } else if (status === CallStatus.REJECTED) {
+      void notificationsService
+        .notifyCallTerminal({
+          callId: updated.id,
+          recipientId: peerId,
+          actorId: userId,
+          actorName,
+          type: NotificationType.CALL_REJECTED,
+          conversationId: updated.conversationId,
+        })
+        .catch(() => {});
+    } else if (status === CallStatus.ENDED || status === CallStatus.FAILED) {
+      void notificationsService.notifyCallDismissSilent(updated.recipientId, updated.id, status);
+      void notificationsService.notifyCallDismissSilent(updated.callerId, updated.id, status);
     }
 
     return {
@@ -480,19 +674,39 @@ export class CallsService {
   }
 
   async getCallHistory(userId: string) {
-    const calls = await prisma.callRecord.findMany({
-      where: {
-        OR: [{ callerId: userId }, { recipientId: userId }],
-      },
-      orderBy: { createdAt: 'desc' },
-      take: 50,
-      include: {
-        caller: { include: { profile: true } },
-        recipient: { include: { profile: true } },
-      },
-    });
+    const [calls, groupSessions] = await Promise.all([
+      prisma.callRecord.findMany({
+        where: {
+          OR: [{ callerId: userId }, { recipientId: userId }],
+          mode: { not: CallMode.SFU_GROUP },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        include: {
+          caller: { include: { profile: true } },
+          recipient: { include: { profile: true } },
+        },
+      }),
+      prisma.callSession.findMany({
+        where: {
+          mode: CallMode.SFU_GROUP,
+          participants: {
+            some: { userId, status: { in: ['JOINED', 'LEFT', 'REJECTED'] } },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 50,
+        include: {
+          initiator: { include: { profile: true } },
+          participants: {
+            where: { userId },
+            include: { user: { include: { profile: true } } },
+          },
+        },
+      }),
+    ]);
 
-    return calls.map((c) => ({
+    const directCalls = calls.map((c) => ({
       id: c.id,
       callerId: c.callerId,
       recipientId: c.recipientId,
@@ -508,6 +722,312 @@ export class CallsService {
       caller: { id: c.caller.id, profile: c.caller.profile },
       recipient: { id: c.recipient.id, profile: c.recipient.profile },
     }));
+    const groupCalls = groupSessions.map((session) =>
+      this.formatGroupCallSession(session, userId)
+    );
+
+    return [...directCalls, ...groupCalls]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, 50);
+  }
+
+  async getActiveCall(userId: string) {
+    // Auto-expire ringing calls older than 90s first so reopened apps don't resurrect stale calls
+    const staleRingCutoff = new Date(Date.now() - 90 * 1000);
+    await prisma.callRecord
+      .updateMany({
+        where: {
+          status: { in: [CallStatus.INITIATING, CallStatus.RINGING] },
+          createdAt: { lt: staleRingCutoff },
+        },
+        data: { status: CallStatus.MISSED, endedAt: new Date() },
+      })
+      .catch(() => {});
+
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    const activeRecord = await prisma.callRecord.findFirst({
+      where: {
+        OR: [{ callerId: userId }, { recipientId: userId }],
+        status: {
+          in: [
+            CallStatus.INITIATING,
+            CallStatus.RINGING,
+            CallStatus.CONNECTING,
+            CallStatus.CONNECTED,
+            CallStatus.RECONNECTING,
+          ],
+        },
+        createdAt: { gte: twoHoursAgo },
+      },
+      orderBy: { createdAt: 'desc' },
+      include: {
+        caller: { include: { profile: true } },
+        recipient: { include: { profile: true } },
+      },
+    });
+
+    if (activeRecord) {
+      return {
+        id: activeRecord.id,
+        callerId: activeRecord.callerId,
+        recipientId: activeRecord.recipientId,
+        conversationId: activeRecord.conversationId,
+        callSessionId: activeRecord.callSessionId,
+        mode: (activeRecord.mode || CallMode.P2P) as CallMode,
+        roomName: activeRecord.roomName,
+        status: activeRecord.status as CallStatus,
+        startedAt: activeRecord.startedAt?.toISOString() || null,
+        endedAt: activeRecord.endedAt?.toISOString() || null,
+        durationSeconds: activeRecord.durationSeconds,
+        createdAt: activeRecord.createdAt.toISOString(),
+        caller: { id: activeRecord.caller.id, profile: activeRecord.caller.profile },
+        recipient: { id: activeRecord.recipient.id, profile: activeRecord.recipient.profile },
+      };
+    }
+
+    const activeGroupSession = await prisma.callSession.findFirst({
+      where: {
+        mode: CallMode.SFU_GROUP,
+        status: { in: [CallStatus.CONNECTING, CallStatus.CONNECTED, CallStatus.RECONNECTING] },
+        participants: { some: { userId, status: { in: ['JOINED', 'INVITED'] } } },
+        createdAt: { gte: twoHoursAgo },
+      },
+      orderBy: { updatedAt: 'desc' },
+      include: {
+        initiator: { include: { profile: true } },
+        participants: {
+          where: { userId },
+          include: { user: { include: { profile: true } } },
+        },
+      },
+    });
+
+    if (activeGroupSession) {
+      return this.formatGroupCallSession(activeGroupSession, userId);
+    }
+    return null;
+  }
+
+  private async updateGroupCallState(
+    userId: string,
+    callSessionId: string,
+    status: CallStatus
+  ) {
+    const session = await prisma.callSession.findUnique({
+      where: { id: callSessionId },
+      include: {
+        initiator: { include: { profile: true } },
+        participants: {
+          include: { user: { include: { profile: true } } },
+        },
+      },
+    });
+
+    if (!session) {
+      throw new Error('Call record not found or access denied');
+    }
+
+    const participant = session.participants.find((item) => item.userId === userId);
+    if (!participant || participant.status === 'INVITED') {
+      throw new Error('Call record not found or access denied');
+    }
+
+    const isEnding = status === CallStatus.ENDED;
+    if (isEnding && (participant.status === 'LEFT' || participant.status === 'REJECTED')) {
+      return this.formatGroupCallSession(session, userId, CallStatus.ENDED);
+    }
+    if (isEnding && session.endedAt) {
+      return this.formatGroupCallSession(session, userId, CallStatus.ENDED);
+    }
+    const now = new Date();
+    let responseStatus = status;
+    let updatedSession = session;
+
+    if (isEnding && session.initiatorId !== userId) {
+      await prisma.$transaction([
+        prisma.callParticipant.updateMany({
+          where: { callSessionId, userId, status: 'JOINED' },
+          data: { status: 'LEFT', leftAt: now },
+        }),
+        prisma.callEvent.create({
+          data: {
+            callSessionId,
+            actorUserId: userId,
+            eventType: 'PARTICIPANT_LEFT_SFU',
+          },
+        }),
+      ]);
+    } else {
+      updatedSession = await prisma.callSession.update({
+        where: { id: callSessionId },
+        data: {
+          status,
+          ...(status === CallStatus.CONNECTED && { startedAt: session.startedAt || now }),
+          ...(isEnding && { endedAt: now }),
+        },
+        include: {
+          initiator: { include: { profile: true } },
+          participants: {
+            include: { user: { include: { profile: true } } },
+          },
+        },
+      });
+
+      if (isEnding) {
+        await prisma.callParticipant.updateMany({
+          where: { callSessionId, status: 'JOINED' },
+          data: { status: 'LEFT', leftAt: now },
+        });
+        const linkedCalls = await prisma.callRecord.findMany({
+          where: { callSessionId },
+          select: { id: true },
+        });
+        const callIds = new Set([callSessionId, ...linkedCalls.map((call) => call.id)]);
+        for (const item of session.participants) {
+          if (item.userId !== userId) {
+            for (const callId of callIds) {
+              SocketServer.getInstance()?.emitToUser(item.userId, SOCKET_EVENTS.CALL_END, {
+                callId,
+                userId,
+              });
+            }
+          }
+        }
+      }
+    }
+
+    if (isEnding) {
+      await prisma.callRecord.updateMany({
+        where: {
+          callSessionId,
+          ...(session.initiatorId === userId
+            ? {}
+            : { OR: [{ callerId: userId }, { recipientId: userId }] }),
+          status: {
+            in: [
+              CallStatus.INITIATING,
+              CallStatus.RINGING,
+              CallStatus.CONNECTING,
+              CallStatus.CONNECTED,
+              CallStatus.RECONNECTING,
+            ],
+          },
+        },
+        data: {
+          status: CallStatus.ENDED,
+          endedAt: now,
+          durationSeconds: session.startedAt
+            ? Math.max(0, Math.floor((now.getTime() - session.startedAt.getTime()) / 1000))
+            : 0,
+        },
+      });
+    }
+
+    if (isEnding) responseStatus = CallStatus.ENDED;
+    return this.formatGroupCallSession(updatedSession, userId, responseStatus);
+  }
+
+  async respondToCall(userId: string, callId: string, action: 'ACCEPT' | 'REJECT') {
+    const call = await prisma.callRecord.findUnique({
+      where: { id: callId },
+      include: {
+        caller: { include: { profile: true } },
+        recipient: { include: { profile: true } },
+      },
+    });
+
+    if (!call || (call.callerId !== userId && call.recipientId !== userId)) {
+      throw new Error('Call not found or access denied');
+    }
+    if (call.recipientId !== userId) {
+      throw new Error('Only the call recipient can answer or reject this call');
+    }
+
+    const terminalStates = new Set<string>([
+      CallStatus.ENDED,
+      CallStatus.REJECTED,
+      CallStatus.CANCELED,
+      CallStatus.BUSY,
+      CallStatus.MISSED,
+      CallStatus.FAILED,
+    ]);
+
+    if (terminalStates.has(call.status)) {
+      throw new Error(`Call has already ${call.status.toLowerCase()}`);
+    }
+
+    const nextStatus = action === 'ACCEPT' ? CallStatus.CONNECTED : CallStatus.REJECTED;
+    if (call.status === nextStatus) {
+      return this.formatCallRecord(call);
+    }
+    const updated = await this.updateCallState(userId, callId, nextStatus);
+
+    const peerId = call.callerId === userId ? call.recipientId : call.callerId;
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(
+        peerId,
+        action === 'ACCEPT' ? SOCKET_EVENTS.CALL_ACCEPT : SOCKET_EVENTS.CALL_REJECT,
+        { callId, userId }
+      );
+    }
+
+    return updated;
+  }
+
+  async respondToGroupInvitation(
+    userId: string,
+    callSessionId: string,
+    action: 'ACCEPT' | 'REJECT'
+  ) {
+    const invitation = await prisma.callInvitation.findFirst({
+      where: { callSessionId, inviteeId: userId },
+    });
+
+    if (!invitation) {
+      throw new Error('Group call invitation not found');
+    }
+
+    if (invitation.status === (action === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED')) {
+      return { callSessionId, status: invitation.status };
+    }
+    if (invitation.status !== 'PENDING') {
+      throw new Error('Group call invitation is no longer active');
+    }
+
+    const now = new Date();
+    const nextStatus = action === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED';
+    const updated = await prisma.$transaction(async (tx) => {
+      const result = await tx.callInvitation.updateMany({
+        where: { id: invitation.id, status: 'PENDING' },
+        data: { status: nextStatus, respondedAt: now },
+      });
+      if (result.count !== 1) {
+        const latest = await tx.callInvitation.findUnique({ where: { id: invitation.id } });
+        if (latest?.status === nextStatus) {
+          return { callSessionId, status: latest.status };
+        }
+        throw new Error('Group call invitation is no longer active');
+      }
+
+      await tx.callParticipant.updateMany({
+        where: { callSessionId, userId },
+        data:
+          action === 'ACCEPT'
+            ? { status: 'JOINED', joinedAt: now, leftAt: null }
+            : { status: 'REJECTED', leftAt: now },
+      });
+      await tx.callEvent.create({
+        data: {
+          callSessionId,
+          actorUserId: userId,
+          eventType: action === 'ACCEPT' ? 'INVITATION_ACCEPTED' : 'INVITATION_REJECTED',
+        },
+      });
+      return { callSessionId, status: nextStatus };
+    });
+
+    return updated;
   }
 }
 

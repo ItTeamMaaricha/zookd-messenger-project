@@ -62,6 +62,10 @@ model User {
   recvCallInvites     CallInvitation[]     @relation("RecvCallInvites")
   subscriptionHistory SubscriptionHistory[]
   otps                OtpVerification[]
+  receivedNotifications Notification[]           @relation("NotificationRecipient")
+  sentNotifications     Notification[]           @relation("NotificationSender")
+  notificationPreferences NotificationPreference[]
+  notificationDeliveryLogs NotificationDeliveryLog[]
 
   @@index([phoneNumber])
   @@index([subscriptionStatus])
@@ -523,19 +527,92 @@ model CallEvent {
 }
 
 // -----------------------------------------------------------------------------
-// NOTIFICATIONS & TOKENS
+// NOTIFICATIONS, PREFERENCES & PUSH TOKENS
 // -----------------------------------------------------------------------------
 
 model PushToken {
-  id        String   @id @default(uuid()) @db.Uuid
-  userId    String   @db.Uuid
-  token     String   @unique @db.VarChar(255)
-  platform  String   @db.VarChar(32) // expo, fcm, apns, web
-  createdAt DateTime @default(now())
+  id                   String   @id @default(uuid()) @db.Uuid
+  userId               String   @db.Uuid
+  token                String   @unique @db.VarChar(255)
+  platform             String   @db.VarChar(32) // expo, fcm, apns, voip_apns, web
+  deviceId             String?  @db.VarChar(128)
+  deviceName           String?  @db.VarChar(128)
+  notificationProvider String   @default("expo") @db.VarChar(32) // expo, fcm, apns, webpush
+  isActive             Boolean  @default(true)
+  lastSeenAt           DateTime @default(now())
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @default(now()) @updatedAt
+
+  user         User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliveryLogs NotificationDeliveryLog[]
+
+  @@index([userId, isActive])
+  @@index([userId, deviceId])
+}
+
+model Notification {
+  id          String    @id @default(uuid()) @db.Uuid
+  recipientId String    @db.Uuid
+  senderId    String?   @db.Uuid
+  category    String    @db.VarChar(32) // CALLS, MESSAGES, GROUPS, FRIENDS, SECURITY, SYSTEM
+  type        String    @db.VarChar(64)
+  title       String    @db.VarChar(160)
+  body        String    @db.Text
+  data        Json?
+  referenceId String?   @db.VarChar(128)
+  dedupeKey   String?   @db.VarChar(160)
+  isRead      Boolean   @default(false)
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  recipient    User                      @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  sender       User?                     @relation("NotificationSender", fields: [senderId], references: [id], onDelete: SetNull)
+  deliveryLogs NotificationDeliveryLog[]
+
+  @@unique([recipientId, dedupeKey])
+  @@index([recipientId, createdAt])
+  @@index([recipientId, isRead])
+  @@index([recipientId, category])
+  @@index([referenceId])
+}
+
+model NotificationPreference {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @db.Uuid
+  category          String   @db.VarChar(32) // ALL, MESSAGES, GROUPS, FRIENDS, CALLS, MISSED_CALLS, SECURITY, SYSTEM
+  enabled           Boolean  @default(true)
+  soundEnabled      Boolean  @default(true)
+  vibrationEnabled  Boolean  @default(true)
+  showPreview       Boolean  @default(true)
+  lockScreenPrivacy String   @default("SHOW_ALL") @db.VarChar(24) // SHOW_ALL, HIDE_CONTENT, HIDE_ALL
+  updatedAt         DateTime @default(now()) @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, category])
   @@index([userId])
+}
+
+model NotificationDeliveryLog {
+  id               String    @id @default(uuid()) @db.Uuid
+  notificationId   String?   @db.Uuid
+  pushTokenId      String?   @db.Uuid
+  userId           String    @db.Uuid
+  deviceId         String?   @db.VarChar(128)
+  provider         String    @db.VarChar(32) // expo, fcm, apns, socket
+  status           String    @db.VarChar(24) // QUEUED, SENT, DELIVERED, FAILED, OPENED
+  providerResponse Json?
+  attempts         Int       @default(1)
+  lastAttemptAt    DateTime?
+  createdAt        DateTime  @default(now())
+
+  notification Notification? @relation(fields: [notificationId], references: [id], onDelete: SetNull)
+  pushToken    PushToken?    @relation(fields: [pushTokenId], references: [id], onDelete: SetNull)
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([notificationId])
+  @@index([userId, createdAt])
+  @@index([status])
 }
 
 // -----------------------------------------------------------------------------

@@ -146,6 +146,41 @@ export class CallsController {
       res.status(400).json({ success: false, message: err.message });
     }
   }
+
+  async getActive(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await callsService.getActiveCall(req.user!.id);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async respond(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = req.params.id as string;
+      const action = req.body?.action === 'REJECT' ? 'REJECT' : 'ACCEPT';
+      const data = await callsService.respondToCall(req.user!.id, callId, action);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async respondToGroupInvitation(req: Request, res: Response): Promise<void> {
+    try {
+      const callSessionId = String(req.params.id);
+      const action = req.body?.action === 'ACCEPT' ? 'ACCEPT' : 'REJECT';
+      const data = await callsService.respondToGroupInvitation(
+        req.user!.id,
+        callSessionId,
+        action
+      );
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
 }
 
 export const callsController = new CallsController();

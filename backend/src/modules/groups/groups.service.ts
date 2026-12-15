@@ -3,7 +3,10 @@ import {
   ConversationType,
   GroupRole,
   MAX_GROUP_MEMBERS_LIMIT,
+  NotificationCategory,
+  NotificationType,
 } from '@messenger/shared';
+import { notificationsService } from '../notifications/notifications.service.js';
 
 export class GroupsService {
   async createGroup(
@@ -77,6 +80,28 @@ export class GroupsService {
       return conv;
     });
 
+    const creator = await prisma.userProfile.findUnique({
+      where: { userId: creatorId },
+      select: { displayName: true },
+    });
+    for (const memberId of distinctMemberIds) {
+      void notificationsService
+        .createAndDispatch({
+          recipientId: memberId,
+          senderId: creatorId,
+          type: NotificationType.GROUP_ADDED,
+          category: NotificationCategory.GROUPS,
+          title: data.name,
+          body: `${creator?.displayName || 'Someone'} added you to group "${data.name}"`,
+          referenceId: group.id,
+          conversationId: group.id,
+          dedupeKey: `grp-create-${group.id}-${memberId}`,
+          channelId: 'groups_friends',
+          data: { conversationId: group.id, groupName: data.name },
+        })
+        .catch(() => {});
+    }
+
     return group;
   }
 
@@ -118,6 +143,26 @@ export class GroupsService {
         update: {},
       }),
     ]);
+
+    const [grp, adminProfile] = await Promise.all([
+      prisma.conversation.findUnique({ where: { id: groupId }, select: { name: true } }),
+      prisma.userProfile.findUnique({ where: { userId: adminId }, select: { displayName: true } }),
+    ]);
+    void notificationsService
+      .createAndDispatch({
+        recipientId: newMemberId,
+        senderId: adminId,
+        type: NotificationType.GROUP_ADDED,
+        category: NotificationCategory.GROUPS,
+        title: grp?.name || 'Group Chat',
+        body: `${adminProfile?.displayName || 'Admin'} added you to "${grp?.name || 'Group'}"`,
+        referenceId: groupId,
+        conversationId: groupId,
+        dedupeKey: `grp-add-${groupId}-${newMemberId}-${Date.now()}`,
+        channelId: 'groups_friends',
+        data: { conversationId: groupId, groupName: grp?.name || 'Group' },
+      })
+      .catch(() => {});
   }
 
   async removeMember(adminId: string, groupId: string, memberId: string) {
@@ -137,6 +182,27 @@ export class GroupsService {
         where: { conversationId: groupId, userId: memberId },
       }),
     ]);
+
+    if (adminId !== memberId) {
+      const [grp, adminProfile] = await Promise.all([
+        prisma.conversation.findUnique({ where: { id: groupId }, select: { name: true } }),
+        prisma.userProfile.findUnique({ where: { userId: adminId }, select: { displayName: true } }),
+      ]);
+      void notificationsService
+        .createAndDispatch({
+          recipientId: memberId,
+          senderId: adminId,
+          type: NotificationType.GROUP_REMOVED,
+          category: NotificationCategory.GROUPS,
+          title: grp?.name || 'Group Chat',
+          body: `${adminProfile?.displayName || 'Admin'} removed you from "${grp?.name || 'Group'}"`,
+          referenceId: groupId,
+          dedupeKey: `grp-rem-${groupId}-${memberId}-${Date.now()}`,
+          channelId: 'groups_friends',
+          data: { conversationId: groupId },
+        })
+        .catch(() => {});
+    }
   }
 
   async leaveGroup(userId: string, groupId: string) {

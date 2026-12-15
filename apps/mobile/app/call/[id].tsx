@@ -1,531 +1,170 @@
 import '../../lib/webrtc-polyfills';
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
-  Platform,
-  NativeModules,
-  PermissionsAndroid,
   Modal,
   FlatList,
   TextInput,
   ActivityIndicator,
+  BackHandler,
+  Image,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { PhoneOff, Mic, MicOff, Volume2, UserPlus, Users, ShieldCheck, X } from 'lucide-react-native';
-import type { Room } from 'livekit-client';
-import { apiClient, socketManager } from '../../lib/app-services';
-import { CallMode, CallStatus, Friendship, SOCKET_EVENTS, ThemePalette } from '@messenger/shared';
+import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import {
+  PhoneOff,
+  Mic,
+  MicOff,
+  Volume2,
+  UserPlus,
+  Users,
+  ShieldCheck,
+  X,
+  ChevronDown,
+} from 'lucide-react-native';
+import { apiClient, RESOLVED_API_URL } from '../../lib/app-services';
+import { CallMode, Friendship, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
+import { useMobileCall } from '../../lib/call-manager';
 
-interface SfuParticipantItem {
-  userId: string;
-  name: string;
-  isMuted: boolean;
-  isSpeaking: boolean;
+function resolveAvatar(avatarUrl?: string | null): string | null {
+  if (!avatarUrl) return null;
+  if (/^https?:\/\//i.test(avatarUrl) || avatarUrl.startsWith('data:')) return avatarUrl;
+  const base = RESOLVED_API_URL.replace(/\/api\/v1\/?$/, '');
+  return `${base}${avatarUrl.startsWith('/') ? '' : '/'}${avatarUrl}`;
 }
 
-const hasNativeWebRtc = (): boolean => {
-  if (Platform.OS === 'web') return true;
-  return Boolean(NativeModules?.LKRNWebRTCModule || NativeModules?.WebRTCModule);
-};
-
-const getLiveKitNative = () => {
-  if (Platform.OS === 'web' || !hasNativeWebRtc()) return null;
-  try {
-    return require('@livekit/react-native') as typeof import('@livekit/react-native');
-  } catch {
-    return null;
-  }
-};
-
 export default function CallScreen() {
-  const { id, recipientId, name, isGroup, direction, e2eeKeySalt } = useLocalSearchParams<{
-    id: string;
-    recipientId?: string;
-    name?: string;
-    isGroup?: string;
-    direction?: string;
-    e2eeKeySalt?: string;
-  }>();
+  const { id, recipientId, name, avatarUrl, conversationId, isGroup, direction, e2eeKeySalt } =
+    useLocalSearchParams<{
+      id: string;
+      recipientId?: string;
+      name?: string;
+      avatarUrl?: string;
+      conversationId?: string;
+      isGroup?: string;
+      direction?: string;
+      e2eeKeySalt?: string;
+    }>();
 
-  const [muted, setMuted] = useState(false);
-  const [peerMuted, setPeerMuted] = useState(false);
-  const [speaker, setSpeaker] = useState(false);
-  const [callDuration, setCallDuration] = useState(0);
-  const [callMode, setCallMode] = useState<CallMode>(
-    isGroup === 'true' ? CallMode.SFU_GROUP : CallMode.P2P
-  );
-  const [callStateLabel, setCallStateLabel] = useState(
-    direction === 'incoming' || isGroup === 'true' ? 'Connecting...' : 'Calling...'
-  );
-  const [callNotice, setCallNotice] = useState<string | null>(null);
-  const [connected, setConnected] = useState(false);
-  const [sfuParticipants, setSfuParticipants] = useState<SfuParticipantItem[]>([]);
+  const router = useRouter();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const { palette } = useMobileTheme();
+  const styles = useMemo(() => createStyles(palette), [palette]);
 
-  // Add-person modal state
+  const {
+    activeCall,
+    muted,
+    peerMuted,
+    speaker,
+    callDuration,
+    networkStatus,
+    sfuParticipants,
+    callNotice,
+    clearCallNotice,
+    setCallScreenVisible,
+    ensureCallFromScreen,
+    minimizeCall,
+    endCall,
+    toggleMute,
+    toggleSpeaker,
+    escalateToGroup,
+  } = useMobileCall();
+
   const [showAddModal, setShowAddModal] = useState(false);
   const [friends, setFriends] = useState<Friendship[]>([]);
   const [friendsLoading, setFriendsLoading] = useState(false);
   const [friendSearch, setFriendSearch] = useState('');
   const [invitingId, setInvitingId] = useState<string | null>(null);
+  const [localNotice, setLocalNotice] = useState<string | null>(null);
 
-  const router = useRouter();
-  const { palette } = useMobileTheme();
-  const styles = useMemo(() => createStyles(palette), [palette]);
+  const allowExitRef = useRef(false);
+  const sawActiveForIdRef = useRef(false);
+  const hasNavigatedOutRef = useRef(false);
 
-  const pcRef = useRef<RTCPeerConnection | null>(null);
-  const localStreamRef = useRef<MediaStream | null>(null);
-  const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const livekitRoomRef = useRef<Room | null>(null);
-  const sfuWebAudioMapRef = useRef<Map<string, HTMLMediaElement>>(new Map());
-  const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
-  const endedRef = useRef(false);
-  const connectedRef = useRef(false);
-  const audioSessionStartedRef = useRef(false);
-
-  const displayName = name || (callMode === CallMode.SFU_GROUP ? 'Group Audio Call' : 'Audio Call');
-
-  const markConnected = () => {
-    connectedRef.current = true;
-    setConnected(true);
-    setCallStateLabel('Connected');
-  };
-
-  const ensureNativeGlobalsAndPermission = async (): Promise<boolean> => {
-    if (!hasNativeWebRtc()) {
-      setCallNotice(
-        'Native WebRTC audio calling is unavailable in Expo Go. Open the Zookd Messenger Android/iOS build (or Web app) for live voice calls.'
-      );
-      return false;
-    }
-
-    const lkNative = getLiveKitNative();
-    if (lkNative && typeof RTCPeerConnection === 'undefined') {
-      try {
-        lkNative.registerGlobals();
-      } catch {}
-    }
-
-    if (Platform.OS === 'android') {
-      try {
-        const already = await PermissionsAndroid.check(
-          PermissionsAndroid.PERMISSIONS.RECORD_AUDIO
-        );
-        if (!already) {
-          const granted = await PermissionsAndroid.request(
-            PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-            {
-              title: 'Microphone Permission',
-              message: 'Zookd Messenger needs access to your microphone for audio calls.',
-              buttonPositive: 'Allow',
-              buttonNegative: 'Deny',
-            }
-          );
-          if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
-            setCallNotice('Microphone permission denied. Enable it in Settings to speak.');
-            return false;
-          }
-        }
-      } catch {}
-    }
-
-    if (lkNative && !audioSessionStartedRef.current) {
-      try {
-        await lkNative.AudioSession.configureAudio({
-          android: {
-            preferredOutputList: ['bluetooth', 'headset', 'earpiece', 'speaker'],
-            audioTypeOptions: lkNative.AndroidAudioTypePresets.communication,
-          },
-          ios: {
-            defaultOutput: 'earpiece',
-          },
-        });
-        await lkNative.AudioSession.startAudioSession();
-        audioSessionStartedRef.current = true;
-      } catch {}
-    }
-
-    return true;
-  };
-
-  const cleanupP2POnly = () => {
-    if (pcRef.current) {
-      try {
-        pcRef.current.close();
-      } catch {}
-      pcRef.current = null;
-    }
-    if (localStreamRef.current) {
-      localStreamRef.current.getTracks().forEach((t) => t.stop());
-      localStreamRef.current = null;
-    }
-    if (remoteAudioRef.current) {
-      try {
-        remoteAudioRef.current.pause();
-        remoteAudioRef.current.srcObject = null;
-      } catch {}
-      remoteAudioRef.current = null;
-    }
-    pendingIceRef.current = [];
-  };
-
-  const cleanupMedia = () => {
-    cleanupP2POnly();
-    if (livekitRoomRef.current) {
-      livekitRoomRef.current.disconnect().catch(() => {});
-      livekitRoomRef.current = null;
-    }
-    sfuWebAudioMapRef.current.forEach((el) => {
-      try {
-        el.remove();
-      } catch {}
-    });
-    sfuWebAudioMapRef.current.clear();
-
-    const lkNative = getLiveKitNative();
-    if (lkNative && audioSessionStartedRef.current) {
-      lkNative.AudioSession.stopAudioSession().catch(() => {});
-      audioSessionStartedRef.current = false;
-    }
-  };
-
-  const exitCallScreen = () => {
-    if (endedRef.current) return;
-    endedRef.current = true;
-    cleanupMedia();
+  const navigateOut = useCallback(() => {
+    if (hasNavigatedOutRef.current) return;
+    hasNavigatedOutRef.current = true;
+    allowExitRef.current = true;
     if (router.canGoBack()) {
       router.back();
     } else {
       router.replace('/(tabs)');
     }
-  };
+  }, [router]);
 
-  const createPeerConnection = async (targetUserId: string): Promise<RTCPeerConnection | null> => {
-    await ensureNativeGlobalsAndPermission();
-    if (typeof RTCPeerConnection === 'undefined') {
-      setCallNotice('WebRTC is unavailable on this runtime.');
-      return null;
-    }
-    if (pcRef.current) return pcRef.current;
+  const handleMinimize = useCallback(() => {
+    minimizeCall();
+    navigateOut();
+  }, [minimizeCall, navigateOut]);
 
-    let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
-    try {
-      const res = await apiClient.getIceServers();
-      if (res.success && res.data?.iceServers) iceServers = res.data.iceServers;
-    } catch {}
-
-    const pc = new RTCPeerConnection({ iceServers });
-    pcRef.current = pc;
-
-    if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-        localStreamRef.current = stream;
-        stream.getTracks().forEach((track) => {
-          track.enabled = !muted;
-          pc.addTrack(track, stream);
-        });
-      } catch (err: any) {
-        setCallNotice(err?.message || 'Unable to capture microphone audio');
-      }
-    }
-
-    pc.onicecandidate = (evt) => {
-      if (evt.candidate && targetUserId) {
-        const payload =
-          typeof evt.candidate.toJSON === 'function' ? evt.candidate.toJSON() : evt.candidate;
-        socketManager.sendIceCandidate(id, targetUserId, payload);
-      }
-    };
-
-    pc.ontrack = (evt) => {
-      const [remoteStream] = evt.streams;
-      if (remoteStream && Platform.OS === 'web' && typeof Audio !== 'undefined') {
-        const audio = remoteAudioRef.current || new Audio();
-        audio.autoplay = true;
-        audio.srcObject = remoteStream;
-        remoteAudioRef.current = audio;
-        audio.play().catch(() => {});
-      }
-      markConnected();
-    };
-
-    pc.onconnectionstatechange = () => {
-      if (pc.connectionState === 'connected') {
-        markConnected();
-      } else if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
-        setCallStateLabel('Reconnecting...');
-      }
-    };
-
-    return pc;
-  };
-
-  const connectToLiveKitRoom = async (callId: string, saltOverride?: string | null) => {
-    if (livekitRoomRef.current) return;
-    const ready = await ensureNativeGlobalsAndPermission();
-    if (!ready) {
-      throw new Error('Native WebRTC is unavailable on this runtime.');
-    }
-
-    const tokenRes = await apiClient.getCallToken(callId);
-    if (!tokenRes.success || !tokenRes.data) {
-      throw new Error(tokenRes.message || 'Unable to obtain group call token');
-    }
-
-    const { token, livekitUrl } = tokenRes.data;
-    const { Room: LiveKitRoom, RoomEvent, Track } = require('livekit-client') as typeof import('livekit-client');
-
-    const room = new LiveKitRoom({
-      adaptiveStream: false,
-      dynacast: true,
-    });
-    livekitRoomRef.current = room;
-
-    const syncParticipants = () => {
-      const list: SfuParticipantItem[] = [
-        {
-          userId: room.localParticipant.identity,
-          name: room.localParticipant.name || 'You',
-          isMuted: !room.localParticipant.isMicrophoneEnabled,
-          isSpeaking: room.localParticipant.isSpeaking,
-        },
-      ];
-      room.remoteParticipants.forEach((p) => {
-        list.push({
-          userId: p.identity,
-          name: p.name || 'Participant',
-          isMuted: !p.isMicrophoneEnabled,
-          isSpeaking: p.isSpeaking,
-        });
-      });
-      setSfuParticipants(list);
-    };
-
-    room
-      .on(RoomEvent.ParticipantConnected, syncParticipants)
-      .on(RoomEvent.ParticipantDisconnected, syncParticipants)
-      .on(RoomEvent.ActiveSpeakersChanged, syncParticipants)
-      .on(RoomEvent.TrackMuted, syncParticipants)
-      .on(RoomEvent.TrackUnmuted, syncParticipants)
-      .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
-        if (Platform.OS === 'web' && track.kind === Track.Kind.Audio && typeof document !== 'undefined') {
-          const el = track.attach();
-          el.autoplay = true;
-          sfuWebAudioMapRef.current.set(participant.identity, el);
-          document.body.appendChild(el);
-        }
-      })
-      .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
-        if (Platform.OS === 'web') {
-          track.detach();
-          const el = sfuWebAudioMapRef.current.get(participant.identity);
-          if (el) {
-            el.remove();
-            sfuWebAudioMapRef.current.delete(participant.identity);
-          }
-        }
-      })
-      .on(RoomEvent.Disconnected, () => {
-        exitCallScreen();
-      });
-
-    await room.connect(livekitUrl, token);
-    await room.localParticipant.setMicrophoneEnabled(!muted);
-    setCallMode(CallMode.SFU_GROUP);
-    markConnected();
-    syncParticipants();
-
-    // Seamlessly close legacy P2P connection once SFU audio room is active
-    cleanupP2POnly();
-  };
+  const handleEndCall = useCallback(() => {
+    allowExitRef.current = true;
+    endCall();
+    navigateOut();
+  }, [endCall, navigateOut]);
 
   useEffect(() => {
-    let active = true;
-    let missedTimer: ReturnType<typeof setTimeout> | null = null;
-
-    const setup = async () => {
-      await ensureNativeGlobalsAndPermission();
-      await socketManager.connect().catch(() => {});
-      if (!active) return;
-
-      if (isGroup === 'true') {
-        try {
-          await connectToLiveKitRoom(id, e2eeKeySalt || null);
-        } catch (err: any) {
-          setCallNotice(err?.message || 'Unable to join group call');
-        }
-        return;
-      }
-
-      // Emit CALL_ACCEPT only after CallScreen listeners are registered below
-      if (direction === 'incoming' && recipientId) {
-        socketManager.emit(SOCKET_EVENTS.CALL_ACCEPT, {
-          callId: id,
-          targetUserId: recipientId,
-        });
-      }
-    };
-
-    const unRinging = socketManager.on(SOCKET_EVENTS.CALL_RINGING, ({ callId }: any) => {
-      if (callId === id && !connectedRef.current) {
-        setCallStateLabel('Ringing...');
-      }
-    });
-
-    const unAccept = socketManager.on(SOCKET_EVENTS.CALL_ACCEPT, async ({ callId, userId: responderId }: any) => {
-      if (callId !== id) return;
-      setCallStateLabel('Connecting...');
-      const targetId = responderId || recipientId;
-      if (!targetId) return;
-      try {
-        const pc = await createPeerConnection(targetId);
-        if (pc) {
-          const offer = await pc.createOffer();
-          await pc.setLocalDescription(offer);
-          socketManager.sendCallOffer(id, targetId, offer);
-        }
-      } catch (err: any) {
-        setCallNotice(err?.message || 'Failed to establish audio offer');
-      }
-    });
-
-    const unOffer = socketManager.on(SOCKET_EVENTS.CALL_OFFER, async ({ callId, callerId, payload }: any) => {
-      if (callId !== id) return;
-      try {
-        const pc = await createPeerConnection(callerId || recipientId || '');
-        if (pc) {
-          await pc.setRemoteDescription(new RTCSessionDescription(payload));
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          socketManager.sendCallAnswer(id, callerId || recipientId || '', answer);
-          for (const cand of pendingIceRef.current) {
-            await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          }
-          pendingIceRef.current = [];
-        }
-        markConnected();
-      } catch (err: any) {
-        setCallNotice(err?.message || 'Failed to answer audio offer');
-      }
-    });
-
-    const unAnswer = socketManager.on(SOCKET_EVENTS.CALL_ANSWER, async ({ callId, payload }: any) => {
-      if (callId !== id) return;
-      try {
-        if (pcRef.current) {
-          await pcRef.current.setRemoteDescription(new RTCSessionDescription(payload));
-          for (const cand of pendingIceRef.current) {
-            await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
-          }
-          pendingIceRef.current = [];
-        }
-        markConnected();
-      } catch {}
-    });
-
-    const unIce = socketManager.on(SOCKET_EVENTS.CALL_ICE_CANDIDATE, async ({ callId, payload }: any) => {
-      if (callId !== id) return;
-      try {
-        if (pcRef.current && pcRef.current.remoteDescription) {
-          await pcRef.current.addIceCandidate(new RTCIceCandidate(payload));
-        } else {
-          pendingIceRef.current.push(payload);
-        }
-      } catch {}
-    });
-
-    const unEscalated = socketManager.on(SOCKET_EVENTS.CALL_ESCALATED, async (payload: any) => {
-      if (payload?.callId !== id) return;
-      try {
-        await connectToLiveKitRoom(payload.callId, payload.e2eeKeySalt);
-        setCallNotice('Upgraded to encrypted SFU group call');
-      } catch (err: any) {
-        setCallNotice(err?.message || 'Could not upgrade to group call');
-      }
-    });
-
-    const unMute = socketManager.on(SOCKET_EVENTS.CALL_MUTE, ({ callId, isMuted }: any) => {
-      if (callId === id) setPeerMuted(Boolean(isMuted));
-    });
-
-    const handleRemoteEnd = (payload: any) => {
-      if (!payload?.callId || payload.callId === id) {
-        exitCallScreen();
-      }
-    };
-    const unReject = socketManager.on(SOCKET_EVENTS.CALL_REJECT, handleRemoteEnd);
-    const unCancel = socketManager.on(SOCKET_EVENTS.CALL_CANCEL, handleRemoteEnd);
-    const unBusy = socketManager.on(SOCKET_EVENTS.CALL_BUSY, handleRemoteEnd);
-    const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, handleRemoteEnd);
-
-    setup();
-
-    if (direction !== 'incoming' && isGroup !== 'true' && recipientId) {
-      missedTimer = setTimeout(() => {
-        if (!connectedRef.current && !endedRef.current) {
-          apiClient.updateCallState(id, CallStatus.MISSED).catch(() => {});
-          socketManager.cancelCall(id, recipientId);
-          exitCallScreen();
-        }
-      }, 45000);
-    }
-
+    setCallScreenVisible(true);
     return () => {
-      active = false;
-      if (missedTimer) clearTimeout(missedTimer);
-      unRinging();
-      unAccept();
-      unOffer();
-      unAnswer();
-      unIce();
-      unEscalated();
-      unMute();
-      unReject();
-      unCancel();
-      unBusy();
-      unEnd();
-      cleanupMedia();
+      setCallScreenVisible(false);
     };
-  }, [id, recipientId, isGroup]);
+  }, [setCallScreenVisible]);
 
   useEffect(() => {
-    if (!connected) return;
-    const timer = setInterval(() => {
-      setCallDuration((prev) => prev + 1);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [connected]);
+    if (!id) return;
+    void ensureCallFromScreen({
+      callId: id,
+      recipientId,
+      name,
+      avatarUrl: avatarUrl || null,
+      conversationId: conversationId || null,
+      isGroup: isGroup === 'true',
+      direction: direction === 'incoming' ? 'incoming' : 'outgoing',
+      e2eeKeySalt: e2eeKeySalt || null,
+    });
+  }, [id, recipientId, name, avatarUrl, conversationId, isGroup, direction, e2eeKeySalt, ensureCallFromScreen]);
 
-  const handleToggleMute = async () => {
-    const next = !muted;
-    setMuted(next);
-    if (livekitRoomRef.current) {
-      await livekitRoomRef.current.localParticipant.setMicrophoneEnabled(!next).catch(() => {});
+  // If the remote side ends/cancels/rejects the call while this screen is visible, exit gracefully
+  useEffect(() => {
+    if (activeCall && activeCall.callId === id) {
+      sawActiveForIdRef.current = true;
+      return;
     }
-    if (localStreamRef.current) {
-      localStreamRef.current.getAudioTracks().forEach((t) => {
-        t.enabled = !next;
-      });
+    if (sawActiveForIdRef.current && !activeCall && !allowExitRef.current) {
+      navigateOut();
     }
-    if (recipientId && callMode === CallMode.P2P) {
-      socketManager.toggleMute(id, recipientId, next);
-    }
-  };
+  }, [activeCall, id, navigateOut]);
 
-  const handleToggleSpeaker = async () => {
-    const next = !speaker;
-    setSpeaker(next);
-    const lkNative = getLiveKitNative();
-    if (lkNative) {
-      try {
-        await lkNative.AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
-      } catch {}
-    }
-  };
+  // Intercept Android Hardware Back -> Minimize instead of cutting the call
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (showAddModal) {
+        setShowAddModal(false);
+        return true;
+      }
+      if (activeCall && activeCall.callId === id) {
+        handleMinimize();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [activeCall, id, showAddModal, handleMinimize]);
+
+  // Intercept iOS swipe-back / stack back -> minimize call seamlessly instead of terminating
+  useEffect(() => {
+    const unsub = navigation.addListener('beforeRemove', () => {
+      if (!allowExitRef.current && activeCall && activeCall.callId === id) {
+        minimizeCall();
+      }
+    });
+    return unsub;
+  }, [navigation, activeCall, id, minimizeCall]);
 
   const openAddPersonModal = async () => {
     setShowAddModal(true);
@@ -536,7 +175,7 @@ export default function CallScreen() {
         setFriends(res.data.friends);
       }
     } catch {
-      setCallNotice('Unable to load friends list');
+      setLocalNotice('Unable to load friends list');
     } finally {
       setFriendsLoading(false);
     }
@@ -545,30 +184,13 @@ export default function CallScreen() {
   const handleInviteFriend = async (friendUserId: string) => {
     setInvitingId(friendUserId);
     try {
-      const res = await apiClient.escalateCallToGroup(id, [friendUserId]);
-      if (!res.success) {
-        throw new Error(res.message || 'Failed to invite friend');
-      }
-      setCallNotice('Invitation sent. Upgrading to group call...');
+      await escalateToGroup([friendUserId]);
       setShowAddModal(false);
     } catch (err: any) {
-      setCallNotice(err?.message || 'Could not add person to call');
+      setLocalNotice(err?.message || 'Could not add person to call');
     } finally {
       setInvitingId(null);
     }
-  };
-
-  const handleEndCall = () => {
-    if (callMode === CallMode.SFU_GROUP || livekitRoomRef.current) {
-      apiClient.updateCallState(id, CallStatus.ENDED, callDuration).catch(() => {});
-    } else if (recipientId) {
-      if (!connected && direction !== 'incoming') {
-        socketManager.cancelCall(id, recipientId);
-      } else {
-        socketManager.endCall(id, recipientId, callDuration);
-      }
-    }
-    exitCallScreen();
   };
 
   const formatDuration = (secs: number) => {
@@ -577,8 +199,29 @@ export default function CallScreen() {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
+  const currentCall = activeCall?.callId === id ? activeCall : null;
+  const callMode = currentCall?.callMode || (isGroup === 'true' ? CallMode.SFU_GROUP : CallMode.P2P);
+  const displayName =
+    currentCall?.displayName ||
+    name ||
+    (callMode === CallMode.SFU_GROUP ? 'Group Audio Call' : 'Audio Call');
+  const resolvedAvatar = resolveAvatar(currentCall?.avatarUrl || avatarUrl);
+
+  const isConnected = currentCall?.status === 'CONNECTED' || currentCall?.status === 'RECONNECTING';
+  const callStateLabel =
+    networkStatus === 'reconnecting' || currentCall?.status === 'RECONNECTING'
+      ? 'Reconnecting...'
+      : currentCall?.status === 'CONNECTED'
+        ? 'Connected'
+        : currentCall?.status === 'RINGING'
+          ? 'Ringing...'
+          : currentCall?.status === 'CONNECTING'
+            ? 'Connecting...'
+            : 'Calling...';
+
   const activeUserIds = new Set(sfuParticipants.map((p) => p.userId));
   if (recipientId) activeUserIds.add(recipientId);
+  if (currentCall?.recipientId) activeUserIds.add(currentCall.recipientId);
 
   const filteredFriends = friends.filter((f) => {
     const fId = f.friend?.id || f.friendId;
@@ -587,30 +230,52 @@ export default function CallScreen() {
     return label.includes(friendSearch.trim().toLowerCase());
   });
 
+  const activeNotice = localNotice || callNotice;
+
   return (
-    <View style={styles.container}>
-      {callNotice && (
+    <View style={[styles.container, { paddingTop: Math.max(insets.top + 12, 48), paddingBottom: Math.max(insets.bottom + 24, 48) }]}>
+      <View style={styles.headerBar}>
+        <TouchableOpacity
+          onPress={handleMinimize}
+          style={styles.minimizeBtn}
+          accessibilityLabel="Minimize call"
+        >
+          <ChevronDown color={palette.textPrimary} size={22} />
+          <Text style={styles.minimizeText}>Minimize</Text>
+        </TouchableOpacity>
+
+        <View style={styles.modePill}>
+          <ShieldCheck color={palette.primaryColor.primary} size={14} />
+          <Text style={styles.modePillText}>
+            {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'E2EE Audio'}
+          </Text>
+        </View>
+
+        <View style={{ width: 84 }} />
+      </View>
+
+      {activeNotice && (
         <View style={styles.noticeBanner}>
           <Text style={styles.noticeText} numberOfLines={2}>
-            {callNotice}
+            {activeNotice}
           </Text>
-          <TouchableOpacity onPress={() => setCallNotice(null)}>
+          <TouchableOpacity
+            onPress={() => {
+              setLocalNotice(null);
+              clearCallNotice();
+            }}
+          >
             <X color={palette.textSecondary} size={16} />
           </TouchableOpacity>
         </View>
       )}
 
       <View style={styles.topInfo}>
-        <View style={styles.modePill}>
-          <ShieldCheck color={palette.primaryColor.primary} size={14} />
-          <Text style={styles.modePillText}>
-            {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'End-to-End Encrypted Audio'}
-          </Text>
-        </View>
-
         <View style={styles.avatarContainer}>
           {callMode === CallMode.SFU_GROUP ? (
             <Users color="#ffffff" size={42} />
+          ) : resolvedAvatar ? (
+            <Image source={{ uri: resolvedAvatar }} style={styles.avatarImage} />
           ) : (
             <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
           )}
@@ -622,14 +287,14 @@ export default function CallScreen() {
             : displayName}
         </Text>
         <Text style={styles.statusText}>
-          {connected ? `${callStateLabel} • ${formatDuration(callDuration)}` : callStateLabel}
+          {isConnected ? `${callStateLabel} • ${formatDuration(callDuration)}` : callStateLabel}
         </Text>
         <Text style={styles.subText}>
           {peerMuted
             ? 'Peer microphone muted'
             : callMode === CallMode.SFU_GROUP
-            ? 'LiveKit SFU encrypted group audio'
-            : 'Zookd Messenger WebRTC audio'}
+              ? 'LiveKit SFU encrypted group audio'
+              : 'Zookd Messenger WebRTC audio'}
         </Text>
 
         {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
@@ -652,7 +317,7 @@ export default function CallScreen() {
       <View style={styles.actions}>
         <TouchableOpacity
           style={[styles.actionBtn, muted && styles.actionBtnActive]}
-          onPress={handleToggleMute}
+          onPress={() => void toggleMute()}
         >
           {muted ? (
             <MicOff color={palette.textPrimary} size={24} />
@@ -664,7 +329,7 @@ export default function CallScreen() {
 
         <TouchableOpacity
           style={[styles.actionBtn, speaker && styles.actionBtnActive]}
-          onPress={handleToggleSpeaker}
+          onPress={() => void toggleSpeaker()}
         >
           <Volume2 color={palette.textPrimary} size={24} />
           <Text style={styles.actionLabel}>{speaker ? 'Speaker' : 'Earpiece'}</Text>
@@ -681,7 +346,12 @@ export default function CallScreen() {
         </TouchableOpacity>
       </View>
 
-      <Modal visible={showAddModal} transparent animationType="slide" onRequestClose={() => setShowAddModal(false)}>
+      <Modal
+        visible={showAddModal}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowAddModal(false)}
+      >
         <View style={styles.modalOverlay}>
           <View style={styles.modalCard}>
             <View style={styles.modalHeader}>
@@ -753,12 +423,33 @@ const createStyles = (palette: ThemePalette) =>
       backgroundColor: palette.bgPanel,
       justifyContent: 'space-between',
       alignItems: 'center',
-      paddingVertical: 64,
       paddingHorizontal: 20,
+    },
+    headerBar: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    minimizeBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor: palette.bgHeader,
+      borderWidth: 0.5,
+      borderColor: palette.border,
+    },
+    minimizeText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: '600',
     },
     noticeBanner: {
       position: 'absolute',
-      top: 44,
+      top: 96,
       left: 16,
       right: 16,
       backgroundColor: palette.bgHeader,
@@ -780,41 +471,43 @@ const createStyles = (palette: ThemePalette) =>
     },
     topInfo: {
       alignItems: 'center',
-      marginTop: 24,
       width: '100%',
     },
     modePill: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      backgroundColor: palette.bgHeader,
       paddingHorizontal: 12,
-      paddingVertical: 5,
+      paddingVertical: 6,
       borderRadius: 999,
+      backgroundColor: palette.bgHeader,
       borderWidth: 0.5,
       borderColor: palette.border,
-      marginBottom: 24,
     },
     modePillText: {
-      color: palette.primaryColor.primary,
+      color: palette.textSecondary,
       fontSize: 12,
       fontWeight: '600',
     },
     avatarContainer: {
-      width: 104,
-      height: 104,
-      borderRadius: 52,
-      backgroundColor: '#6b7c85',
+      width: 112,
+      height: 112,
+      borderRadius: 56,
+      backgroundColor: palette.primaryColor.primary,
       justifyContent: 'center',
       alignItems: 'center',
       marginBottom: 20,
-      borderWidth: 2,
-      borderColor: palette.primaryColor.primary,
+      overflow: 'hidden',
+    },
+    avatarImage: {
+      width: 112,
+      height: 112,
+      borderRadius: 56,
     },
     avatarText: {
       color: '#ffffff',
-      fontSize: 40,
-      fontWeight: 'bold',
+      fontSize: 44,
+      fontWeight: '700',
     },
     callingText: {
       color: palette.textPrimary,
@@ -860,7 +553,7 @@ const createStyles = (palette: ThemePalette) =>
     },
     actions: {
       flexDirection: 'row',
-      gap: 18,
+      gap: 16,
       alignItems: 'center',
       justifyContent: 'center',
       width: '100%',

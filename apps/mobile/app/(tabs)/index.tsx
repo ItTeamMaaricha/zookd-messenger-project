@@ -34,6 +34,7 @@ import {
 } from 'lucide-react-native';
 import { useMobileTheme } from '../../lib/theme';
 import { mobileE2ee } from '../../lib/e2eeMobile';
+import { useMobileCall } from '../../lib/call-manager';
 
 export default function ChatsScreen() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -48,6 +49,7 @@ export default function ChatsScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
   const { user } = useAuth();
   const router = useRouter();
+  const { startGroupCall, startOutgoingCall } = useMobileCall();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
 
@@ -301,17 +303,16 @@ export default function ChatsScreen() {
     setMenuConv(null);
     try {
       if (c.type === ConversationType.GROUP) {
-        const res = await apiClient.initiateGroupCall(c.id);
-        if (res.success && res.data?.callRecord?.id) {
-          router.push({ pathname: '/call/[id]', params: { id: res.data.callRecord.id } });
-        }
+        await startGroupCall(c.id, c.name || 'Group Audio Call');
       } else {
         const other = c.participants.find((p) => p.userId !== user?.id);
         if (!other) return;
-        const res = await apiClient.initiateCall(other.userId, c.id);
-        if (res.success && res.data?.id) {
-          router.push({ pathname: '/call/[id]', params: { id: res.data.id } });
-        }
+        await startOutgoingCall({
+          recipientId: other.userId,
+          conversationId: c.id,
+          displayName: other.user?.profile?.displayName || 'Friend',
+          avatarUrl: other.user?.profile?.avatarUrl || null,
+        });
       }
     } catch (err: any) {
       setActionError(err?.message || 'Failed to initiate call');

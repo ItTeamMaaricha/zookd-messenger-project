@@ -156,16 +156,36 @@ export class QueueService {
 
   private async cleanupStaleCalls(): Promise<void> {
     const cutoff = new Date(Date.now() - 90 * 1000);
-    await prisma.callRecord.updateMany({
+    const staleCalls = await prisma.callRecord.findMany({
       where: {
         status: { in: ['INITIATING', 'RINGING'] },
         createdAt: { lt: cutoff },
       },
-      data: {
-        status: 'MISSED',
-        endedAt: new Date(),
+      include: {
+        caller: { include: { profile: true } },
       },
     });
+    if (staleCalls.length === 0) return;
+
+    await prisma.callRecord.updateMany({
+      where: { id: { in: staleCalls.map((c) => c.id) } },
+      data: { status: 'MISSED', endedAt: new Date() },
+    });
+
+    const { notificationsService } = await import('../modules/notifications/notifications.service.js');
+    const { NotificationType } = await import('@messenger/shared');
+    for (const c of staleCalls) {
+      await notificationsService
+        .notifyCallTerminal({
+          callId: c.id,
+          recipientId: c.recipientId,
+          actorId: c.callerId,
+          actorName: c.caller.profile?.displayName || 'Zookd Friend',
+          type: NotificationType.CALL_MISSED,
+          conversationId: c.conversationId,
+        })
+        .catch(() => {});
+    }
   }
 
   async close(): Promise<void> {

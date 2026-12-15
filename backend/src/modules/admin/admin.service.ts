@@ -544,6 +544,57 @@ export class AdminService {
     return { calls, total, page, limit };
   }
 
+  async listNotificationDeliveries(limit = 100) {
+    const take = Math.min(250, Math.max(1, Number(limit) || 100));
+    const [deliveries, activePushTokens, sentDeliveries, failedDeliveries] = await Promise.all([
+      prisma.notificationDeliveryLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take,
+        select: {
+          id: true,
+          provider: true,
+          status: true,
+          attempts: true,
+          lastAttemptAt: true,
+          createdAt: true,
+          user: {
+            select: {
+              id: true,
+              phoneNumber: true,
+              profile: { select: { displayName: true } },
+            },
+          },
+          pushToken: {
+            select: { platform: true, deviceName: true },
+          },
+          notification: {
+            select: { type: true, title: true },
+          },
+        },
+      }),
+      prisma.pushToken.count({
+        where: {
+          isActive: true,
+          OR: [
+            { notificationProvider: 'expo' },
+            { notificationProvider: 'fcm' },
+            { platform: 'expo' },
+            { platform: 'fcm' },
+          ],
+        },
+      }),
+      prisma.notificationDeliveryLog.count({ where: { status: 'SENT' } }),
+      prisma.notificationDeliveryLog.count({ where: { status: 'FAILED' } }),
+    ]);
+
+    return {
+      deliveries,
+      activePushTokens,
+      sentDeliveries,
+      failedDeliveries,
+    };
+  }
+
   async forceEndCall(actor: AuthenticatedAdmin, callRecordId: string, ip?: string) {
     const record = await prisma.callRecord.findUnique({ where: { id: callRecordId } });
     if (!record) throw new Error('Call record not found');

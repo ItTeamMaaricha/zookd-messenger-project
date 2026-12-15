@@ -22,6 +22,7 @@ Defined in `packages/shared/src/constants/admin.ts` (`ADMIN_ROLE_PERMISSIONS`) a
 - **Subscriptions & Payment Proofs (`/subscriptions`)**: View New (`NONE`), Requested (`REQUESTED`), Active (`ACTIVE`), Expired (`EXPIRED`), and Disabled (`DISABLED`) users; activate plans for **1 Month**, **1 Year**, or a **Custom Date** with attached payment proof (image/PDF/doc); disable subscriptions immediately (locking messenger access in real time via `subscription:updated`); and inspect `SubscriptionHistory`.
 - **Chats & Groups (`/conversations`)**: Inspect private & group metadata (server-blind E2EE), remove group members, or delete abusive conversations.
 - **Voice Calls (`/calls`)**: Monitor WebRTC P2P & LiveKit SFU group calls and force-end active/stuck sessions.
+- **Push Notifications (`/notifications`)**: Review active registered device counts and recent delivery attempts, provider/platform, recipient, status, and retry count. This uses `GET /api/v1/admin/notifications/deliveries` (`system:read`) and deliberately never returns raw push tokens.
 - **Media Storage (`/media`)**: Inspect encrypted/plaintext `MediaObject`s, storage drivers, sizes, and delete objects.
 - **E2EE Devices (`/devices`)**: Monitor `UserDevice` registration IDs, platforms, unused `OneTimePreKey` counts, and revoke compromised devices.
 - **Live Debug Logs (`/logs`)**: Real-time Socket.IO stream of HTTP requests, Socket.IO events, calls, E2EE, auth, media, admin actions, and unhandled errors with level/category/text filtering, pause/resume, JSON export, and buffer clear.

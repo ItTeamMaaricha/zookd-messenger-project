@@ -40,4 +40,16 @@ router.get('/history', (req, res, next) => {
   callsController.getHistory(req, res, next);
 });
 
+router.get('/active', (req, res) => {
+  callsController.getActive(req, res);
+});
+
+router.post('/:id/respond', (req, res) => {
+  callsController.respond(req, res);
+});
+
+router.post('/:id/invitation/respond', (req, res) => {
+  callsController.respondToGroupInvitation(req, res);
+});
+
 export const callRoutes = router;

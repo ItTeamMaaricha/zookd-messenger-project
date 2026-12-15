@@ -34,6 +34,7 @@ router.delete('/conversations/:id/members/:userId', requireAdminPermission('conv
 // Calls
 router.get('/calls', requireAdminPermission('calls:read'), adminController.listCalls.bind(adminController));
 router.post('/calls/:id/force-end', requireAdminPermission('calls:control'), adminController.forceEndCall.bind(adminController));
+router.get('/notifications/deliveries', requireAdminPermission('system:read'), adminController.listNotificationDeliveries.bind(adminController));
 
 // Media Storage
 router.get('/media', requireAdminPermission('media:read'), adminController.listMedia.bind(adminController));
@@ -67,5 +68,6 @@ router.post('/subscriptions/:userId/disable', requireAdminPermission('subscripti
 // System Config & Demo Seed
 router.get('/system', requireAdminPermission('system:read'), adminController.getSystemConfig.bind(adminController));
 router.post('/system/seed-demo', requireAdminPermission('system:seed'), adminController.seedDemo.bind(adminController));
+router.post('/notifications/broadcast', requireAdminPermission('system:read'), adminController.broadcastAnnouncement.bind(adminController));
 
 export { router as adminRoutes };

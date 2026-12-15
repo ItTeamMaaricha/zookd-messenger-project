@@ -74,6 +74,7 @@ import {
 import { mobileE2ee, MobilePickedFile } from '../../lib/e2eeMobile';
 import { useMobileTheme } from '../../lib/theme';
 import { MediaViewerModal, MobileViewerMediaItem } from '../../components/MediaViewerModal';
+import { useMobileCall } from '../../lib/call-manager';
 
 const QUICK_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏', '🔥', '🎉'];
 
@@ -781,6 +782,7 @@ export default function ChatScreen() {
   const remoteTypingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { user, refreshUser } = useAuth();
   const router = useRouter();
+  const { startGroupCall, startOutgoingCall } = useMobileCall();
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
   const apiBaseUrl = (apiClient.http.defaults.baseURL as string) || '';
@@ -1109,17 +1111,7 @@ export default function ChatScreen() {
   const handleCall = async () => {
     if (isGroup) {
       try {
-        const res = await apiClient.initiateGroupCall(id);
-        router.push({
-          pathname: '/call/[id]',
-          params: {
-            id: res.data?.callSession?.id || res.data?.call?.id || id,
-            name: title,
-            isGroup: 'true',
-            e2eeKeySalt: res.data?.e2eeKeySalt || '',
-            direction: 'outgoing',
-          },
-        });
+        await startGroupCall(id, title);
       } catch (err: any) {
         setChatError(err?.message || 'Failed to start group call');
       }
@@ -1134,22 +1126,11 @@ export default function ChatScreen() {
       return;
     }
     try {
-      const res = await apiClient.initiateCall(otherParticipant.userId, id);
-      const callId = res.data?.id || id;
-      const sock = await socketManager.connect();
-      sock.emit('call:initiate', {
-        callId,
+      await startOutgoingCall({
         recipientId: otherParticipant.userId,
         conversationId: id,
-      });
-      router.push({
-        pathname: '/call/[id]',
-        params: {
-          id: callId,
-          recipientId: otherParticipant.userId,
-          name: title,
-          direction: 'outgoing',
-        },
+        displayName: title,
+        avatarUrl: otherParticipant.user?.profile?.avatarUrl || null,
       });
     } catch (err: any) {
       setChatError(err?.message || 'Failed to start call');

@@ -40,7 +40,20 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `POST /calls/:id/escalate` — Upgrade active P2P call $\rightarrow$ SFU group call & invite friends
 - `POST /calls/:id/invite` — Invite friend to active call
 - `POST /calls/:id/token` — Mint LiveKit room JWT
+- `POST /calls/:id/respond` — Persist and emit idempotent 1-on-1 `ACCEPT` / `REJECT` response
+- `POST /calls/:id/invitation/respond` — Accept or reject a group-call invitation
 - `PATCH /calls/:id/state`, `GET /calls/history`
+- `GET /calls/active` — Authoritative ongoing call / SFU reconciliation for reopen & network reconnect
+
+## Notifications (`/notifications`)
+- `GET /notifications` — Cursor-paginated Notification Center items + unread count (`unreadOnly`, `category`)
+- `PATCH /notifications/:id/read`, `POST /notifications/read-all` — Read tracking with real-time socket sync
+- `DELETE /notifications/:id`, `DELETE /notifications` — Delete single notification or clear history
+- `POST /notifications/:id/ack` — Client `DELIVERED` / `OPENED` telemetry into `NotificationDeliveryLog`
+- `GET /notifications/preferences`, `PATCH /notifications/preferences` — Per-category enablement, sound, vibration, preview & lock-screen privacy
+- `POST /notifications/tokens`, `DELETE /notifications/tokens` — Multi-device Expo/FCM/APNs push token registration & logout deactivation
+- `POST /admin/notifications/broadcast` — Broadcast `SYSTEM_ANNOUNCEMENT` notifications
+- `GET /admin/notifications/deliveries?limit=100` — RBAC-protected delivery/device diagnostics (`system:read`); token secrets are excluded
 - `PATCH /admin/users/:id/friend-limit` — Update user's custom `maxFriends` capacity (default `100`, `users:limit` permission)
 - `GET /admin/otps` — List generated OTP codes, status (`ACTIVE`/`USED`/`EXPIRED`/`SUPERSEDED`), purpose, and associated user identity (`otps:read`)
 - `POST /account-deletion/request`, `POST /account-deletion/confirm`, `GET /account-deletion/status/:jobId`

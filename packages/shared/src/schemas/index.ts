@@ -324,6 +324,33 @@ export const inviteToCallSchema = z.object({
 export const registerPushTokenSchema = z.object({
   token: z.string().min(8).max(255),
   platform: z.enum(['expo', 'fcm', 'apns', 'voip_apns', 'web']),
+  deviceId: z.string().max(128).optional().nullable(),
+  deviceName: z.string().max(128).optional().nullable(),
+  notificationProvider: z.enum(['expo', 'fcm', 'apns', 'webpush']).optional(),
+});
+
+export const updateNotificationPreferencesSchema = z.object({
+  preferences: z
+    .array(
+      z.object({
+        category: z.enum([
+          'ALL',
+          'MESSAGES',
+          'GROUPS',
+          'FRIENDS',
+          'CALLS',
+          'MISSED_CALLS',
+          'SECURITY',
+          'SYSTEM',
+        ]),
+        enabled: z.boolean().optional(),
+        soundEnabled: z.boolean().optional(),
+        vibrationEnabled: z.boolean().optional(),
+        showPreview: z.boolean().optional(),
+        lockScreenPrivacy: z.enum(['SHOW_ALL', 'HIDE_CONTENT', 'HIDE_ALL']).optional(),
+      })
+    )
+    .min(1),
 });
 
 export const createGroupSchema = z.object({

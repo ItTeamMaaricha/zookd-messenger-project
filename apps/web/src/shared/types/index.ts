@@ -263,6 +263,7 @@ export interface CallRecord {
   callSessionId?: string | null;
   mode?: CallMode;
   roomName?: string | null;
+  e2eeKeySalt?: string | null;
   status: CallStatus;
   startedAt?: string | null;
   endedAt?: string | null;
@@ -290,6 +291,41 @@ export interface AuthTokens {
   refreshToken: string;
   expiresIn: number;
   user: User;
+}
+
+export type LockScreenPrivacy = 'SHOW_ALL' | 'HIDE_CONTENT' | 'HIDE_ALL';
+
+export interface NotificationPreferenceItem {
+  category: string;
+  enabled: boolean;
+  soundEnabled: boolean;
+  vibrationEnabled: boolean;
+  showPreview: boolean;
+  lockScreenPrivacy: LockScreenPrivacy;
+  updatedAt?: string;
+}
+
+export interface NotificationRecord {
+  id: string;
+  recipientId: string;
+  senderId?: string | null;
+  category: string;
+  type: string;
+  title: string;
+  body: string;
+  data?: Record<string, any> | null;
+  referenceId?: string | null;
+  isRead: boolean;
+  readAt?: string | null;
+  createdAt: string;
+  sender?: {
+    id: string;
+    profile?: {
+      displayName: string;
+      username: string;
+      avatarUrl?: string | null;
+    } | null;
+  } | null;
 }
 
 export interface ApiResponse<T = any> {

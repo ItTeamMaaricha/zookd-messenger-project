@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useNotifications } from '../../context/NotificationContext';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
+  LockScreenPrivacy,
   MAX_FRIENDS_LIMIT,
+  NotificationCategory,
   UserDevice,
 } from '@messenger/shared';
 
@@ -28,6 +31,7 @@ import {
   UserCog,
   Camera,
   Copy,
+  Bell,
 } from 'lucide-react';
 
 interface SettingsModalProps {
@@ -35,13 +39,14 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'devices' | 'account';
+type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'notifications' | 'devices' | 'account';
 
 const PAGE_TITLES: Record<SettingsPage, string> = {
   menu: 'Settings',
   profile: 'Profile',
   appearance: 'Appearance',
   privacy: 'Privacy',
+  notifications: 'Notifications',
   devices: 'Linked E2EE Devices',
   account: 'Account & Security',
 };
@@ -57,6 +62,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     setThemeMode,
     setPrimaryColor,
   } = useTheme();
+  const {
+    preferences: notifPrefs,
+    browserPermission,
+    updatePreferences: updateNotifPreferences,
+    requestBrowserPermission,
+  } = useNotifications();
+
+  const getNotifPref = (cat: NotificationCategory) =>
+    notifPrefs.find((p) => p.category === cat) || {
+      category: cat,
+      enabled: true,
+      soundEnabled: true,
+      vibrationEnabled: true,
+      showPreview: true,
+      lockScreenPrivacy: 'SHOW_ALL' as LockScreenPrivacy,
+    };
+  const masterNotif = getNotifPref(NotificationCategory.ALL);
+  const browserAllowed = browserPermission === 'granted' || browserPermission === 'unsupported';
 
   const [activePage, setActivePage] = useState<SettingsPage>('menu');
   const [displayName, setDisplayName] = useState(user?.profile?.displayName || '');
@@ -355,6 +378,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       title: 'Privacy',
       subtitle: `Last seen, online status, read receipts • ${user?.friendCount || 0}/${user?.maxFriends ?? MAX_FRIENDS_LIMIT} friends`,
       icon: <Shield className="w-5 h-5 text-wa-green" />,
+    },
+    {
+      id: 'notifications',
+      title: 'Notifications',
+      subtitle:
+        browserPermission === 'denied'
+          ? 'Browser notifications blocked by OS/browser'
+          : masterNotif.enabled
+            ? 'Calls, messages, groups & alerts active'
+            : 'All notifications paused',
+      icon: <Bell className="w-5 h-5 text-wa-green" />,
     },
     {
       id: 'devices',
@@ -867,6 +901,161 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   <span className={`text-xs font-semibold px-2.5 py-1 rounded-lg ${(user?.friendCount || 0) >= (user?.maxFriends ?? MAX_FRIENDS_LIMIT) ? 'text-rose-400 bg-rose-500/15' : 'text-wa-green bg-wa-green/15'}`}>
                     {user?.friendCount || 0} / {user?.maxFriends ?? MAX_FRIENDS_LIMIT}
                   </span>
+                </div>
+              </div>
+            )}
+
+            {/* SUB-PAGE: NOTIFICATIONS */}
+            {activePage === 'notifications' && (
+              <div className="space-y-4">
+                {browserPermission !== 'granted' && browserPermission !== 'unsupported' && (
+                  <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/40 flex items-center justify-between gap-3">
+                    <p className="text-xs text-wa-text-primary">
+                      {browserPermission === 'denied'
+                        ? 'Browser notifications are blocked. Enable them in your browser site settings to receive desktop alerts.'
+                        : 'Enable browser notifications to receive desktop alerts when this tab is in the background.'}
+                    </p>
+                    {browserPermission === 'default' && (
+                      <button
+                        type="button"
+                        onClick={() => void requestBrowserPermission()}
+                        className="shrink-0 px-3 py-1.5 rounded-lg bg-wa-green text-white text-xs font-medium"
+                      >
+                        Enable
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                <div className="bg-wa-bg-header rounded-xl border border-wa-border divide-y divide-wa-border">
+                  <label className="flex items-center justify-between p-4 cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">
+                        All Notifications
+                      </span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Master switch synced across your mobile and web devices
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={browserAllowed && masterNotif.enabled}
+                      disabled={browserPermission === 'denied'}
+                      onChange={(e) =>
+                        void updateNotifPreferences([
+                          { category: NotificationCategory.ALL, enabled: e.target.checked },
+                        ])
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  {(
+                    [
+                      { cat: NotificationCategory.MESSAGES, label: 'Direct Messages & Replies' },
+                      { cat: NotificationCategory.GROUPS, label: 'Group Messages & Updates' },
+                      { cat: NotificationCategory.FRIENDS, label: 'Friend Requests & Accepts' },
+                      { cat: NotificationCategory.CALLS, label: 'Incoming Voice Calls' },
+                      { cat: NotificationCategory.MISSED_CALLS, label: 'Missed Call Alerts' },
+                      { cat: NotificationCategory.SECURITY, label: 'Account & Security Alerts' },
+                      { cat: NotificationCategory.SYSTEM, label: 'System Announcements' },
+                    ] as const
+                  ).map((row) => {
+                    const pref = getNotifPref(row.cat);
+                    return (
+                      <label key={row.cat} className="flex items-center justify-between px-4 py-3 cursor-pointer">
+                        <span className="text-sm text-wa-text-primary">{row.label}</span>
+                        <input
+                          type="checkbox"
+                          checked={masterNotif.enabled && pref.enabled}
+                          disabled={!masterNotif.enabled}
+                          onChange={(e) =>
+                            void updateNotifPreferences([
+                              { category: row.cat, enabled: e.target.checked },
+                            ])
+                          }
+                          className="w-4 h-4 accent-wa-green"
+                        />
+                      </label>
+                    );
+                  })}
+
+                  <label className="flex items-center justify-between px-4 py-3 cursor-pointer">
+                    <span className="text-sm text-wa-text-primary">Notification Sound</span>
+                    <input
+                      type="checkbox"
+                      checked={masterNotif.soundEnabled}
+                      onChange={(e) =>
+                        void updateNotifPreferences([
+                          { category: NotificationCategory.ALL, soundEnabled: e.target.checked },
+                        ])
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between px-4 py-3 cursor-pointer">
+                    <span className="text-sm text-wa-text-primary">Vibration (Mobile)</span>
+                    <input
+                      type="checkbox"
+                      checked={masterNotif.vibrationEnabled}
+                      onChange={(e) =>
+                        void updateNotifPreferences([
+                          { category: NotificationCategory.ALL, vibrationEnabled: e.target.checked },
+                        ])
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between px-4 py-3 cursor-pointer">
+                    <span className="text-sm text-wa-text-primary">Show Notification Previews</span>
+                    <input
+                      type="checkbox"
+                      checked={masterNotif.showPreview}
+                      onChange={(e) =>
+                        void updateNotifPreferences([
+                          { category: NotificationCategory.ALL, showPreview: e.target.checked },
+                        ])
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+                </div>
+
+                <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border space-y-2.5">
+                  <label className="block text-xs font-medium text-wa-text-secondary">
+                    Lock Screen & Push Privacy
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { id: 'SHOW_ALL', label: 'Show All' },
+                        { id: 'HIDE_CONTENT', label: 'Hide Content' },
+                        { id: 'HIDE_ALL', label: 'Private' },
+                      ] as const
+                    ).map((opt) => {
+                      const active = masterNotif.lockScreenPrivacy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            void updateNotifPreferences([
+                              { category: NotificationCategory.ALL, lockScreenPrivacy: opt.id },
+                            ])
+                          }
+                          className={`py-2 px-3 rounded-lg border text-xs font-medium transition-all ${
+                            active
+                              ? 'border-wa-green bg-wa-green/15 text-wa-green'
+                              : 'border-wa-border bg-wa-bg-panel text-wa-text-primary hover:bg-wa-bg-active'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}

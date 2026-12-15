@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Activity,
+  BellRing,
   CreditCard,
   FileCode2,
   FolderArchive,
@@ -28,7 +29,7 @@ export const ADMIN_NAV_GROUPS: {
   label: string;
 }[] = [
   { id: 'OPERATIONS', label: 'Core Operations' },
-  { id: 'COMMUNICATIONS', label: 'Chats, Calls & Storage' },
+  { id: 'COMMUNICATIONS', label: 'Communications & Storage' },
   { id: 'GOVERNANCE', label: 'Telemetry & RBAC' },
 ];
 
@@ -79,6 +80,14 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     description: 'WebRTC P2P & LiveKit SFU',
     icon: PhoneCall,
     permission: 'calls:read',
+    group: 'COMMUNICATIONS',
+  },
+  {
+    href: '/notifications',
+    label: 'Notifications',
+    description: 'Push token and delivery health',
+    icon: BellRing,
+    permission: 'system:read',
     group: 'COMMUNICATIONS',
   },
   {

@@ -24,6 +24,7 @@ import { mediaRoutes } from './modules/media/media.routes.js';
 import { deviceRoutes } from './modules/devices/devices.routes.js';
 import { adminRoutes } from './modules/admin/admin.routes.js';
 import { subscriptionRoutes } from './modules/subscriptions/subscriptions.routes.js';
+import { notificationRoutes } from './modules/notifications/notifications.routes.js';
 import { requireAuth, requireSubscription } from './middleware/auth.middleware.js';
 import { metricsRegistry } from './services/metrics.service.js';
 import { storageService } from './services/storage.service.js';
@@ -197,6 +198,7 @@ export const createApp = (): express.Application => {
   app.use(`${env.API_PREFIX}/groups`, requireAuth, requireSubscription, groupRoutes);
   app.use(`${env.API_PREFIX}/archive`, requireAuth, requireSubscription, archiveRoutes);
   app.use(`${env.API_PREFIX}/calls`, requireAuth, requireSubscription, callRoutes);
+  app.use(`${env.API_PREFIX}/notifications`, notificationRoutes);
   app.use(`${env.API_PREFIX}/account-deletion`, accountDeletionRoutes);
   app.use(`${env.API_PREFIX}/media`, requireAuth, requireSubscription, mediaRoutes);
   app.use(`${env.API_PREFIX}/devices`, requireAuth, requireSubscription, deviceRoutes);
