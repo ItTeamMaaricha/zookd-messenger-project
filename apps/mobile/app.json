@@ -58,6 +58,7 @@
     "plugins": [
       "expo-router",
       "@livekit/react-native-expo-plugin",
+      "./plugins/withApkUpdater",
       [
         "expo-notifications",
         {

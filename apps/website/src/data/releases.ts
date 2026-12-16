@@ -14,15 +14,18 @@ export interface AndroidReleaseInfo {
   sha256: string | null;
   hasLocalBinary: boolean;
   hasRemoteBinary: boolean;
+  releaseTitle?: string | null;
+  features: string[];
+  fixes: string[];
   changelog: string[];
 }
 
 const DEFAULT_CHANGELOG = [
-  'Animated shimmer skeleton & wave-dot loading indicators across Chats, Friends, Calls & Messages',
+  'F-Droid style automatic in-app Android self-updater via Neon Database & Neon Object Storage',
+  'Native PackageInstaller & SHA-256 verification right inside Settings → App Updates',
+  'Real-time APP_UPDATE notifications & live WebSocket update alerts',
   'WebRTC Mesh fallback for multi-person & "Add Person" voice conference calls alongside LiveKit SFU',
   'Native OS incoming call notifications with Answer / Hang up controls on Phone & PC',
-  'Zero-knowledge PBKDF2 + AES-256-GCM E2EE key backup vault & cross-login key recovery',
-  'WhatsApp/Telegram-style in-app Media Viewer for images, video, audio waveforms & documents',
 ];
 
 export function getLatestAndroidRelease(): AndroidReleaseInfo {
@@ -47,8 +50,8 @@ export function getLatestAndroidRelease(): AndroidReleaseInfo {
 
   return {
     version: siteConfig.apkVersion,
-    buildNumber: 100,
-    releaseDate: '2026-12-15',
+    buildNumber: 2,
+    releaseDate: '2026-12-16',
     minAndroid: 'Android 8.0 (API 26)+',
     fileName: `zookd-messenger-v${siteConfig.apkVersion}.apk`,
     downloadUrl: '/api/download/apk',
@@ -56,6 +59,9 @@ export function getLatestAndroidRelease(): AndroidReleaseInfo {
     sha256,
     hasLocalBinary,
     hasRemoteBinary: Boolean(siteConfig.apiUrl),
+    releaseTitle: `Zookd Messenger v${siteConfig.apkVersion}`,
+    features: DEFAULT_CHANGELOG,
+    fixes: [],
     changelog: DEFAULT_CHANGELOG,
   };
 }
@@ -80,22 +86,39 @@ export async function fetchLatestAndroidRelease(): Promise<AndroidReleaseInfo> {
         data?: {
           available?: boolean;
           version?: string;
+          versionName?: string;
+          versionCode?: number;
+          releaseTitle?: string | null;
+          features?: string[];
+          fixes?: string[];
           fileName?: string;
           fileSizeLabel?: string;
           sha256?: string | null;
+          publishedAt?: string | null;
           updatedAt?: string | null;
         };
       };
       if (json?.success && json.data?.available) {
+        const remoteFeatures = Array.isArray(json.data.features) ? json.data.features : [];
+        const remoteFixes = Array.isArray(json.data.fixes) ? json.data.fixes : [];
+        const combinedChangelog = [...remoteFeatures, ...remoteFixes];
+        const dateSource = json.data.publishedAt || json.data.updatedAt;
+
         return {
           ...base,
-          version: json.data.version || base.version,
+          version: json.data.versionName || json.data.version || base.version,
+          buildNumber:
+            typeof json.data.versionCode === 'number' && json.data.versionCode > 0
+              ? json.data.versionCode
+              : base.buildNumber,
+          releaseTitle: json.data.releaseTitle || base.releaseTitle,
+          features: remoteFeatures.length > 0 ? remoteFeatures : base.features,
+          fixes: remoteFixes,
+          changelog: combinedChangelog.length > 0 ? combinedChangelog : base.changelog,
           fileName: json.data.fileName || base.fileName,
           fileSizeLabel: json.data.fileSizeLabel || base.fileSizeLabel,
           sha256: json.data.sha256 || base.sha256,
-          releaseDate: json.data.updatedAt
-            ? json.data.updatedAt.slice(0, 10)
-            : base.releaseDate,
+          releaseDate: dateSource ? dateSource.slice(0, 10) : base.releaseDate,
           hasRemoteBinary: true,
         };
       }

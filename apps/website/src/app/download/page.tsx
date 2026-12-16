@@ -110,16 +110,35 @@ export default async function DownloadPage() {
               <Card variant="default" className="space-y-4">
                 <CardHeader>
                   <CardTitle className="text-base">What’s New in v{release.version}</CardTitle>
-                  <CardDescription>Latest enhancements included in this Android build.</CardDescription>
+                  <CardDescription>
+                    {release.releaseTitle || 'Latest enhancements included in this Android build.'}
+                  </CardDescription>
                 </CardHeader>
-                <ul className="space-y-2.5 text-xs text-foreground">
-                  {release.changelog.map((item) => (
-                    <li key={item} className="flex items-start gap-2">
-                      <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
+                {release.features.length > 0 && (
+                  <ul className="space-y-2.5 text-xs text-foreground">
+                    {release.features.map((item) => (
+                      <li key={item} className="flex items-start gap-2">
+                        <CheckCircle2 className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {release.fixes.length > 0 && (
+                  <div className="pt-2 border-t border-border/60 space-y-2">
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                      Bug Fixes &amp; Improvements
+                    </div>
+                    <ul className="space-y-2 text-xs text-foreground">
+                      {release.fixes.map((fix) => (
+                        <li key={fix} className="flex items-start gap-2">
+                          <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{fix}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </Card>
 
               <Card variant="default" className="space-y-3">
