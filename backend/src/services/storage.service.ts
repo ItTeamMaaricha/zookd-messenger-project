@@ -166,6 +166,52 @@ export class StorageService {
     return { uploadUrl, storageKey, driver: env.STORAGE_DRIVER };
   }
 
+  async createPresignedPutUrlForKey(
+    storageKey: string,
+    contentType: string,
+    expiresInSeconds = 900
+  ): Promise<{ uploadUrl: string; storageKey: string; driver: string } | null> {
+    if (!this.s3Client || env.STORAGE_DRIVER === 'local') {
+      return null;
+    }
+
+    const command = new PutObjectCommand({
+      Bucket: env.S3_BUCKET,
+      Key: storageKey,
+      ContentType: contentType,
+    });
+    const uploadUrl = await getSignedUrl(this.s3Client, command, { expiresIn: expiresInSeconds });
+    return { uploadUrl, storageKey, driver: env.STORAGE_DRIVER };
+  }
+
+  async putFileFromPath(
+    storageKey: string,
+    filePath: string,
+    contentType: string,
+    metadata?: Record<string, string>
+  ): Promise<{ storageKey: string; fileSize: number }> {
+    const stat = await fs.promises.stat(filePath);
+    if (this.s3Client && env.STORAGE_DRIVER !== 'local') {
+      const stream = fs.createReadStream(filePath);
+      await this.s3Client.send(
+        new PutObjectCommand({
+          Bucket: env.S3_BUCKET,
+          Key: storageKey,
+          Body: stream,
+          ContentLength: stat.size,
+          ContentType: contentType,
+          ...(metadata ? { Metadata: metadata } : {}),
+        })
+      );
+      return { storageKey, fileSize: stat.size };
+    }
+
+    const targetName = path.basename(storageKey);
+    const destPath = path.join(this.localDir, targetName);
+    await fs.promises.copyFile(filePath, destPath);
+    return { storageKey, fileSize: stat.size };
+  }
+
   async headRemoteObject(storageKey: string): Promise<{
     contentLength: number;
     contentType?: string;

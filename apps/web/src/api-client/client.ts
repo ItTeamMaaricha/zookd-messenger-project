@@ -12,6 +12,8 @@ import {
   AccountDeletionStatus,
   NotificationRecord,
   NotificationPreferenceItem,
+  AppReleaseInfo,
+  AppUpdateCheckResult,
 } from '@messenger/shared';
 
 export interface StorageAdapter {
@@ -748,6 +750,26 @@ export class MessengerApiClient {
 
   async requestSubscription(notes?: string): Promise<ApiResponse<any>> {
     const res = await this.http.post('/subscriptions/request', { notes });
+    return res.data;
+  }
+
+  // App Releases & Self-Update (F-Droid style Android OTA)
+  async getLatestAndroidRelease(): Promise<ApiResponse<AppReleaseInfo>> {
+    const res = await this.http.get('/releases/apk');
+    return res.data;
+  }
+
+  async checkAndroidUpdate(versionCode: number): Promise<ApiResponse<AppUpdateCheckResult>> {
+    const res = await this.http.get('/releases/apk/check', {
+      params: { versionCode },
+    });
+    return res.data;
+  }
+
+  async getAndroidReleaseHistory(limit = 15): Promise<ApiResponse<AppReleaseInfo[]>> {
+    const res = await this.http.get('/releases/apk/history', {
+      params: { limit },
+    });
     return res.data;
   }
 }

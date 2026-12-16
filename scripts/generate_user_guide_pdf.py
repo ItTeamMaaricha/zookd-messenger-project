@@ -278,6 +278,17 @@ def build_pdf(filename="docs/USER_GUIDE.pdf"):
         "push tokens, sessions, and friendships are permanently erased with <b>Zero PII</b> retained and immediate WebSocket eviction.",
         body_style
     ))
+    story.append(Spacer(1, 10))
+
+    # Section 7: F-Droid Style Automatic App Updates
+    story.append(Paragraph("7. Automatic Android App Updates (F-Droid Style)", h1_style))
+    story.append(Paragraph(
+        "Zookd Messenger checks Neon Database automatically at launch and via real-time push notifications whenever a newer Android build is published:",
+        body_style
+    ))
+    story.append(Paragraph("• <b>Update Notifications</b>: Receive an instant <b>App Update</b> notification highlighting what is new; tapping it opens <b>Settings → App Updates</b>.", bullet_style))
+    story.append(Paragraph("• <b>Changelog &amp; Checksum Transparency</b>: Review installed vs latest version, new features, bug fixes, and SHA-256 verification before downloading.", bullet_style))
+    story.append(Paragraph("• <b>One-Tap Self-Update</b>: Tap <b>Download &amp; Install</b> (granting <i>Allow from this source</i> once if Android asks) to download the signed APK, verify SHA-256 natively, and install in place.", bullet_style))
 
     # Build PDF with dynamic page numbering
     doc.build(story, canvasmaker=NumberedCanvas)

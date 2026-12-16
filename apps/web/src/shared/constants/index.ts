@@ -115,6 +115,9 @@ export const SOCKET_EVENTS = {
   NOTIFICATION_READ: 'notification:read',
   NOTIFICATION_DELETED: 'notification:deleted',
   NOTIFICATION_PREFERENCES_UPDATED: 'notification:preferences_updated',
+
+  // App Releases & Self-Update
+  APP_UPDATE_AVAILABLE: 'app:update_available',
 } as const;
 
 export type SocketEventName = typeof SOCKET_EVENTS[keyof typeof SOCKET_EVENTS];
@@ -224,5 +227,6 @@ export enum NotificationType {
   SECURITY_ALERT = 'SECURITY_ALERT',
   SECURITY_OTP = 'SECURITY_OTP',
   SYSTEM_ANNOUNCEMENT = 'SYSTEM_ANNOUNCEMENT',
+  APP_UPDATE = 'APP_UPDATE',
 }
 

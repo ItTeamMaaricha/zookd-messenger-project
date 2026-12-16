@@ -12,9 +12,11 @@ import {
   Image,
   Platform,
 } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { apiClient } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
+import { useAppUpdater } from '../../lib/app-updater';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
   LockScreenPrivacy,
@@ -45,9 +47,24 @@ import {
   LogOut,
   Camera,
   Bell,
+  Download,
+  RefreshCw,
+  Sparkles,
+  Wrench,
+  ShieldCheck,
+  CheckCircle2,
+  X,
 } from 'lucide-react-native';
 
-type SettingsPage = 'menu' | 'profile' | 'appearance' | 'privacy' | 'notifications' | 'devices' | 'account';
+type SettingsPage =
+  | 'menu'
+  | 'profile'
+  | 'appearance'
+  | 'privacy'
+  | 'notifications'
+  | 'devices'
+  | 'updates'
+  | 'account';
 
 const PAGE_TITLES: Record<SettingsPage, string> = {
   menu: 'Settings',
@@ -56,6 +73,7 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
   privacy: 'Privacy',
   notifications: 'Notifications',
   devices: 'Linked E2EE Devices',
+  updates: 'App Updates',
   account: 'Account & Security',
 };
 
@@ -93,7 +111,38 @@ export default function SettingsScreen() {
   const osGranted = osPermission === 'granted';
   const styles = useMemo(() => createStyles(palette), [palette]);
 
+  const {
+    installedVersion,
+    latestRelease,
+    releaseHistory,
+    updateAvailable,
+    isMandatory,
+    status: updateStatus,
+    downloadProgress,
+    downloadedBytes,
+    totalBytes,
+    downloadedApkUri,
+    lastCheckedAt,
+    errorMessage: updateError,
+    checkForUpdates,
+    downloadAndInstall,
+    installDownloadedApk,
+    cancelDownload,
+  } = useAppUpdater();
+  const params = useLocalSearchParams<{ page?: string }>();
   const [activePage, setActivePage] = useState<SettingsPage>('menu');
+
+  useEffect(() => {
+    const requestedPage = params?.page as SettingsPage | undefined;
+    if (
+      requestedPage &&
+      ['menu', 'profile', 'appearance', 'privacy', 'notifications', 'devices', 'updates', 'account'].includes(
+        requestedPage
+      )
+    ) {
+      setActivePage(requestedPage);
+    }
+  }, [params?.page]);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionOtp, setDeletionOtp] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
@@ -384,6 +433,7 @@ export default function SettingsScreen() {
     subtitle: string;
     icon: React.ReactNode;
     danger?: boolean;
+    badge?: string;
   }> = [
     {
       id: 'profile',
@@ -418,6 +468,15 @@ export default function SettingsScreen() {
       title: 'Linked E2EE Devices',
       subtitle: `${activeDevices.length} active encrypted device${activeDevices.length === 1 ? '' : 's'}`,
       icon: <Smartphone color={palette.primaryColor.primary} size={19} />,
+    },
+    {
+      id: 'updates',
+      title: 'App Updates',
+      subtitle: updateAvailable && latestRelease
+        ? `v${latestRelease.versionName} available • Tap to install`
+        : `Installed v${installedVersion.versionName} (Build ${installedVersion.versionCode})`,
+      icon: <Download color={updateAvailable ? '#10b981' : palette.primaryColor.primary} size={19} />,
+      badge: updateAvailable ? 'NEW' : undefined,
     },
     {
       id: 'account',
@@ -504,6 +563,20 @@ export default function SettingsScreen() {
                       {item.subtitle}
                     </Text>
                   </View>
+                  {(item as any).badge ? (
+                    <View
+                      style={{
+                        backgroundColor: '#10b981',
+                        paddingHorizontal: 8,
+                        paddingVertical: 3,
+                        borderRadius: 999,
+                      }}
+                    >
+                      <Text style={{ color: '#ffffff', fontSize: 10, fontWeight: '700' }}>
+                        {(item as any).badge}
+                      </Text>
+                    </View>
+                  ) : null}
                   <ChevronRight color={palette.textSecondary} size={18} />
                 </TouchableOpacity>
               ))}
@@ -1008,6 +1081,381 @@ export default function SettingsScreen() {
               ))
             )}
           </View>
+        )}
+
+        {/* SUB-PAGE: APP UPDATES (F-DROID STYLE NEON OTA) */}
+        {activePage === 'updates' && (
+          <>
+            <View style={styles.sectionCard}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.rowCenter}>
+                  {updateAvailable ? (
+                    <Download color="#10b981" size={18} />
+                  ) : (
+                    <CheckCircle2 color={palette.primaryColor.primary} size={18} />
+                  )}
+                  <Text style={[styles.cardTitle, { marginLeft: 8 }]}>
+                    {updateAvailable ? 'UPDATE AVAILABLE' : 'VERSION STATUS'}
+                  </Text>
+                </View>
+                {isMandatory && updateAvailable && (
+                  <View
+                    style={{
+                      backgroundColor: 'rgba(239,68,68,0.16)',
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 999,
+                    }}
+                  >
+                    <Text style={{ color: '#ef4444', fontSize: 10, fontWeight: '700' }}>
+                      REQUIRED
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <View
+                style={{
+                  flexDirection: 'row',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  marginBottom: 14,
+                }}
+              >
+                <View
+                  style={{
+                    flex: 1,
+                    backgroundColor: palette.bgPanel,
+                    borderRadius: 12,
+                    padding: 12,
+                    borderWidth: 1,
+                    borderColor: palette.border,
+                  }}
+                >
+                  <Text style={{ color: palette.textSecondary, fontSize: 11, fontWeight: '600' }}>
+                    INSTALLED
+                  </Text>
+                  <Text
+                    style={{
+                      color: palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: '700',
+                      marginTop: 2,
+                    }}
+                  >
+                    v{installedVersion.versionName}
+                  </Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11, marginTop: 2 }}>
+                    Build {installedVersion.versionCode}
+                  </Text>
+                </View>
+
+                <View
+                  style={{
+                    flex: 1,
+                    backgroundColor: palette.bgPanel,
+                    borderRadius: 12,
+                    padding: 12,
+                    borderWidth: 1,
+                    borderColor: updateAvailable ? '#10b981' : palette.border,
+                  }}
+                >
+                  <Text style={{ color: palette.textSecondary, fontSize: 11, fontWeight: '600' }}>
+                    LATEST ON NEON
+                  </Text>
+                  <Text
+                    style={{
+                      color: updateAvailable ? '#10b981' : palette.textPrimary,
+                      fontSize: 16,
+                      fontWeight: '700',
+                      marginTop: 2,
+                    }}
+                  >
+                    {latestRelease ? `v${latestRelease.versionName}` : '—'}
+                  </Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11, marginTop: 2 }}>
+                    {latestRelease
+                      ? `Build ${latestRelease.versionCode} • ${latestRelease.fileSizeLabel}`
+                      : 'Not published'}
+                  </Text>
+                </View>
+              </View>
+
+              {updateStatus === 'downloading' && (
+                <View style={{ marginBottom: 14 }}>
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      marginBottom: 6,
+                    }}
+                  >
+                    <Text style={{ color: palette.textPrimary, fontSize: 12, fontWeight: '600' }}>
+                      Downloading APK... {downloadProgress}%
+                    </Text>
+                    <Text style={{ color: palette.textSecondary, fontSize: 12 }}>
+                      {(downloadedBytes / (1024 * 1024)).toFixed(1)} /{' '}
+                      {(Math.max(totalBytes, downloadedBytes) / (1024 * 1024)).toFixed(1)} MB
+                    </Text>
+                  </View>
+                  <View
+                    style={{
+                      height: 8,
+                      borderRadius: 999,
+                      backgroundColor: palette.bgPanel,
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: `${downloadProgress}%`,
+                        height: '100%',
+                        backgroundColor: palette.primaryColor.primary,
+                      }}
+                    />
+                  </View>
+                </View>
+              )}
+
+              {updateStatus === 'verifying' && (
+                <Text
+                  style={{
+                    color: palette.primaryColor.primary,
+                    fontSize: 12,
+                    fontWeight: '600',
+                    marginBottom: 10,
+                  }}
+                >
+                  Verifying SHA-256 package signature...
+                </Text>
+              )}
+
+              {updateError && (
+                <View
+                  style={{
+                    backgroundColor: 'rgba(239,68,68,0.12)',
+                    padding: 10,
+                    borderRadius: 10,
+                    marginBottom: 12,
+                  }}
+                >
+                  <Text style={{ color: '#ef4444', fontSize: 12 }}>{updateError}</Text>
+                </View>
+              )}
+
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                {updateStatus === 'downloading' ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.modeBtn,
+                      { backgroundColor: 'rgba(239,68,68,0.14)', borderColor: '#ef4444' },
+                    ]}
+                    onPress={() => void cancelDownload()}
+                  >
+                    <X color="#ef4444" size={16} />
+                    <Text style={[styles.modeBtnText, { color: '#ef4444' }]}>Cancel Download</Text>
+                  </TouchableOpacity>
+                ) : updateAvailable && latestRelease ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.modeBtn,
+                      {
+                        backgroundColor: palette.primaryColor.primary,
+                        borderColor: palette.primaryColor.primary,
+                      },
+                    ]}
+                    disabled={updateStatus === 'verifying' || updateStatus === 'installing'}
+                    onPress={() =>
+                      downloadedApkUri
+                        ? void installDownloadedApk()
+                        : void downloadAndInstall(latestRelease)
+                    }
+                  >
+                    <Download color="#ffffff" size={16} />
+                    <Text style={[styles.modeBtnText, { color: '#ffffff' }]}>
+                      {downloadedApkUri
+                        ? 'Install Downloaded APK'
+                        : updateStatus === 'verifying'
+                          ? 'Verifying APK...'
+                          : updateStatus === 'awaiting_permission'
+                            ? 'Allow & Install Update'
+                            : 'Download & Install'}
+                    </Text>
+                  </TouchableOpacity>
+                ) : null}
+
+                <TouchableOpacity
+                  style={styles.modeBtn}
+                  disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
+                  onPress={() => void checkForUpdates({ manual: true })}
+                >
+                  <RefreshCw color={palette.textPrimary} size={15} />
+                  <Text style={styles.modeBtnText}>
+                    {updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {lastCheckedAt && (
+                <Text
+                  style={{
+                    color: palette.textSecondary,
+                    fontSize: 11,
+                    marginTop: 10,
+                    textAlign: 'center',
+                  }}
+                >
+                  Last checked {new Date(lastCheckedAt).toLocaleString()}
+                </Text>
+              )}
+            </View>
+
+            {latestRelease && (
+              <View style={styles.sectionCard}>
+                <View style={styles.sectionHeader}>
+                  <View style={styles.rowCenter}>
+                    <Sparkles color={palette.primaryColor.primary} size={16} />
+                    <Text style={[styles.cardTitle, { marginLeft: 8 }]}>
+                      {latestRelease.releaseTitle || `WHAT'S NEW IN v${latestRelease.versionName}`}
+                    </Text>
+                  </View>
+                </View>
+
+                {latestRelease.releaseNotes ? (
+                  <Text
+                    style={{
+                      color: palette.textSecondary,
+                      fontSize: 13,
+                      lineHeight: 19,
+                      marginBottom: 12,
+                    }}
+                  >
+                    {latestRelease.releaseNotes}
+                  </Text>
+                ) : null}
+
+                {latestRelease.features.length > 0 && (
+                  <View style={{ marginBottom: 12 }}>
+                    <Text
+                      style={{
+                        color: palette.primaryColor.primary,
+                        fontSize: 11,
+                        fontWeight: '700',
+                        letterSpacing: 0.6,
+                        marginBottom: 6,
+                      }}
+                    >
+                      NEW FEATURES
+                    </Text>
+                    {latestRelease.features.map((feat, i) => (
+                      <View
+                        key={`feat-${i}`}
+                        style={{ flexDirection: 'row', gap: 8, marginBottom: 5, alignItems: 'flex-start' }}
+                      >
+                        <CheckCircle2 color="#10b981" size={14} style={{ marginTop: 2 }} />
+                        <Text style={{ color: palette.textPrimary, fontSize: 13, flex: 1 }}>
+                          {feat}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {latestRelease.fixes.length > 0 && (
+                  <View style={{ marginBottom: 12 }}>
+                    <Text
+                      style={{
+                        color: '#f59e0b',
+                        fontSize: 11,
+                        fontWeight: '700',
+                        letterSpacing: 0.6,
+                        marginBottom: 6,
+                      }}
+                    >
+                      BUG FIXES & IMPROVEMENTS
+                    </Text>
+                    {latestRelease.fixes.map((fix, i) => (
+                      <View
+                        key={`fix-${i}`}
+                        style={{ flexDirection: 'row', gap: 8, marginBottom: 5, alignItems: 'flex-start' }}
+                      >
+                        <Wrench color="#f59e0b" size={14} style={{ marginTop: 2 }} />
+                        <Text style={{ color: palette.textPrimary, fontSize: 13, flex: 1 }}>
+                          {fix}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+
+                {latestRelease.sha256 ? (
+                  <View
+                    style={{
+                      backgroundColor: palette.bgPanel,
+                      padding: 10,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: palette.border,
+                    }}
+                  >
+                    <View style={[styles.rowCenter, { marginBottom: 4, gap: 6 }]}>
+                      <ShieldCheck color="#10b981" size={14} />
+                      <Text style={{ color: palette.textSecondary, fontSize: 11, fontWeight: '600' }}>
+                        F-Droid Verified SHA-256 Checksum
+                      </Text>
+                    </View>
+                    <Text
+                      selectable
+                      style={{
+                        color: palette.textSecondary,
+                        fontSize: 10,
+                        fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+                      }}
+                    >
+                      {latestRelease.sha256}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            )}
+
+            {releaseHistory.length > 1 && (
+              <View style={styles.sectionCard}>
+                <Text style={[styles.cardTitle, { marginBottom: 10 }]}>RELEASE HISTORY</Text>
+                {releaseHistory.map((rel, idx) => (
+                  <View
+                    key={rel.id || `rel-${rel.versionCode}`}
+                    style={{
+                      paddingVertical: 10,
+                      borderTopWidth: idx === 0 ? 0 : 0.5,
+                      borderTopColor: palette.border,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Text style={{ color: palette.textPrimary, fontSize: 13, fontWeight: '700' }}>
+                        v{rel.versionName} (Build {rel.versionCode})
+                      </Text>
+                      <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                        {rel.fileSizeLabel} •{' '}
+                        {new Date(rel.publishedAt || rel.updatedAt || Date.now()).toLocaleDateString()}
+                      </Text>
+                    </View>
+                    {rel.releaseTitle ? (
+                      <Text style={{ color: palette.textSecondary, fontSize: 12, marginTop: 2 }}>
+                        {rel.releaseTitle}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            )}
+          </>
         )}
 
         {/* SUB-PAGE: ACCOUNT & SECURITY */}

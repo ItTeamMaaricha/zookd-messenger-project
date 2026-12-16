@@ -30,8 +30,9 @@ export function setAdminToken(token: string | null): void {
 
 export async function adminFetch<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const token = getAdminToken();
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as Record<string, string> | undefined),
   };
   if (token) {

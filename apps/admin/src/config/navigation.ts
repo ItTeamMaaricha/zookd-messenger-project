@@ -3,6 +3,7 @@ import {
   Activity,
   BellRing,
   CreditCard,
+  DownloadCloud,
   FileCode2,
   FolderArchive,
   KeyRound,
@@ -104,6 +105,14 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     description: 'Identity keys & One-Time PreKeys',
     icon: Smartphone,
     permission: 'devices:read',
+    group: 'COMMUNICATIONS',
+  },
+  {
+    href: '/releases',
+    label: 'App Releases',
+    description: 'Android OTA APK & Neon updates',
+    icon: DownloadCloud,
+    permission: 'system:read',
     group: 'COMMUNICATIONS',
   },
   {

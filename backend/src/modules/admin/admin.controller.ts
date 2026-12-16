@@ -1,3 +1,4 @@
+import fs from 'fs';
 import { Request, Response } from 'express';
 import { adminService } from './admin.service.js';
 import { logBufferService } from '../../services/log-buffer.service.js';
@@ -406,6 +407,182 @@ export class AdminController {
       res.status(200).json({ success: true, data: { sentCount: targets.length } });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async listReleases(_req: Request, res: Response): Promise<void> {
+    try {
+      const { releasesService } = await import('../releases/releases.service.js');
+      const releases = await releasesService.listReleases({
+        platform: 'android',
+        includeUnpublished: true,
+        limit: 50,
+      });
+      res.status(200).json({ success: true, data: releases });
+    } catch (err: any) {
+      res.status(500).json({ success: false, message: err.message });
+    }
+  }
+
+  async presignReleaseUpload(req: Request, res: Response): Promise<void> {
+    try {
+      const { versionName, versionCode, fileName } = req.body || {};
+      const safeVer = String(versionName || '1.0.0').replace(/[^a-zA-Z0-9._-]/g, '');
+      const safeCode = Math.max(1, Math.floor(Number(versionCode) || 1));
+      const cleanName =
+        String(fileName || `zookd-messenger-v${safeVer}-b${safeCode}.apk`).replace(
+          /[^a-zA-Z0-9._-]/g,
+          '_'
+        );
+      const storageKey = `releases/android/v${safeVer}-b${safeCode}-${cleanName}`;
+
+      const { storageService } = await import('../../services/storage.service.js');
+      const presigned = await storageService.createPresignedPutUrlForKey(
+        storageKey,
+        'application/vnd.android.package-archive',
+        1800
+      );
+
+      res.status(200).json({
+        success: true,
+        data: presigned || { uploadUrl: null, storageKey, driver: 'local' },
+      });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async publishRelease(req: Request, res: Response): Promise<void> {
+    const tempFilePath = req.file?.path;
+    try {
+      const body = req.body || {};
+      const versionName = String(body.versionName || '').trim();
+      const versionCode = Number(body.versionCode);
+      if (!versionName || !Number.isFinite(versionCode) || versionCode < 1) {
+        res.status(400).json({
+          success: false,
+          message: 'versionName and positive integer versionCode are required',
+        });
+        return;
+      }
+
+      const { releasesService, computeFileSha256 } = await import(
+        '../releases/releases.service.js'
+      );
+      const { storageService } = await import('../../services/storage.service.js');
+      const { prisma } = await import('../../database/prisma.js');
+
+      let storageKey = String(body.storageKey || '').trim();
+      let fileName =
+        String(body.fileName || req.file?.originalname || '').trim() ||
+        `zookd-messenger-v${versionName}-b${Math.floor(versionCode)}.apk`;
+      let fileSize = Number(body.fileSize || 0);
+      let sha256: string | null = body.sha256 ? String(body.sha256).trim() : null;
+
+      if (tempFilePath) {
+        if (!storageKey) {
+          storageKey = `releases/android/v${versionName.replace(/[^a-zA-Z0-9._-]/g, '')}-b${Math.floor(
+            versionCode
+          )}.apk`;
+        }
+        sha256 = sha256 || (await computeFileSha256(tempFilePath));
+        const uploaded = await storageService.putFileFromPath(
+          storageKey,
+          tempFilePath,
+          'application/vnd.android.package-archive',
+          {
+            version: versionName,
+            versionCode: String(Math.floor(versionCode)),
+            sha256,
+          }
+        );
+        fileSize = uploaded.fileSize;
+      } else {
+        if (!storageKey) {
+          res.status(400).json({
+            success: false,
+            message: 'Either upload an APK file or provide a Neon Object Storage storageKey',
+          });
+          return;
+        }
+        const meta = await storageService.headRemoteObject(storageKey);
+        if (meta) {
+          if (!fileSize) fileSize = meta.contentLength;
+          if (!sha256 && meta.metadata?.sha256) sha256 = meta.metadata.sha256;
+        }
+      }
+
+      const result = await releasesService.publishRelease({
+        platform: 'android',
+        versionName,
+        versionCode,
+        releaseTitle: body.releaseTitle,
+        features: body.features,
+        fixes: body.fixes,
+        releaseNotes: body.releaseNotes,
+        isMandatory: body.isMandatory === true || body.isMandatory === 'true',
+        isPublished: body.isPublished !== false && body.isPublished !== 'false',
+        storageKey,
+        fileName,
+        fileSize,
+        sha256,
+        publishedById: req.admin?.id || null,
+        notifyUsers: body.notifyUsers !== false && body.notifyUsers !== 'false',
+      });
+
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            adminId: req.admin!.id,
+            adminEmail: req.admin!.email,
+            adminRole: req.admin!.role,
+            action: 'RELEASE_PUBLISHED',
+            targetType: 'AppRelease',
+            targetId: result.release.id || null,
+            details: {
+              versionName: result.release.versionName,
+              versionCode: result.release.versionCode,
+              notifiedUsersCount: result.notifiedUsersCount,
+            },
+            ipAddress: req.ip || null,
+          },
+        })
+        .catch(() => {});
+
+      res.status(201).json({ success: true, data: result });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    } finally {
+      if (tempFilePath && fs.existsSync(tempFilePath)) {
+        fs.promises.unlink(tempFilePath).catch(() => {});
+      }
+    }
+  }
+
+  async deleteRelease(req: Request, res: Response): Promise<void> {
+    try {
+      const id = String(req.params.id);
+      const { releasesService } = await import('../releases/releases.service.js');
+      const { prisma } = await import('../../database/prisma.js');
+      await releasesService.deleteRelease(id);
+
+      await prisma.adminAuditLog
+        .create({
+          data: {
+            adminId: req.admin!.id,
+            adminEmail: req.admin!.email,
+            adminRole: req.admin!.role,
+            action: 'RELEASE_DELETED',
+            targetType: 'AppRelease',
+            targetId: id,
+            ipAddress: req.ip || null,
+          },
+        })
+        .catch(() => {});
+
+      res.status(200).json({ success: true, data: { deleted: true } });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
     }
   }
 }

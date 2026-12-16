@@ -134,6 +134,12 @@ export const PushNotificationService = {
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
         }),
+        Notifications.setNotificationChannelAsync('app_updates', {
+          name: 'App Updates',
+          importance: Notifications.AndroidImportance.HIGH,
+          sound: 'default',
+          lightColor: '#00a884',
+        }),
       ]).catch(() => {});
     }
 
@@ -305,6 +311,11 @@ export const NotificationNavigationService = {
       type === NotificationType.FRIEND_REJECTED
     ) {
       router.push('/(tabs)/friends');
+      return;
+    }
+
+    if (type === NotificationType.APP_UPDATE) {
+      router.push({ pathname: '/(tabs)/settings', params: { page: 'updates' } } as any);
       return;
     }
 

@@ -21,8 +21,14 @@ import {
   Users,
   ShieldAlert,
   Megaphone,
+  Download,
 } from 'lucide-react-native';
-import { NotificationCategory, NotificationRecord, ThemePalette } from '@messenger/shared';
+import {
+  NotificationCategory,
+  NotificationRecord,
+  NotificationType,
+  ThemePalette,
+} from '@messenger/shared';
 import { useMobileNotifications } from '../lib/notification-context';
 import { useMobileTheme } from '../lib/theme';
 import { RESOLVED_API_URL } from '../lib/app-services';
@@ -67,7 +73,10 @@ export default function NotificationsScreen() {
     [notifications, filter]
   );
 
-  const renderCategoryIcon = (category: string) => {
+  const renderCategoryIcon = (category: string, type?: string) => {
+    if (type === NotificationType.APP_UPDATE) {
+      return <Download color="#10b981" size={15} />;
+    }
     const color = palette.primaryColor.primary;
     switch (category) {
       case NotificationCategory.MESSAGES:
@@ -119,7 +128,7 @@ export default function NotificationsScreen() {
             </View>
           )}
           <View style={[styles.catBadge, { backgroundColor: palette.bgHeader }]}>
-            {renderCategoryIcon(item.category)}
+            {renderCategoryIcon(item.category, item.type)}
           </View>
         </View>
 

@@ -30,7 +30,8 @@ export type AdminPermission =
   | 'subscriptions:manage'
   | 'otps:read'
   | 'system:read'
-  | 'system:seed';
+  | 'system:seed'
+  | 'releases:manage';
 
 export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
   [AdminRole.SUPER_ADMIN]: [
@@ -58,6 +59,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'otps:read',
     'system:read',
     'system:seed',
+    'releases:manage',
   ],
   [AdminRole.ADMIN]: [
     'overview:read',
@@ -82,6 +84,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'otps:read',
     'system:read',
     'system:seed',
+    'releases:manage',
   ],
   [AdminRole.MODERATOR]: [
     'overview:read',

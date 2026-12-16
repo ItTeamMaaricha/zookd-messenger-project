@@ -12,6 +12,7 @@ import { AuthContext } from '../lib/app-context';
 import { apiClient, socketManager, getCachedUser, saveCachedUser, RESOLVED_API_URL } from '../lib/app-services';
 import { MobileCallProvider, useMobileCall } from '../lib/call-manager';
 import { MobileNotificationProvider } from '../lib/notification-context';
+import { AppUpdateProvider } from '../lib/app-updater';
 import { PushNotificationService } from '../lib/notifications';
 import { MiniCallCard } from '../components/MiniCallCard';
 import { InAppNotificationBanner } from '../components/InAppNotificationBanner';
@@ -313,19 +314,21 @@ export default function RootLayout() {
           <MobileThemeProvider user={user} apiClient={apiClient} refreshUser={refreshUser}>
             <MobileCallProvider user={user}>
               <MobileNotificationProvider user={user}>
-                <AppStack />
-                <MiniCallCard />
-                <InAppNotificationBanner />
-                <IncomingCallOverlay />
-                <CustomDialogHost />
-                {user && !isSubscribed && (
-                  <SubscriptionGate
-                    user={user}
-                    apiClient={apiClient}
-                    refreshUser={refreshUser}
-                    logout={logout}
-                  />
-                )}
+                <AppUpdateProvider user={user}>
+                  <AppStack />
+                  <MiniCallCard />
+                  <InAppNotificationBanner />
+                  <IncomingCallOverlay />
+                  <CustomDialogHost />
+                  {user && !isSubscribed && (
+                    <SubscriptionGate
+                      user={user}
+                      apiClient={apiClient}
+                      refreshUser={refreshUser}
+                      logout={logout}
+                    />
+                  )}
+                </AppUpdateProvider>
               </MobileNotificationProvider>
             </MobileCallProvider>
           </MobileThemeProvider>

@@ -128,3 +128,8 @@ If you wish to completely erase your account from Zookd Messenger:
    - All active WebSocket connections for your account are evicted immediately (`account:deleted`).
    - Former friends immediately regain their friend slot capacity.
    - **Data cannot be recovered by you or by the platform operator.** Your phone number resets cleanly as if it had never registered.
+
+## 7. Automatic Android App Updates (F-Droid Style)
+- Zookd Messenger checks Neon Database automatically at launch and in real time whenever a new Android build is published.
+- When a newer version is available, you receive an **App Update** notification — tapping it opens **Settings → App Updates**.
+- Inside **App Updates**, inspect installed vs latest version details, **New Features**, **Bug Fixes**, and verified **SHA-256 checksum**, then tap **Download & Install** (granting **"Allow from this source"** once if Android prompts) to update in place.

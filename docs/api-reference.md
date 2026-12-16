@@ -58,3 +58,10 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 - `GET /admin/otps` — List generated OTP codes, status (`ACTIVE`/`USED`/`EXPIRED`/`SUPERSEDED`), purpose, and associated user identity (`otps:read`)
 - `GET /releases/apk`, `GET /releases/apk/download` — Public endpoints returning live Android APK metadata (`fileSize`, `sha256`, `version`, `updatedAt`) from Neon Object Storage (`releases/zookd-messenger-latest.apk`) and issuing 15-minute presigned S3 attachment download redirects (`302`)
 - `POST /account-deletion/request`, `POST /account-deletion/confirm`, `GET /account-deletion/status/:jobId`
+
+### App Releases & Android Self-Update (F-Droid OTA)
+- `GET /releases/apk`: Fetch latest published Android APK release metadata (`versionName`, `versionCode`, `features`, `fixes`, `releaseNotes`, `sha256`, `fileSizeLabel`, `downloadUrl`).
+- `GET /releases/apk/check?versionCode=<int>`: Compare installed Android `versionCode` against the latest published Neon `AppRelease` record.
+- `GET /releases/apk/history`: List published Android builds ordered newest first.
+- `GET /releases/apk/download?releaseId=&versionCode=`: 302 redirect to a signed Neon Object Storage APK URL (or local file fallback).
+- `GET /admin/releases`, `POST /admin/releases/presign`, `POST /admin/releases`, `DELETE /admin/releases/:id`: Admin release publishing, presigned Neon Storage APK uploads, real-time `app:update_available` Socket.IO emission, and `APP_UPDATE` push/in-app notifications.

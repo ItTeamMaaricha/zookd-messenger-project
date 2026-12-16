@@ -328,6 +328,37 @@ export interface NotificationRecord {
   } | null;
 }
 
+export interface AppReleaseInfo {
+  id?: string | null;
+  available: boolean;
+  platform: 'ANDROID' | 'IOS';
+  storageDriver: string;
+  storageKey?: string | null;
+  version: string;
+  versionName: string;
+  versionCode: number;
+  releaseTitle: string;
+  features: string[];
+  fixes: string[];
+  releaseNotes?: string | null;
+  isMandatory: boolean;
+  isPublished?: boolean;
+  fileName: string;
+  fileSize: number;
+  fileSizeLabel: string;
+  sha256: string | null;
+  updatedAt: string | null;
+  publishedAt?: string | null;
+  downloadUrl: string | null;
+}
+
+export interface AppUpdateCheckResult {
+  updateAvailable: boolean;
+  isMandatory?: boolean;
+  currentVersionCode: number;
+  latestRelease: AppReleaseInfo | null;
+}
+
 export interface ApiResponse<T = any> {
   success: boolean;
   data?: T;
