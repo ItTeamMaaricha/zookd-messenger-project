@@ -8,9 +8,10 @@ PostgreSQL 16 + Prisma ORM (`backend/prisma/schema.prisma`) uses non-destructive
 - **Messaging & E2EE**: `Conversation`, `ConversationParticipant`, `Message` (`isEncrypted`, `senderDeviceId`, `isPinned`, `forwardedFromId`), `EncryptedMessageEnvelope` (per-recipient device ciphertext + X3DH/ratchet/sender-key metadata), `MessageAttachment`, `MessageReceipt`, `MessageReaction`, `MessageStar`, `MessageDeletedForUser`
 - **Media Lifecycle**: `MediaObject` (`storageDriver`, `storageKey`, `isEncrypted`, `ciphertextSha256`, `retentionUntil`)
 - **Calling**: `CallRecord`, `CallSession` (`P2P` | `SFU_GROUP`), `CallParticipant`, `CallInvitation`, `CallEvent`
-- **Notifications & Compliance**: `PushToken`, `AccountDeletionAudit` (zero-PII purge summary)
+- **App Releases (F-Droid OTA)**: `AppRelease` (`platform`, `versionName`, `versionCode`, `storageKey`, `sha256`, `releaseTitle`, `features[]`, `fixes[]`, `releaseNotes`, `isMandatory`, `isPublished`, unique `[platform, versionCode]`)
+- **Notifications & Compliance**: `PushToken`, `Notification`, `NotificationPreference`, `NotificationDeliveryLog`, `AccountDeletionAudit` (zero-PII purge summary)
 
 ## Schema Sync & Migrations
-- Development schema sync: `pnpm --filter @messenger/backend exec prisma db push`
+- Development / Neon sync (when `SKIP_DB_PUSH_ON_BOOT=true` on Render): `pnpm --filter @messenger/backend exec prisma db push --skip-generate`
 - Migration creation (production): `pnpm --filter @messenger/backend db:migrate`
 - Seeding: `pnpm db:seed` (plus idempotent `seedDemoAccounts()` on boot)

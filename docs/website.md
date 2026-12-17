@@ -39,18 +39,18 @@ Because release Android APKs (~135 MB) exceed GitHub's 100 MB per-file push limi
 ```text
 Visitor clicks Download on Website (/download)
   └─> Website GET /api/download/apk (302)
-        └─> Render Backend GET /api/v1/releases/apk/download (302, 15m presigned URL)
+        └─> Render Backend GET /api/v1/releases/apk/download (302, 1h presigned URL)
               └─> Neon Object Storage streams APK directly to visitor
 ```
 
 ### Publishing a New APK Release
 
-1. **Recommended — Neon Object Storage (`pnpm apk:upload`)**:
+1. **Recommended — Neon Object Storage + Neon Postgres (`pnpm apk:upload`)**:
    After building `apps/mobile/android/app/build/outputs/apk/release/app-release.apk`, run from the monorepo root:
    ```bash
    pnpm apk:upload
    ```
-   This streams the APK directly to Neon Object Storage (`releases/zookd-messenger-latest.apk`) with `Content-Type: application/vnd.android.package-archive`, `version`, and `sha256` metadata. Both `/download` (live file size & SHA-256) and `/api/download/apk` update automatically with zero Git commits or Vercel/Render redeploys needed.
+   This uploads the APK in resilient 8 MB S3 multipart chunks to `releases/android/zookd-messenger-v<version>-b<code>.apk`, copies it to `releases/zookd-messenger-latest.apk`, upserts the Neon PostgreSQL `AppRelease` record (`versionName`, `versionCode`, `features`, `fixes`, `releaseNotes`, `sha256`), and creates `APP_UPDATE` notifications for users. Both `/download` (live version, build number, size, date, features & fixes — without raw SHA-256) and `/api/download/apk` update automatically with zero Git commits or Vercel/Render redeploys needed.
 2. **Option B — External Release URL**:
    Set `NEXT_PUBLIC_APK_DOWNLOAD_URL` (e.g. an EAS or GitHub Release `.apk` URL), `NEXT_PUBLIC_APK_VERSION`, and `NEXT_PUBLIC_APK_SIZE` in `apps/website/.env.local` or Vercel environment variables.
 3. **Option C — Local Dev Override**:

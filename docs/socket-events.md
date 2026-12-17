@@ -23,3 +23,7 @@ Defined in `SOCKET_EVENTS` (`packages/shared/src/constants/index.ts`). Connectio
 - `call:offer`, `call:answer`, `call:ice-candidate`
 - `call:escalated` (notifies P2P participants to transition into LiveKit SFU room)
 - `call:participant:invited` (notifies newly invited friend to join LiveKit SFU room)
+
+## Notifications & App Updates (OTA)
+- `notification:new`, `notification:read`, `notification:deleted`
+- `app:update_available` (broadcasts published `AppReleaseInfo` so running Android clients detect updates immediately)

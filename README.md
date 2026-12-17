@@ -73,7 +73,7 @@ messenger/
 │   ├── admin/                   # Next.js 15 (App Router) Admin & Operations Console (port 3001)
 │   ├── website/                 # Next.js 15 (App Router) Product Website & Android APK Download Hub (port 3002)
 │   │   ├── src/
-│   │   │   ├── app/             # Overview, Users, Chats/Groups, Calls, Media, Devices, Live Debug Logs, Audit, Admins/RBAC, Settings
+│   │   │   ├── app/             # Overview, Users, Chats/Groups, Calls, Releases, Media, Devices, Live Debug Logs, Audit, Admins/RBAC, Settings
 │   │   │   ├── components/      # AdminShell (role-gated sidebar & layout)
 │   │   │   ├── context/         # AdminAuthContext
 │   │   │   └── lib/             # api.ts (JWT adminFetch & Socket.IO log stream config)
@@ -89,9 +89,10 @@ messenger/
 │   │   ├── .env.local-dev       # Local backend target preset
 │   │   └── vite.config.ts       # Local dev server & /api, /socket.io, /uploads, /metrics proxy
 │   └── mobile/                  # React Native / Expo mobile client (synced to zookd-messenger-mobile)
-│       ├── app/                 # (auth)/login.tsx, otp.tsx, (tabs)/index,friends,archived,settings, chat/[id], call/[id], group/new
-│       ├── components/          # BrandLogo.tsx
-│       ├── lib/                 # firebase.ts, e2eeMobile.ts (MobileE2eeManager + expo-secure-store)
+│       ├── app/                 # (auth)/login.tsx, otp.tsx, (tabs)/index,friends,calls,archived,settings, chat/[id], call/[id], notifications, group/new
+│       ├── components/          # BrandLogo.tsx, MiniCallCard.tsx, CustomDialog.tsx, etc.
+│       ├── lib/                 # firebase.ts, e2eeMobile.ts, app-updater.tsx, notifications.ts, call-manager.tsx
+│       ├── plugins/             # withApkUpdater.js (Android FileProvider, REQUEST_INSTALL_PACKAGES, ApkUpdaterModule)
 │       ├── metro.config.js      # Monorepo workspace resolution for Metro bundler
 │       └── app.json
 ├── backend/                     # Node.js / Express / Socket.IO API
@@ -110,6 +111,8 @@ messenger/
 │   │   │   ├── groups/          # Group chat management (friends-only membership)
 │   │   │   ├── archive/         # Participant-specific archiving
 │   │   │   ├── calls/           # 1-on-1 P2P signaling, LiveKit SFU group calls, P2P->SFU escalation, ICE config
+│   │   │   ├── releases/        # F-Droid OTA APK metadata, versionCode update checks, history & signed Neon redirects
+│   │   │   ├── notifications/   # Multi-device push dispatch, preferences, delivery logs & APP_UPDATE broadcasts
 │   │   │   ├── account-deletion/# MASTER PERMANENT ACCOUNT DELETION ORCHESTRATOR + socket eviction
 │   │   │   └── media/           # Local & presigned S3/MinIO/R2 upload/download (<= 50 MB)
 │   │   ├── services/            # seed.service.ts, log-buffer.service.ts, sms.service.ts, storage.service.ts, redis.service.ts, metrics.service.ts, queue.service.ts
@@ -117,11 +120,11 @@ messenger/
 │   │   ├── app.ts               # Express app, dynamic CORS (.vercel.app + localhost), Swagger (/api-docs), Prometheus (/metrics)
 │   │   └── server.ts            # HTTP + Socket.IO entrypoint (auto-seeds demo accounts, graceful shutdown)
 │   ├── prisma/
-│   │   ├── schema.prisma        # PostgreSQL relational schema (users, devices, E2EE envelopes, reactions, stars, media, calls)
+│   │   ├── schema.prisma        # PostgreSQL relational schema (users, devices, E2EE envelopes, reactions, stars, media, calls, notifications, app_releases)
 │   │   └── seed.ts              # CLI seed script with 5 test users & friendships
 │   ├── scripts/
 │   │   └── ensure-prisma-client.mjs # Windows-safe Prisma client build guard
-│   └── tests/                   # 9 Vitest files (37 tests) + full-backend-audit.ts + modernized-e2e-audit.ts
+│   └── tests/                   # 14 Vitest files (67 tests) + full-backend-audit.ts + modernized-e2e-audit.ts
 ├── packages/
 │   ├── shared/                  # Shared Zod schemas, constants, types, and `@noble/*` E2EE crypto engine (src/crypto/e2ee.ts)
 │   └── api-client/              # Universal REST API & Socket.IO client SDK (unwraps server error messages)
@@ -133,6 +136,7 @@ messenger/
 ├── scripts/
 │   ├── dev.sh / dev.ps1         # Cross-platform full-stack launchers (Linux/macOS & Windows 10)
 │   ├── ensure-db.sh / .ps1      # Auto-starts local PostgreSQL on port 5433 (UTF-8) or Docker fallback
+│   ├── upload-apk-to-neon.mjs   # 8 MB chunked Neon Object Storage APK uploader + AppRelease & APP_UPDATE DB sync
 │   └── generate_user_guide_pdf.py # Generates docs/USER_GUIDE.pdf
 └── docs/                        # Complete architecture, E2EE, calling, deployment & user documentation
 ```
@@ -309,6 +313,8 @@ Verified suites cover:
 - SMS service providers & E.164 normalization (`sms-service.test.ts`)
 - Real-time Socket.IO broadcasts, typing status & idempotency (`realtime-socket.test.ts`)
 - Master Account Deletion cascade & zero-PII audit record (`account-deletion.test.ts`)
+- Notifications, preferences, delivery telemetry & authoritative call sync (`notifications-and-call-sync.test.ts`)
+- F-Droid style Android OTA releases, Neon check/publish & `APP_UPDATE` dispatch (`releases-ota.test.ts`)
 - Live HTTP/WebSocket integration & account-eviction audits (`full-backend-audit.ts`, `modernized-e2e-audit.ts`)
 
 ---
