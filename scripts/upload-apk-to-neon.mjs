@@ -136,7 +136,7 @@ async function computeSha256(filePath) {
 }
 
 async function uploadMultipartToKey(s3, key, filePath, size, sha256) {
-  const partSize = 16 * 1024 * 1024; // 16 MB parts
+  const partSize = 8 * 1024 * 1024; // 8 MB parts for resilient retries
   if (size <= partSize) {
     const body = fs.readFileSync(filePath);
     await s3.send(
@@ -181,7 +181,7 @@ async function uploadMultipartToKey(s3, key, filePath, size, sha256) {
       fs.readSync(fd, buffer, 0, chunkLen, start);
 
       let etag;
-      for (let attempt = 1; attempt <= 3; attempt++) {
+      for (let attempt = 1; attempt <= 5; attempt++) {
         try {
           const res = await s3.send(
             new UploadPartCommand({
@@ -191,12 +191,13 @@ async function uploadMultipartToKey(s3, key, filePath, size, sha256) {
               PartNumber: partNumber,
               Body: buffer,
               ContentLength: chunkLen,
-            })
+            }),
+            { abortSignal: AbortSignal.timeout(75000) }
           );
           etag = res.ETag;
           break;
         } catch (err) {
-          if (attempt === 3) throw err;
+          if (attempt === 5) throw err;
           console.log(`⚠️ Retrying part ${partNumber}/${totalParts} (attempt ${attempt + 1})...`);
         }
       }
