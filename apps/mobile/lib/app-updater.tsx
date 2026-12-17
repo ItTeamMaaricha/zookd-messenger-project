@@ -14,12 +14,44 @@ import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import {
   AppReleaseInfo,
+  AppUpdateCheckResult,
   NotificationType,
   SOCKET_EVENTS,
   User,
 } from '@messenger/shared';
-import { apiClient, socketManager } from './app-services';
+import { RESOLVED_API_URL, socketManager } from './app-services';
 import { showAlert } from './alert';
+
+const HOSTED_FALLBACK_API_URL = 'https://zookd-messenger-api.onrender.com/api/v1';
+
+function isLocalUrl(url: string): boolean {
+  return /localhost|127\.0\.0\.1|10\.0\.2\.2/i.test(url);
+}
+
+async function fetchJsonWithTimeout<T>(url: string, timeoutMs = 25000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      throw new Error(`Unexpected response from server (HTTP ${res.status})`);
+    }
+    if (!res.ok) {
+      throw new Error(json?.message || `Server returned HTTP ${res.status}`);
+    }
+    return json as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 function askPermissionConfirm(
   title: string,
@@ -96,7 +128,8 @@ const AppUpdaterContext = createContext<AppUpdaterContextValue | undefined>(unde
 async function getStoredNotifiedCode(): Promise<number> {
   try {
     if (Platform.OS === 'web') {
-      const val = typeof localStorage !== 'undefined' ? localStorage.getItem(NOTIFIED_VERSION_KEY) : null;
+      const val =
+        typeof localStorage !== 'undefined' ? localStorage.getItem(NOTIFIED_VERSION_KEY) : null;
       return val ? Number(val) : 0;
     }
     const val = await SecureStore.getItemAsync(NOTIFIED_VERSION_KEY);
@@ -142,6 +175,8 @@ export const AppUpdateProvider: React.FC<{
   const downloadResumableRef = useRef<FileSystem.DownloadResumable | null>(null);
   const lastCheckTimestampRef = useRef<number>(0);
   const checkingRef = useRef<boolean>(false);
+  const hasInitialCheckRef = useRef<boolean>(false);
+  const activeApiBaseRef = useRef<string>(RESOLVED_API_URL.replace(/\/+$/, ''));
 
   const readInstalledVersion = useCallback(async (): Promise<InstalledAndroidVersion> => {
     if (apkUpdaterNative && Platform.OS === 'android') {
@@ -196,53 +231,103 @@ export const AppUpdateProvider: React.FC<{
     []
   );
 
+  const queryReleasesEndpoint = useCallback(
+    async (currentVersionCode: number): Promise<{
+      baseUsed: string;
+      checkRes: { success: boolean; data?: AppUpdateCheckResult; message?: string };
+      historyRes: { success: boolean; data?: AppReleaseInfo[] } | null;
+    }> => {
+      const primaryBase = RESOLVED_API_URL.replace(/\/+$/, '');
+      const candidates = [primaryBase];
+      if (isLocalUrl(primaryBase)) {
+        candidates.push(HOSTED_FALLBACK_API_URL);
+      }
+
+      let lastErr: any = null;
+      for (const base of candidates) {
+        for (let attempt = 1; attempt <= 2; attempt++) {
+          try {
+            const timeoutMs = isLocalUrl(base) ? 6000 : 50000;
+            const [checkRes, historyRes] = await Promise.all([
+              fetchJsonWithTimeout<{ success: boolean; data?: AppUpdateCheckResult; message?: string }>(
+                `${base}/releases/apk/check?versionCode=${encodeURIComponent(String(currentVersionCode))}`,
+                timeoutMs
+              ),
+              fetchJsonWithTimeout<{ success: boolean; data?: AppReleaseInfo[] }>(
+                `${base}/releases/apk/history?limit=15`,
+                timeoutMs
+              ).catch(() => null),
+            ]);
+            return { baseUsed: base, checkRes, historyRes };
+          } catch (err: any) {
+            lastErr = err;
+            // Do not wait long before falling back away from unreachable local backend
+            if (isLocalUrl(base)) break;
+            if (attempt < 2) {
+              await new Promise((r) => setTimeout(r, 1200));
+            }
+          }
+        }
+      }
+      throw lastErr || new Error('Unable to reach update server');
+    },
+    []
+  );
+
   const checkForUpdates = useCallback(
     async (options?: { manual?: boolean }) => {
       if (checkingRef.current) return;
       checkingRef.current = true;
       setErrorMessage(null);
-      if (options?.manual || status === 'idle') {
-        setStatus('checking');
-      }
+      setStatus('checking');
 
       try {
         const current = await readInstalledVersion();
-        const [checkRes, historyRes] = await Promise.all([
-          apiClient.checkAndroidUpdate(current.versionCode),
-          apiClient.getAndroidReleaseHistory(15).catch(() => null),
-        ]);
+        const { baseUsed, checkRes, historyRes } = await queryReleasesEndpoint(current.versionCode);
+        activeApiBaseRef.current = baseUsed;
 
-        if (checkRes.success && checkRes.data) {
-          const { updateAvailable: hasUpdate, isMandatory: mandatory, latestRelease: latest } =
-            checkRes.data;
-          setLatestRelease(latest);
-          setUpdateAvailable(Boolean(hasUpdate));
-          setIsMandatory(Boolean(mandatory));
-          setLastCheckedAt(new Date().toISOString());
-          lastCheckTimestampRef.current = Date.now();
+        if (!checkRes?.success || !checkRes.data) {
+          throw new Error(checkRes?.message || 'Unable to inspect release metadata');
+        }
 
-          if (hasUpdate && latest) {
-            void notifyIfNewer(latest, current.versionCode);
-          }
+        const {
+          updateAvailable: hasUpdate,
+          isMandatory: mandatory,
+          latestRelease: latest,
+        } = checkRes.data;
+        setLatestRelease(latest);
+        setUpdateAvailable(Boolean(hasUpdate));
+        setIsMandatory(Boolean(mandatory ?? (hasUpdate && latest?.isMandatory)));
+        setLastCheckedAt(new Date().toISOString());
+        lastCheckTimestampRef.current = Date.now();
+
+        if (hasUpdate && latest) {
+          void notifyIfNewer(latest, current.versionCode);
         }
 
         if (historyRes?.success && Array.isArray(historyRes.data)) {
           setReleaseHistory(historyRes.data);
         }
 
-        setStatus((prev) => (prev === 'checking' ? 'idle' : prev));
+        setStatus('idle');
       } catch (err: any) {
-        const msg = err?.response?.data?.message || err?.message || 'Unable to check for updates';
-        setErrorMessage(msg);
+        const raw = err?.message || 'Network request failed';
+        const friendly =
+          err?.name === 'AbortError'
+            ? 'Update check timed out while waking up the server. Tap Check for Updates to retry.'
+            : /network|fetch|connect/i.test(raw)
+              ? 'Could not reach the update server. Check your internet connection and tap Check for Updates.'
+              : raw;
+        setErrorMessage(friendly);
         setStatus('error');
         if (options?.manual) {
-          showAlert('Update Check Failed', msg);
+          showAlert('Update Check Failed', friendly);
         }
       } finally {
         checkingRef.current = false;
       }
     },
-    [notifyIfNewer, readInstalledVersion, status]
+    [notifyIfNewer, queryReleasesEndpoint, readInstalledVersion]
   );
 
   const installDownloadedApk = useCallback(async () => {
@@ -341,7 +426,6 @@ export const AppUpdateProvider: React.FC<{
           throw new Error('Device cache directory is unavailable');
         }
 
-        // Remove older cached APKs before downloading
         try {
           const cachedFiles = await FileSystem.readDirectoryAsync(cacheDir);
           for (const fname of cachedFiles) {
@@ -352,16 +436,22 @@ export const AppUpdateProvider: React.FC<{
         } catch {}
 
         // Refresh presigned URL right before downloading
-        let downloadUrl = release.downloadUrl;
+        let downloadUrl = release.downloadUrl || '';
         try {
-          const fresh = await apiClient.checkAndroidUpdate(installedVersion.versionCode);
-          if (fresh.success && fresh.data?.latestRelease?.downloadUrl) {
-            downloadUrl = fresh.data.latestRelease.downloadUrl;
+          const { baseUsed, checkRes } = await queryReleasesEndpoint(installedVersion.versionCode);
+          activeApiBaseRef.current = baseUsed;
+          if (checkRes.success && checkRes.data?.latestRelease?.downloadUrl) {
+            downloadUrl = checkRes.data.latestRelease.downloadUrl;
           }
         } catch {}
 
         if (!downloadUrl) {
           throw new Error('Download URL is missing for this release.');
+        }
+
+        if (downloadUrl.startsWith('/')) {
+          const rootOrigin = activeApiBaseRef.current.replace(/\/api\/v1\/?$/, '');
+          downloadUrl = `${rootOrigin}${downloadUrl}`;
         }
 
         const localUri = `${cacheDir}zookd-update-v${release.versionCode}.apk`;
@@ -424,13 +514,16 @@ export const AppUpdateProvider: React.FC<{
         showAlert('Update Failed', msg);
       }
     },
-    [checkForUpdates, installedVersion.versionCode, isAndroid, latestRelease]
+    [checkForUpdates, installedVersion.versionCode, isAndroid, latestRelease, queryReleasesEndpoint]
   );
 
-  // Initial check + periodic foreground check
+  // Run initial check exactly once on mount + throttled foreground checks
   useEffect(() => {
-    void readInstalledVersion();
-    void checkForUpdates();
+    if (!hasInitialCheckRef.current) {
+      hasInitialCheckRef.current = true;
+      void readInstalledVersion();
+      void checkForUpdates();
+    }
 
     const sub = AppState.addEventListener('change', (nextState) => {
       if (nextState === 'active') {
@@ -450,6 +543,7 @@ export const AppUpdateProvider: React.FC<{
       const rel = payload?.release;
       if (!rel || String(rel.platform).toUpperCase() !== 'ANDROID') return;
       setLatestRelease(rel);
+      setErrorMessage(null);
       setLastCheckedAt(new Date().toISOString());
       setReleaseHistory((prev) => {
         const filtered = prev.filter((item) => item.versionCode !== rel.versionCode);

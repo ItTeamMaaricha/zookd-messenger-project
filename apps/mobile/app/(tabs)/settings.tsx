@@ -11,6 +11,7 @@ import {
   BackHandler,
   Image,
   Platform,
+  ActivityIndicator,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -143,6 +144,12 @@ export default function SettingsScreen() {
       setActivePage(requestedPage);
     }
   }, [params?.page]);
+
+  useEffect(() => {
+    if (activePage === 'updates' && !lastCheckedAt && updateStatus === 'idle') {
+      void checkForUpdates();
+    }
+  }, [activePage, checkForUpdates, lastCheckedAt, updateStatus]);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [deletionOtp, setDeletionOtp] = useState('');
   const [confirmPhrase, setConfirmPhrase] = useState('');
@@ -1171,12 +1178,22 @@ export default function SettingsScreen() {
                       marginTop: 2,
                     }}
                   >
-                    {latestRelease ? `v${latestRelease.versionName}` : '—'}
+                    {latestRelease
+                      ? `v${latestRelease.versionName}`
+                      : updateStatus === 'checking'
+                        ? 'Checking...'
+                        : updateStatus === 'error'
+                          ? 'Offline'
+                          : '—'}
                   </Text>
                   <Text style={{ color: palette.textSecondary, fontSize: 11, marginTop: 2 }}>
                     {latestRelease
                       ? `Build ${latestRelease.versionCode} • ${latestRelease.fileSizeLabel}`
-                      : 'Not published'}
+                      : updateStatus === 'checking'
+                        ? 'Querying Neon releases...'
+                        : updateStatus === 'error'
+                          ? 'Tap Check for Updates'
+                          : 'Not published'}
                   </Text>
                 </View>
               </View>
@@ -1289,7 +1306,11 @@ export default function SettingsScreen() {
                   disabled={updateStatus === 'checking' || updateStatus === 'downloading'}
                   onPress={() => void checkForUpdates({ manual: true })}
                 >
-                  <RefreshCw color={palette.textPrimary} size={15} />
+                  {updateStatus === 'checking' ? (
+                    <ActivityIndicator size="small" color={palette.primaryColor.primary} />
+                  ) : (
+                    <RefreshCw color={palette.textPrimary} size={15} />
+                  )}
                   <Text style={styles.modeBtnText}>
                     {updateStatus === 'checking' ? 'Checking...' : 'Check for Updates'}
                   </Text>
