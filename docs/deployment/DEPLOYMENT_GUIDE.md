@@ -134,16 +134,16 @@ Once deployed (e.g. `https://zookd-messenger-api.onrender.com`):
 
 ## 6. Step 5 — Deploy Mobile App (`apps/mobile` via Expo EAS)
 
-> **Important**: Expo Go supports messaging but not native WebRTC calling. Install an EAS Development / Production Build for native audio calls and native push notifications. The app currently uses standard Expo notifications; it does not implement CallKit/PushKit or Android Telecom full-screen call integration.
+> **Important**: Expo Go does not include native WebRTC calling or the Android CallStyle notification service. Install an EAS Development / Production Build (or a locally prebuilt native build) for Android FCM incoming-call UI and native audio calls.
 
 1. Set `apps/mobile/.env` (or configure EAS `env` in `eas.json`):
    ```env
    EXPO_PUBLIC_API_URL=https://<your-backend-domain>/api/v1
    EXPO_PUBLIC_SOCKET_URL=https://<your-backend-domain>
-   EXPO_PUBLIC_EAS_PROJECT_ID=<your-eas-project-uuid>
    ```
-   Set `EXPO_PUBLIC_EAS_PROJECT_ID` in the EAS build profile environment (or `EAS_PROJECT_ID`) so `expo-notifications` can register Expo push tokens. Configure the EAS project's Android/iOS push credentials and set backend `EXPO_ACCESS_TOKEN` when using authenticated Expo push delivery. Without these provider credentials, permission prompts alone do not enable remote incoming-call alerts.
-2. Build & submit with EAS CLI:
+   Android uses the FCM project in `apps/mobile/google-services.json` and does not require an Expo project ID for push registration. Add a Google Firebase service-account JSON with Firebase Cloud Messaging send access to the backend secret `FCM_SERVICE_ACCOUNT_JSON` (for example, in Render environment settings); do not put it in the mobile app or commit it. The Android app must be rebuilt after native plugin/config changes. For iOS, configure EAS project ID, APNs credentials, and backend `EXPO_ACCESS_TOKEN` for Expo push delivery. Permission prompts alone do not provide remote push credentials.
+2. On Android 13+, grant notification permission. On Android 14+, enable Zookd Messenger full-screen notifications in system settings if you want the lock-screen incoming-call screen; CallStyle alert actions remain available when Android restricts full-screen launch. A force-stopped app cannot receive pushes until manually reopened.
+3. Build & submit with EAS CLI:
    ```bash
    cd apps/mobile
    npx eas-cli login

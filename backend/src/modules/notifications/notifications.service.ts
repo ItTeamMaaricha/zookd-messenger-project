@@ -1,3 +1,4 @@
+import { createSign } from 'node:crypto';
 import { prisma } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
 import { logger } from '../../services/metrics.service.js';
@@ -31,6 +32,67 @@ export interface CreateNotificationInput {
   skipPersist?: boolean;
 }
 
+export interface PushDispatchParams {
+  notificationId: string | null;
+  recipientId: string;
+  title: string;
+  body: string;
+  data: Record<string, any>;
+  channelId: string;
+  categoryId?: string;
+  priority: 'high' | 'normal';
+  sound: boolean;
+  vibrate: boolean;
+  silent?: boolean;
+}
+
+function toFcmData(data: Record<string, any>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(data)
+      .filter(([, value]) => value !== undefined && value !== null)
+      .map(([key, value]) => [
+        key,
+        typeof value === 'string' ? value : typeof value === 'object' ? JSON.stringify(value) : String(value),
+      ])
+  );
+}
+
+export function buildFcmV1Message(token: string, params: PushDispatchParams) {
+  const type = String(params.data.type || '');
+  const isIncomingCall =
+    type === NotificationType.CALL_INCOMING || type === NotificationType.CALL_GROUP_INVITE;
+  const isSilent = params.silent === true;
+  const data = toFcmData({
+    ...params.data,
+    ...(!isSilent ? { title: params.title, body: params.body, channelId: params.channelId } : {}),
+  });
+  const android: Record<string, any> = {
+    priority: params.priority === 'high' ? 'HIGH' : 'NORMAL',
+    ttl: isIncomingCall ? '60s' : '86400s',
+  };
+
+  if (isIncomingCall) {
+    const callId = String(params.data.callId || '');
+    android.collapseKey = `zookd-call-${callId}`;
+  } else if (!isSilent) {
+    android.notification = {
+      channelId: params.channelId,
+      sound: params.sound ? 'default' : undefined,
+    };
+  }
+
+  return {
+    message: {
+      token,
+      data,
+      android,
+      ...(!isIncomingCall && !isSilent
+        ? { notification: { title: params.title, body: params.body } }
+        : {}),
+    },
+  };
+}
+
 const DEFAULT_CATEGORIES: NotificationCategory[] = [
   NotificationCategory.ALL,
   NotificationCategory.MESSAGES,
@@ -53,6 +115,7 @@ const DEFAULT_PREFERENCE_BASE = {
 export class NotificationsService {
   private prefCache = new Map<string, { expiresAt: number; items: NotificationPreferenceItem[] }>();
   private readonly PREF_CACHE_TTL_MS = 30_000;
+  private fcmAccessToken: { value: string; expiresAt: number } | null = null;
 
   async registerPushToken(
     userId: string,
@@ -376,13 +439,24 @@ export class NotificationsService {
 
     if (policy.pushAllowed) {
       const pushText = this.buildPushText(input, policy);
+      const pushData = { ...(input.data || {}) };
+      const isCallNotification =
+        input.type === NotificationType.CALL_INCOMING ||
+        input.type === NotificationType.CALL_GROUP_INVITE;
+      if (isCallNotification && (!policy.showPreview || policy.lockScreenPrivacy !== 'SHOW_ALL')) {
+        delete pushData.callerName;
+        delete pushData.callerAvatarUrl;
+        delete pushData.callerId;
+        delete pushData.inviterName;
+        delete pushData.inviterId;
+      }
       void this.dispatchPushToDevices({
         notificationId: formatted?.id || null,
         recipientId: input.recipientId,
         title: pushText.title,
         body: pushText.body,
         data: {
-          ...(input.data || {}),
+          ...pushData,
           notificationId: formatted?.id,
           type: input.type,
           category: input.category,
@@ -418,15 +492,17 @@ export class NotificationsService {
     }
 
     if (policy.lockScreenPrivacy === 'HIDE_CONTENT' || !policy.showPreview) {
-      const fallbackBody =
+      const isCall =
         input.type === NotificationType.CALL_INCOMING ||
-        input.type === NotificationType.CALL_GROUP_INVITE
+        input.type === NotificationType.CALL_GROUP_INVITE;
+      const fallbackBody =
+        isCall
           ? 'Incoming voice call'
           : input.category === NotificationCategory.MESSAGES
             ? 'New message'
             : 'Open Zookd to view';
       return {
-        title: input.title,
+        title: isCall ? 'Zookd Messenger' : input.title,
         body: fallbackBody,
       };
     }
@@ -454,19 +530,7 @@ export class NotificationsService {
     return 'security_system';
   }
 
-  async dispatchPushToDevices(params: {
-    notificationId: string | null;
-    recipientId: string;
-    title: string;
-    body: string;
-    data: Record<string, any>;
-    channelId: string;
-    categoryId?: string;
-    priority: 'high' | 'normal';
-    sound: boolean;
-    vibrate: boolean;
-    silent?: boolean;
-  }): Promise<void> {
+  async dispatchPushToDevices(params: PushDispatchParams): Promise<void> {
     const tokens = await prisma.pushToken.findMany({
       where: { userId: params.recipientId, isActive: true },
     });
@@ -488,8 +552,30 @@ export class NotificationsService {
     const fcmTokens = tokens.filter(
       (t) => t.notificationProvider === 'fcm' || t.platform === 'fcm'
     );
-    if (fcmTokens.length > 0 && env.FCM_SERVER_KEY) {
-      await this.sendFcmLegacy(fcmTokens, params);
+    if (fcmTokens.length > 0) {
+      if (!env.FCM_SERVICE_ACCOUNT_JSON) {
+        logger.warn(
+          { tokenCount: fcmTokens.length },
+          'FCM push delivery skipped: FCM_SERVICE_ACCOUNT_JSON is not configured'
+        );
+        await prisma.notificationDeliveryLog
+          .createMany({
+            data: fcmTokens.map((tok) => ({
+              notificationId: params.notificationId,
+              pushTokenId: tok.id,
+              userId: tok.userId,
+              deviceId: tok.deviceId,
+              provider: 'fcm',
+              status: 'FAILED',
+              providerResponse: { error: 'FCM_SERVICE_ACCOUNT_JSON is not configured' },
+              attempts: 0,
+              lastAttemptAt: new Date(),
+            })),
+          })
+          .catch(() => {});
+        return;
+      }
+      await this.sendFcmV1(fcmTokens, params);
     }
   }
 
@@ -606,43 +692,129 @@ export class NotificationsService {
     }
   }
 
-  private async sendFcmLegacy(
-    tokens: Array<{ id: string; token: string; deviceId: string | null; userId: string }>,
-    params: {
-      notificationId: string | null;
-      title: string;
-      body: string;
-      data: Record<string, any>;
-      channelId: string;
-      priority: 'high' | 'normal';
-      sound: boolean;
-      silent?: boolean;
+  private async getFcmAccessToken(): Promise<{ accessToken: string; projectId: string }> {
+    let serviceAccount: {
+      client_email?: string;
+      private_key?: string;
+      project_id?: string;
+    };
+    try {
+      serviceAccount = JSON.parse(env.FCM_SERVICE_ACCOUNT_JSON || '');
+    } catch {
+      throw new Error('FCM_SERVICE_ACCOUNT_JSON must contain a valid service-account JSON object');
     }
+
+    if (!serviceAccount.client_email || !serviceAccount.private_key) {
+      throw new Error('FCM service account JSON is missing client_email or private_key');
+    }
+    const projectId = serviceAccount.project_id || env.FIREBASE_PROJECT_ID;
+    if (!projectId) {
+      throw new Error('FCM service account project_id is required');
+    }
+
+    if (this.fcmAccessToken && this.fcmAccessToken.expiresAt > Date.now() + 60_000) {
+      return { accessToken: this.fcmAccessToken.value, projectId };
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const encode = (value: string) => Buffer.from(value).toString('base64url');
+    const unsignedAssertion = [
+      encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })),
+      encode(
+        JSON.stringify({
+          iss: serviceAccount.client_email,
+          scope: 'https://www.googleapis.com/auth/firebase.messaging',
+          aud: 'https://oauth2.googleapis.com/token',
+          iat: now,
+          exp: now + 3600,
+        })
+      ),
+    ].join('.');
+    const signer = createSign('RSA-SHA256');
+    signer.update(unsignedAssertion);
+    const assertion = `${unsignedAssertion}.${signer.sign(serviceAccount.private_key, 'base64url')}`;
+    const response = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion,
+      }),
+    });
+    const json = (await response.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+    };
+    if (!response.ok || !json.access_token) {
+      throw new Error(`Google OAuth token request failed with HTTP ${response.status}`);
+    }
+    this.fcmAccessToken = {
+      value: json.access_token,
+      expiresAt: Date.now() + Number(json.expires_in || 3600) * 1000,
+    };
+    return { accessToken: json.access_token, projectId };
+  }
+
+  private async sendFcmV1(
+    tokens: Array<{ id: string; token: string; deviceId: string | null; userId: string }>,
+    params: PushDispatchParams
   ): Promise<void> {
     try {
-      const res = await fetch('https://fcm.googleapis.com/fcm/send', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `key=${env.FCM_SERVER_KEY}`,
-        },
-        body: JSON.stringify({
-          registration_ids: tokens.map((t) => t.token),
-          priority: 'high',
-          ...(params.silent
-            ? { content_available: true }
-            : {
-                notification: {
-                  title: params.title,
-                  body: params.body,
-                  sound: params.sound ? 'default' : undefined,
-                  android_channel_id: params.channelId,
-                },
-              }),
-          data: params.data,
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
+      const { accessToken, projectId } = await this.getFcmAccessToken();
+      const responses = await Promise.all(
+        tokens.map(async (tok) => {
+          const response = await fetch(
+            `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${accessToken}`,
+              },
+              body: JSON.stringify(buildFcmV1Message(tok.token, params)),
+            }
+          );
+          const json = await response.json().catch(() => ({}));
+          const errorStatus = (json as { error?: { status?: string } })?.error?.status;
+          if (errorStatus === 'UNREGISTERED' || errorStatus === 'NOT_FOUND') {
+            await prisma.pushToken.update({
+              where: { id: tok.id },
+              data: { isActive: false },
+            });
+          }
+          return {
+            tok,
+            status: response.ok ? 'SENT' : 'FAILED',
+            response: json,
+            httpStatus: response.status,
+          };
+        })
+      );
+      await prisma.notificationDeliveryLog
+        .createMany({
+          data: responses.map(({ tok, status, response }) => ({
+            notificationId: params.notificationId,
+            pushTokenId: tok.id,
+            userId: tok.userId,
+            deviceId: tok.deviceId,
+            provider: 'fcm',
+            status,
+            providerResponse: response,
+            attempts: 1,
+            lastAttemptAt: new Date(),
+          })),
+        })
+        .catch(() => {});
+      for (const result of responses) {
+        if (result.status === 'FAILED') {
+          logger.warn(
+            { httpStatus: result.httpStatus, errorStatus: (result.response as any)?.error?.status },
+            'FCM v1 push delivery failed'
+          );
+        }
+      }
+    } catch (err: any) {
+      logger.warn({ err: err.message }, 'FCM v1 push dispatch failed');
       await prisma.notificationDeliveryLog
         .createMany({
           data: tokens.map((tok) => ({
@@ -651,15 +823,13 @@ export class NotificationsService {
             userId: tok.userId,
             deviceId: tok.deviceId,
             provider: 'fcm',
-            status: res.ok ? 'SENT' : 'FAILED',
-            providerResponse: json,
+            status: 'FAILED',
+            providerResponse: { error: err.message },
             attempts: 1,
             lastAttemptAt: new Date(),
           })),
         })
         .catch(() => {});
-    } catch (err: any) {
-      logger.warn({ err: err.message }, 'FCM push dispatch warning');
     }
   }
 

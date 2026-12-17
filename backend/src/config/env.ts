@@ -105,6 +105,7 @@ const envSchema = z.object({
 
   // Push Notifications & Observability
   EXPO_ACCESS_TOKEN: z.string().optional(),
+  FCM_SERVICE_ACCOUNT_JSON: z.string().optional(),
   FCM_SERVER_KEY: z.string().optional(),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace']).default('info'),
   METRICS_ENABLED: booleanEnv(true),

@@ -54,6 +54,7 @@ export interface ActiveManagedCall {
 
 export interface EnsureCallParams {
   callId: string;
+  callSessionId?: string;
   recipientId?: string;
   name?: string;
   avatarUrl?: string | null;
@@ -177,6 +178,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         Vibration.vibrate([0, 450, 300, 450], true);
       } catch {}
       if (Platform.OS === 'web') return;
+      if (Platform.OS === 'android') return;
       if (AppState.currentState === 'active') return;
       try {
         const perm = await Notifications.getPermissionsAsync();
@@ -860,6 +862,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
       const nextInvite: IncomingCallInvite = {
         callId,
+        callSessionId: call.callSessionId,
         callerId: call.callerId,
         callerName: call.caller?.profile?.displayName || call.callerName || 'Friend',
         callerAvatarUrl: call.caller?.profile?.avatarUrl || null,
@@ -1205,6 +1208,16 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       await socketManager.connect().catch(() => {});
 
       if (params.isGroup) {
+        if (direction === 'incoming') {
+          const response = await apiClient
+            .respondToGroupCallInvite(params.callSessionId || callId, 'ACCEPT')
+            .catch((err) => ({ success: false, message: err?.message }));
+          if (!response.success) {
+            terminateCallState(callId);
+            setCallNotice(response.message || 'This group call is no longer available');
+            return;
+          }
+        }
         try {
           await connectToLiveKitRoom(callId);
         } catch (err: any) {
@@ -1368,6 +1381,18 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       const invite = inviteOverride ?? incomingCallRef.current;
       if (!invite) return;
 
+      const response = invite.isGroupInvite
+        ? await apiClient
+            .respondToGroupCallInvite(invite.callSessionId || invite.callId, 'ACCEPT')
+            .catch((err) => ({ success: false, message: err?.message }))
+        : await apiClient
+            .respondToCall(invite.callId, 'ACCEPT')
+            .catch((err) => ({ success: false, message: err?.message }));
+      if (!response.success) {
+        setCallNotice(response.message || 'This call is no longer available');
+        return;
+      }
+
       dismissIncomingOsAlert();
       setIncomingCall(null);
 
@@ -1389,6 +1414,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       activeCallRef.current = preActive;
       setActiveCall(preActive);
       setIsMinimized(false);
+      if (invite.isGroupInvite) {
+        connectToLiveKitRoom(invite.callSessionId || invite.callId).catch((err) => {
+          setCallNotice(err?.message || 'Unable to join group call');
+        });
+      }
 
       routerRef.current.push({
         pathname: '/call/[id]',

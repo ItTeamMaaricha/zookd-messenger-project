@@ -174,21 +174,6 @@ export const PushNotificationService = {
         Constants?.easConfig?.projectId ||
         undefined;
 
-      if (projectId) {
-        try {
-          const expoRes = await Notifications.getExpoPushTokenAsync({ projectId });
-          if (expoRes?.data) {
-            await apiClient.registerPushToken(expoRes.data, 'expo', {
-              deviceId,
-              deviceName,
-              notificationProvider: 'expo',
-            });
-            registeredPushTokenCache = { token: expoRes.data, deviceId };
-            return expoRes.data;
-          }
-        } catch {}
-      }
-
       if (Device.isDevice && Platform.OS === 'android') {
         try {
           const nativeRes = await Notifications.getDevicePushTokenAsync();
@@ -201,9 +186,31 @@ export const PushNotificationService = {
             registeredPushTokenCache = { token: nativeRes.data, deviceId };
             return nativeRes.data;
           }
-        } catch {}
+          console.warn('Android push registration returned no FCM token');
+        } catch (error) {
+          console.warn('Android FCM token registration failed', error);
+        }
       }
-    } catch {}
+
+      if (projectId) {
+        try {
+          const expoRes = await Notifications.getExpoPushTokenAsync({ projectId });
+          if (expoRes?.data) {
+            await apiClient.registerPushToken(expoRes.data, 'expo', {
+              deviceId,
+              deviceName,
+              notificationProvider: 'expo',
+            });
+            registeredPushTokenCache = { token: expoRes.data, deviceId };
+            return expoRes.data;
+          }
+        } catch (error) {
+          console.warn('Expo push token registration failed', error);
+        }
+      }
+    } catch (error) {
+      console.warn('Push token registration failed', error);
+    }
     return null;
   },
 
@@ -271,6 +278,7 @@ export const NotificationNavigationService = {
         pathname: '/call/[id]',
         params: {
           id: callId,
+          callAction: actionIdentifier === 'ACCEPT' ? 'answer' : 'ring',
           ...(data.callSessionId ? { callSessionId: String(data.callSessionId) } : {}),
           recipientId: callerId,
           name: String(data.callerName || 'Zookd Call'),

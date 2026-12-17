@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { NotificationsService } from '../src/modules/notifications/notifications.service.js';
+import {
+  buildFcmV1Message,
+  NotificationsService,
+} from '../src/modules/notifications/notifications.service.js';
 import { CallsService } from '../src/modules/calls/calls.service.js';
 import { CallStatus, NotificationCategory, NotificationType } from '@messenger/shared';
 import { prisma } from '../src/database/prisma.js';
@@ -151,6 +154,109 @@ describe('Notifications & Authoritative Call Sync Services', () => {
           pushTokenId: 'tok-1',
           status: 'FAILED',
         }),
+      })
+    );
+  });
+
+  it('sends Android incoming calls as high-priority FCM data for native CallStyle rendering', () => {
+    const payload = buildFcmV1Message('fcm-token', {
+      notificationId: 'notif-call',
+      recipientId: 'user-b',
+      title: 'Alice',
+      body: 'Incoming voice call',
+      data: {
+        type: NotificationType.CALL_INCOMING,
+        callId: 'call-1',
+        callerId: 'user-a',
+        callerName: 'Alice',
+      },
+      channelId: 'calls_incoming',
+      priority: 'high',
+      sound: true,
+      vibrate: true,
+    });
+
+    expect(payload.message.notification).toBeUndefined();
+    expect(payload.message.android).toMatchObject({
+      priority: 'HIGH',
+      ttl: '60s',
+      collapseKey: 'zookd-call-call-1',
+    });
+    expect(payload.message.data).toMatchObject({
+      type: NotificationType.CALL_INCOMING,
+      callId: 'call-1',
+      callerName: 'Alice',
+      title: 'Alice',
+      body: 'Incoming voice call',
+    });
+    expect(Object.values(payload.message.data).every((value) => typeof value === 'string')).toBe(true);
+  });
+
+  it('keeps silent call dismiss pushes data-only and notification pushes visible', () => {
+    const dismiss = buildFcmV1Message('fcm-token', {
+      notificationId: null,
+      recipientId: 'user-b',
+      title: '',
+      body: '',
+      data: { type: 'CALL_DISMISS', callId: 'call-1' },
+      channelId: 'calls_incoming',
+      priority: 'high',
+      sound: false,
+      vibrate: false,
+      silent: true,
+    });
+    const message = buildFcmV1Message('fcm-token', {
+      notificationId: 'notif-message',
+      recipientId: 'user-b',
+      title: 'Alice',
+      body: 'New message',
+      data: { type: NotificationType.MESSAGE_DIRECT, messageId: 'message-1' },
+      channelId: 'messages',
+      priority: 'high',
+      sound: true,
+      vibrate: true,
+    });
+
+    expect(dismiss.message.notification).toBeUndefined();
+    expect(dismiss.message.android.notification).toBeUndefined();
+    expect(dismiss.message.android.priority).toBe('HIGH');
+    expect(message.message.notification).toEqual({ title: 'Alice', body: 'New message' });
+    expect(message.message.android.notification?.channelId).toBe('messages');
+  });
+
+  it('hides caller identity in incoming call push payloads when lock-screen previews are private', async () => {
+    vi.spyOn(prisma.notificationPreference, 'findMany').mockResolvedValueOnce([
+      {
+        id: 'pref-calls-private',
+        userId: 'user-b',
+        category: NotificationCategory.CALLS,
+        enabled: true,
+        soundEnabled: true,
+        vibrationEnabled: true,
+        showPreview: true,
+        lockScreenPrivacy: 'HIDE_CONTENT',
+        updatedAt: new Date(),
+      } as any,
+    ]);
+    const dispatchSpy = vi
+      .spyOn(notificationsService, 'dispatchPushToDevices')
+      .mockResolvedValueOnce();
+
+    await notificationsService.createAndDispatch({
+      recipientId: 'user-b',
+      type: NotificationType.CALL_INCOMING,
+      category: NotificationCategory.CALLS,
+      title: 'Alice',
+      body: 'Incoming voice call',
+      data: { callId: 'call-1', callerId: 'user-a', callerName: 'Alice' },
+      skipPersist: true,
+    });
+
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Zookd Messenger',
+        body: 'Incoming voice call',
+        data: expect.not.objectContaining({ callerName: 'Alice', callerId: 'user-a' }),
       })
     );
   });

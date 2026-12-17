@@ -16,6 +16,7 @@ import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   PhoneOff,
+  Phone,
   Mic,
   MicOff,
   Volume2,
@@ -38,7 +39,18 @@ function resolveAvatar(avatarUrl?: string | null): string | null {
 }
 
 export default function CallScreen() {
-  const { id, recipientId, name, avatarUrl, conversationId, isGroup, direction, e2eeKeySalt } =
+  const {
+    id,
+    recipientId,
+    name,
+    avatarUrl,
+    conversationId,
+    isGroup,
+    direction,
+    e2eeKeySalt,
+    callSessionId,
+    callAction,
+  } =
     useLocalSearchParams<{
       id: string;
       recipientId?: string;
@@ -48,6 +60,8 @@ export default function CallScreen() {
       isGroup?: string;
       direction?: string;
       e2eeKeySalt?: string;
+      callSessionId?: string;
+      callAction?: string;
     }>();
 
   const router = useRouter();
@@ -86,7 +100,8 @@ export default function CallScreen() {
   const allowExitRef = useRef(false);
   const sawActiveForIdRef = useRef(false);
   const hasNavigatedOutRef = useRef(false);
-  const initializedCallIdRef = useRef<string | null>(null);
+  const initializedCallActionRef = useRef<string | null>(null);
+  const incomingStartedRef = useRef(false);
   const activeCallRef = useRef(activeCall);
   activeCallRef.current = activeCall;
   const isMinimizedRef = useRef(isMinimized);
@@ -129,14 +144,88 @@ export default function CallScreen() {
     };
   }, [setCallScreenVisible]);
 
+  const incomingInvite = useMemo(
+    () => ({
+      callId: id,
+      callSessionId: callSessionId || id,
+      callerId: recipientId || '',
+      callerName: name || (isGroup === 'true' ? 'Group Audio Call' : 'Friend'),
+      callerAvatarUrl: avatarUrl || null,
+      conversationId: conversationId || null,
+      isGroupInvite: isGroup === 'true',
+      e2eeKeySalt: e2eeKeySalt || undefined,
+    }),
+    [id, callSessionId, recipientId, name, avatarUrl, conversationId, isGroup, e2eeKeySalt]
+  );
+  const incomingRinging =
+    direction === 'incoming' &&
+    callAction !== 'answer' &&
+    callAction !== 'decline' &&
+    activeCall?.callId !== id;
+
+  const startIncomingCall = useCallback(async () => {
+    if (!id || incomingStartedRef.current) return;
+    incomingStartedRef.current = true;
+    await ensureCallFromScreen({
+      callId: id,
+      callSessionId: callSessionId || id,
+      recipientId,
+      name,
+      avatarUrl: avatarUrl || null,
+      conversationId: conversationId || null,
+      isGroup: isGroup === 'true',
+      direction: 'incoming',
+      e2eeKeySalt: e2eeKeySalt || null,
+    });
+  }, [
+    id,
+    callSessionId,
+    recipientId,
+    name,
+    avatarUrl,
+    conversationId,
+    isGroup,
+    e2eeKeySalt,
+    ensureCallFromScreen,
+  ]);
+
+  const declineIncomingCall = useCallback(async () => {
+    if (!id) return;
+    try {
+      const response = incomingInvite.isGroupInvite
+        ? await apiClient.respondToGroupCallInvite(incomingInvite.callSessionId || id, 'REJECT')
+        : await apiClient.respondToCall(id, 'REJECT');
+      if (!response.success) {
+        setLocalNotice(response.message || 'Unable to decline this call');
+        return;
+      }
+    } catch (error: any) {
+      setLocalNotice(error?.message || 'Unable to decline this call');
+      return;
+    }
+    navigateOut();
+  }, [id, incomingInvite, navigateOut]);
+
   useEffect(() => {
-    if (!id || initializedCallIdRef.current === id) return;
-    initializedCallIdRef.current = id;
+    if (!id) return;
+    const launchKey = `${id}:${callAction || 'default'}`;
+    if (initializedCallActionRef.current === launchKey) return;
+    initializedCallActionRef.current = launchKey;
     sawActiveForIdRef.current = false;
     hasNavigatedOutRef.current = false;
     allowExitRef.current = false;
+
+    if (direction === 'incoming' && callAction === 'decline') {
+      void declineIncomingCall();
+      return;
+    }
+    if (direction === 'incoming' && callAction !== 'answer' && activeCall?.callId !== id) {
+      return;
+    }
+    incomingStartedRef.current = false;
     void ensureCallFromScreen({
       callId: id,
+      callSessionId: callSessionId || id,
       recipientId,
       name,
       avatarUrl: avatarUrl || null,
@@ -145,7 +234,21 @@ export default function CallScreen() {
       direction: direction === 'incoming' ? 'incoming' : 'outgoing',
       e2eeKeySalt: e2eeKeySalt || null,
     });
-  }, [id, recipientId, name, avatarUrl, conversationId, isGroup, direction, e2eeKeySalt, ensureCallFromScreen]);
+  }, [
+    id,
+    callAction,
+    callSessionId,
+    recipientId,
+    name,
+    avatarUrl,
+    conversationId,
+    isGroup,
+    direction,
+    e2eeKeySalt,
+    activeCall?.callId,
+    declineIncomingCall,
+    ensureCallFromScreen,
+  ]);
 
   // If the remote side ends/cancels/rejects the call while this screen is visible, exit gracefully
   useEffect(() => {
@@ -254,6 +357,56 @@ export default function CallScreen() {
   });
 
   const activeNotice = localNotice || callNotice;
+
+  if (incomingRinging) {
+    return (
+      <View
+        style={[
+          styles.container,
+          {
+            paddingTop: Math.max(insets.top + 12, 48),
+            paddingBottom: Math.max(insets.bottom + 24, 48),
+            justifyContent: 'space-between',
+          },
+        ]}
+      >
+        <View style={styles.topInfo}>
+          <View style={styles.avatarContainer}>
+            {resolvedAvatar ? (
+              <Image source={{ uri: resolvedAvatar }} style={styles.avatarImage} />
+            ) : (
+              <Text style={styles.avatarText}>
+                {displayName[0]?.toUpperCase() || 'U'}
+              </Text>
+            )}
+          </View>
+          <Text style={styles.callingText}>{displayName}</Text>
+          <Text style={styles.statusText}>Incoming audio call</Text>
+          {activeNotice ? <Text style={styles.subText}>{activeNotice}</Text> : null}
+        </View>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 48 }}>
+          <TouchableOpacity
+            style={[styles.endBtn, { backgroundColor: '#ef4444' }]}
+            onPress={() => void declineIncomingCall()}
+            accessibilityRole="button"
+            accessibilityLabel="Decline incoming call"
+          >
+            <PhoneOff color="#ffffff" size={24} />
+            <Text style={styles.endLabel}>Decline</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.endBtn, { backgroundColor: '#00a884' }]}
+            onPress={() => void startIncomingCall()}
+            accessibilityRole="button"
+            accessibilityLabel="Answer incoming call"
+          >
+            <Phone color="#ffffff" size={24} />
+            <Text style={styles.endLabel}>Answer</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(insets.top + 12, 48), paddingBottom: Math.max(insets.bottom + 24, 48) }]}>
