@@ -19,10 +19,12 @@ Defined in `SOCKET_EVENTS` (`packages/shared/src/constants/index.ts`). Connectio
 - `account:deleted` (forces immediate disconnect across active sessions)
 
 ## WebRTC & SFU Call Signaling
-- `call:initiate`, `call:incoming`, `call:ringing`, `call:accept`, `call:reject`, `call:cancel`, `call:busy`, `call:mute`, `call:end`
+- `call:initiate`, `call:incoming`, `call:ringing`, `call:accept`, `call:reject`, `call:cancel`, `call:busy`, `call:mute`, `call:end`, `call:missed`
 - `call:offer`, `call:answer`, `call:ice-candidate`
 - `call:escalated` (notifies P2P participants to transition into LiveKit SFU room)
-- `call:participant:invited` (notifies newly invited friend to join LiveKit SFU room)
+- `call:participant:invited`, `call:participant:joined`, `call:participant:left`, `call:participant:removed`
+- `call:key:rotated` (triggers clients to fetch the new `CallKeyEpoch` envelope and update `ExternalE2EEKeyProvider`)
+- `call:settings:updated` (syncs `CallSetting` preferences across user devices)
 
 ## Notifications & App Updates (OTA)
 - `notification:new`, `notification:read`, `notification:deleted`

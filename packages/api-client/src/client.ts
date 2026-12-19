@@ -9,6 +9,8 @@ import {
   Conversation,
   Message,
   CallRecord,
+  CallSettings,
+  CallKeyEnvelopeItem,
   AccountDeletionStatus,
   NotificationRecord,
   NotificationPreferenceItem,
@@ -599,8 +601,31 @@ export class MessengerApiClient {
     return res.data;
   }
 
-  async initiateCall(recipientId: string, conversationId?: string): Promise<ApiResponse<CallRecord>> {
-    const res = await this.http.post('/calls', { recipientId, conversationId });
+  async getCallSettings(): Promise<ApiResponse<CallSettings>> {
+    const res = await this.http.get('/calls/settings');
+    return res.data;
+  }
+
+  async updateCallSettings(settings: Partial<CallSettings>): Promise<ApiResponse<CallSettings>> {
+    const res = await this.http.patch('/calls/settings', settings);
+    return res.data;
+  }
+
+  async getCall(callId: string): Promise<ApiResponse<CallRecord & { participants?: any[] }>> {
+    const res = await this.http.get(`/calls/${callId}`);
+    return res.data;
+  }
+
+  async initiateCall(
+    recipientId: string,
+    conversationId?: string,
+    clientRequestId?: string
+  ): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post('/calls', {
+      recipientId,
+      conversationId,
+      ...(clientRequestId ? { clientRequestId } : {}),
+    });
     return res.data;
   }
 
@@ -619,8 +644,76 @@ export class MessengerApiClient {
     return res.data;
   }
 
-  async getCallToken(callId: string): Promise<ApiResponse<{ token: string; livekitUrl: string; roomName: string; e2eeKeySalt?: string | null }>> {
-    const res = await this.http.post(`/calls/${callId}/token`);
+  async removeCallParticipant(
+    callId: string,
+    userId: string
+  ): Promise<
+    ApiResponse<{
+      callSessionId: string;
+      removedUserId: string;
+      keyEpoch: number;
+      remainingParticipantIds?: string[];
+    }>
+  > {
+    const res = await this.http.post(`/calls/${callId}/participants/${userId}/remove`);
+    return res.data;
+  }
+
+  async publishCallKeys(
+    callId: string,
+    payload: {
+      epoch: number;
+      senderDeviceId: string;
+      algorithm?: string;
+      reason?: string;
+      envelopes: Array<{
+        recipientUserId: string;
+        recipientDeviceId: string;
+        ciphertext: string;
+        nonce: string;
+        x3dhHeader?: any;
+      }>;
+    }
+  ): Promise<ApiResponse<{ callSessionId: string; epoch: number; storedEnvelopesCount: number }>> {
+    const res = await this.http.post(`/calls/${callId}/keys`, payload);
+    return res.data;
+  }
+
+  async getCallKeys(
+    callId: string,
+    deviceId?: string,
+    epoch?: number
+  ): Promise<
+    ApiResponse<{
+      callId: string;
+      callSessionId: string;
+      currentEpoch: number;
+      envelopes: CallKeyEnvelopeItem[];
+    }>
+  > {
+    const res = await this.http.get(`/calls/${callId}/keys`, {
+      params: { ...(deviceId ? { deviceId } : {}), ...(epoch ? { epoch } : {}) },
+    });
+    return res.data;
+  }
+
+  async getCallToken(
+    callId: string,
+    deviceId?: string
+  ): Promise<
+    ApiResponse<{
+      transport?: 'LIVEKIT' | 'WEBRTC_MESH';
+      serverUrl?: string | null;
+      token: string | null;
+      livekitUrl: string | null;
+      roomName: string;
+      keyEpoch?: number;
+      expiresAt?: string | null;
+      e2eeKeySalt?: string | null;
+      participants?: any[];
+    }>
+  > {
+    const res = await this.http.post(`/calls/${callId}/join-token`, deviceId ? { deviceId } : {});
     return res.data;
   }
 
@@ -639,8 +732,35 @@ export class MessengerApiClient {
     return res.data;
   }
 
-  async respondToCall(callId: string, action: 'ACCEPT' | 'REJECT'): Promise<ApiResponse<CallRecord>> {
-    const res = await this.http.post(`/calls/${callId}/respond`, { action });
+  async acceptCall(callId: string, deviceId?: string): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post(`/calls/${callId}/accept`, deviceId ? { deviceId } : {});
+    return res.data;
+  }
+
+  async rejectCall(callId: string): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post(`/calls/${callId}/reject`);
+    return res.data;
+  }
+
+  async cancelCall(callId: string): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post(`/calls/${callId}/cancel`);
+    return res.data;
+  }
+
+  async endCall(callId: string, durationSeconds?: number): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post(`/calls/${callId}/end`, { durationSeconds });
+    return res.data;
+  }
+
+  async respondToCall(
+    callId: string,
+    action: 'ACCEPT' | 'REJECT',
+    deviceId?: string
+  ): Promise<ApiResponse<CallRecord>> {
+    const res = await this.http.post(`/calls/${callId}/respond`, {
+      action,
+      ...(deviceId ? { deviceId } : {}),
+    });
     return res.data;
   }
 

@@ -70,6 +70,8 @@ model User {
   sentNotifications     Notification[]           @relation("NotificationSender")
   notificationPreferences NotificationPreference[]
   notificationDeliveryLogs NotificationDeliveryLog[]
+  callSetting           CallSetting?
+  callKeyEnvelopesReceived CallKeyEnvelope[]     @relation("CallKeyEnvelopeRecipient")
 
   @@index([phoneNumber])
   @@index([subscriptionStatus])
@@ -435,59 +437,71 @@ model GroupMember {
 // -----------------------------------------------------------------------------
 
 model CallRecord {
-  id              String    @id @default(uuid()) @db.Uuid
-  callerId        String    @db.Uuid
-  recipientId     String    @db.Uuid
-  conversationId  String?   @db.Uuid
-  callSessionId   String?   @db.Uuid
-  mode            String    @default("P2P") // P2P, SFU_GROUP
-  roomName        String?   @db.VarChar(128)
-  status          String    @default("INITIATING") // INITIATING, RINGING, CONNECTING, CONNECTED, ENDED, REJECTED, CANCELED, BUSY, MISSED, FAILED
-  startedAt       DateTime?
-  endedAt         DateTime?
-  durationSeconds Int?
-  createdAt       DateTime  @default(now())
+  id               String    @id @default(uuid()) @db.Uuid
+  callerId         String    @db.Uuid
+  recipientId      String    @db.Uuid
+  conversationId   String?   @db.Uuid
+  callSessionId    String?   @db.Uuid
+  clientRequestId  String?   @db.VarChar(128)
+  acceptedDeviceId String?   @db.VarChar(128)
+  mode             String    @default("P2P") // P2P, SFU_GROUP, SFU_DIRECT
+  roomName         String?   @db.VarChar(128)
+  status           String    @default("INITIATING") // INITIATING, RINGING, CONNECTING, CONNECTED, ENDED, REJECTED, CANCELED, BUSY, MISSED, FAILED
+  startedAt        DateTime?
+  endedAt          DateTime?
+  expiresAt        DateTime?
+  durationSeconds  Int?
+  createdAt        DateTime  @default(now())
 
   caller       User          @relation("CallerCalls", fields: [callerId], references: [id], onDelete: Cascade)
   recipient    User          @relation("RecipientCalls", fields: [recipientId], references: [id], onDelete: Cascade)
   conversation Conversation? @relation(fields: [conversationId], references: [id], onDelete: SetNull)
   callSession  CallSession?  @relation(fields: [callSessionId], references: [id], onDelete: SetNull)
 
+  @@index([callerId, clientRequestId])
   @@index([callerId])
   @@index([recipientId])
   @@index([callSessionId])
+  @@index([status, expiresAt])
   @@index([createdAt])
 }
 
 model CallSession {
-  id             String    @id @default(uuid()) @db.Uuid
-  mode           String    @default("P2P") // P2P, SFU_GROUP
-  status         String    @default("INITIATING")
-  roomName       String?   @unique @db.VarChar(128)
-  initiatorId    String    @db.Uuid
-  conversationId String?   @db.Uuid
-  e2eeKeySalt    String?   @db.VarChar(128)
-  startedAt      DateTime?
-  endedAt        DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id              String    @id @default(uuid()) @db.Uuid
+  mode            String    @default("P2P") // P2P, SFU_GROUP, SFU_DIRECT
+  status          String    @default("INITIATING")
+  roomName        String?   @unique @db.VarChar(128)
+  clientRequestId String?   @db.VarChar(128)
+  initiatorId     String    @db.Uuid
+  conversationId  String?   @db.Uuid
+  e2eeKeySalt     String?   @db.VarChar(128)
+  keyEpoch        Int       @default(1)
+  maxParticipants Int       @default(8)
+  startedAt       DateTime?
+  endedAt         DateTime?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
   initiator    User              @relation("InitiatedCallSessions", fields: [initiatorId], references: [id], onDelete: Cascade)
   participants CallParticipant[]
   invitations  CallInvitation[]
   events       CallEvent[]
   callRecords  CallRecord[]
+  keyEpochs    CallKeyEpoch[]
+  keyEnvelopes CallKeyEnvelope[]
 
   @@index([initiatorId])
   @@index([conversationId])
-  @@index([status])
+  @@index([status, expiresAt])
 }
 
 model CallParticipant {
   id            String    @id @default(uuid()) @db.Uuid
   callSessionId String    @db.Uuid
   userId        String    @db.Uuid
-  status        String    @default("INVITED") // INVITED, JOINED, LEFT, REJECTED
+  role          String    @default("PARTICIPANT") // HOST, MODERATOR, PARTICIPANT
+  status        String    @default("INVITED") // INVITED, JOINED, LEFT, REJECTED, REMOVED
   isMuted       Boolean   @default(false)
   joinedAt      DateTime?
   leftAt        DateTime?
@@ -528,6 +542,53 @@ model CallEvent {
   callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
 
   @@index([callSessionId, createdAt])
+}
+
+model CallKeyEpoch {
+  id              String   @id @default(uuid()) @db.Uuid
+  callSessionId   String   @db.Uuid
+  epoch           Int
+  creatorUserId   String   @db.Uuid
+  creatorDeviceId String   @db.VarChar(128)
+  algorithm       String   @default("AES-256-GCM-X3DH") @db.VarChar(48)
+  reason          String?  @db.VarChar(64)
+  createdAt       DateTime @default(now())
+
+  callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+
+  @@unique([callSessionId, epoch])
+  @@index([callSessionId, createdAt])
+}
+
+model CallKeyEnvelope {
+  id                String   @id @default(uuid()) @db.Uuid
+  callSessionId     String   @db.Uuid
+  epoch             Int
+  senderUserId      String   @db.Uuid
+  senderDeviceId    String   @db.VarChar(128)
+  recipientUserId   String   @db.Uuid
+  recipientDeviceId String   @db.VarChar(128)
+  ciphertext        String   @db.Text
+  nonce             String   @db.VarChar(64)
+  x3dhHeader        Json?
+  createdAt         DateTime @default(now())
+
+  callSession CallSession @relation(fields: [callSessionId], references: [id], onDelete: Cascade)
+  recipient   User        @relation("CallKeyEnvelopeRecipient", fields: [recipientUserId], references: [id], onDelete: Cascade)
+
+  @@unique([callSessionId, epoch, recipientUserId, recipientDeviceId])
+  @@index([callSessionId, recipientUserId, recipientDeviceId])
+}
+
+model CallSetting {
+  id                String   @id @default(uuid()) @db.Uuid
+  userId            String   @unique @db.Uuid
+  allowCallsFrom    String   @default("FRIENDS_ONLY") @db.VarChar(24) // FRIENDS_ONLY, NOBODY
+  allowGroupInvites Boolean  @default(true)
+  lowDataMode       Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // -----------------------------------------------------------------------------

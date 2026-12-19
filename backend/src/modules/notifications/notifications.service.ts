@@ -899,7 +899,6 @@ export class NotificationsService {
             callerName: params.inviterName,
             conversationId: params.conversationId || null,
             roomName: params.roomName,
-            e2eeKeySalt: params.e2eeKeySalt || null,
             callMode: 'SFU_GROUP',
           },
         }).catch(() => {})

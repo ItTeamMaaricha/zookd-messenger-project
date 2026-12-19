@@ -20,6 +20,7 @@ import { useAuth } from '../../lib/app-context';
 import { useAppUpdater } from '../../lib/app-updater';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
+  CallSettings,
   LockScreenPrivacy,
   MAX_FRIENDS_LIMIT,
   NotificationCategory,
@@ -182,6 +183,11 @@ export default function SettingsScreen() {
     user?.profile?.readReceiptsEnabled ?? true
   );
   const [devices, setDevices] = useState<UserDevice[]>([]);
+  const [callSettings, setCallSettings] = useState<CallSettings>({
+    allowCallsFrom: 'FRIENDS_ONLY',
+    allowGroupInvites: true,
+    lowDataMode: false,
+  });
 
   useEffect(() => {
     setDisplayName(user?.profile?.displayName || '');
@@ -192,6 +198,18 @@ export default function SettingsScreen() {
     setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
     setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
   }, [user]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    apiClient
+      .getCallSettings()
+      .then((res) => {
+        if (res.success && res.data) {
+          setCallSettings(res.data);
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
 
   useEffect(() => {
     const normalized = username.trim().toLowerCase();
@@ -377,6 +395,20 @@ export default function SettingsScreen() {
       await refreshUser();
     } catch (err: any) {
       showAlert('Privacy Error', err?.message || 'Failed to update privacy settings');
+    }
+  };
+
+  const handleUpdateCallSettings = async (patch: Partial<CallSettings>) => {
+    const previous = callSettings;
+    setCallSettings((prev) => ({ ...prev, ...patch }));
+    try {
+      const res = await apiClient.updateCallSettings(patch);
+      if (res.success && res.data) {
+        setCallSettings(res.data);
+      }
+    } catch (err: any) {
+      setCallSettings(previous);
+      showAlert('Calling Settings Error', err?.message || 'Failed to save calling settings');
     }
   };
 
@@ -901,6 +933,55 @@ export default function SettingsScreen() {
                     setReadReceiptsEnabled(val);
                     handleUpdatePrivacy({ readReceiptsEnabled: val });
                   }}
+                />
+              </View>
+            </View>
+
+            <View style={styles.sectionCard}>
+              <Text style={styles.subLabel}>Who Can Call Me</Text>
+              <View style={styles.modeRow}>
+                {(
+                  [
+                    { id: 'FRIENDS_ONLY', label: 'Friends Only' },
+                    { id: 'NOBODY', label: 'Nobody' },
+                  ] as const
+                ).map((opt) => {
+                  const active = callSettings.allowCallsFrom === opt.id;
+                  return (
+                    <TouchableOpacity
+                      key={opt.id}
+                      style={[
+                        styles.modeBtn,
+                        active && {
+                          borderColor: palette.primaryColor.primary,
+                          backgroundColor: `${palette.primaryColor.primary}1F`,
+                        },
+                      ]}
+                      onPress={() => handleUpdateCallSettings({ allowCallsFrom: opt.id })}
+                    >
+                      <Text style={styles.modeBtnText}>{opt.label}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+              <Text style={[styles.helperHint, { marginTop: 6, marginBottom: 14 }]}>
+                Enforced server-side before ringing any device.
+              </Text>
+
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>Allow Group Call Invites</Text>
+                <Switch
+                  value={callSettings.allowGroupInvites}
+                  trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                  onValueChange={(val) => handleUpdateCallSettings({ allowGroupInvites: val })}
+                />
+              </View>
+              <View style={styles.switchRow}>
+                <Text style={styles.switchLabel}>Low Data Calling Mode</Text>
+                <Switch
+                  value={callSettings.lowDataMode}
+                  trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                  onValueChange={(val) => handleUpdateCallSettings({ lowDataMode: val })}
                 />
               </View>
             </View>

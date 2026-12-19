@@ -7,7 +7,7 @@ PostgreSQL 16 + Prisma ORM (`backend/prisma/schema.prisma`) uses non-destructive
 - **Social Graph**: `Friendship` (bidirectional, atomic 100-friend cap), `FriendRequest`, `BlockedUser`
 - **Messaging & E2EE**: `Conversation`, `ConversationParticipant`, `Message` (`isEncrypted`, `senderDeviceId`, `isPinned`, `forwardedFromId`), `EncryptedMessageEnvelope` (per-recipient device ciphertext + X3DH/ratchet/sender-key metadata), `MessageAttachment`, `MessageReceipt`, `MessageReaction`, `MessageStar`, `MessageDeletedForUser`
 - **Media Lifecycle**: `MediaObject` (`storageDriver`, `storageKey`, `isEncrypted`, `ciphertextSha256`, `retentionUntil`)
-- **Calling**: `CallRecord`, `CallSession` (`P2P` | `SFU_GROUP`), `CallParticipant`, `CallInvitation`, `CallEvent`
+- **Calling**: `CallRecord` (`clientRequestId`, `acceptedDeviceId`, `expiresAt`), `CallSession` (`P2P` | `SFU_GROUP` | `SFU_DIRECT`, `keyEpoch`, `maxParticipants`, `expiresAt`), `CallParticipant` (`role`, `REMOVED`), `CallInvitation`, `CallEvent`, `CallKeyEpoch`, `CallKeyEnvelope`, `CallSetting`
 - **App Releases (F-Droid OTA)**: `AppRelease` (`platform`, `versionName`, `versionCode`, `storageKey`, `sha256`, `releaseTitle`, `features[]`, `fixes[]`, `releaseNotes`, `isMandatory`, `isPublished`, unique `[platform, versionCode]`)
 - **Notifications & Compliance**: `PushToken`, `Notification`, `NotificationPreference`, `NotificationDeliveryLog`, `AccountDeletionAudit` (zero-PII purge summary)
 

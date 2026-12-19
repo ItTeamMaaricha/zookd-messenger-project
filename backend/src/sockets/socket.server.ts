@@ -369,7 +369,7 @@ export class SocketServer {
 
       // --- WEBRTC AUDIO CALL SIGNALING ---
 
-      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId, callId }, callback) => {
+      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId, callId, clientRequestId }, callback) => {
         try {
           let call: any = null;
           if (callId) {
@@ -382,7 +382,7 @@ export class SocketServer {
             });
           }
           if (!call) {
-            call = await callsService.initiateCall(userId, recipientId, conversationId);
+            call = await callsService.initiateCall(userId, recipientId, conversationId, clientRequestId);
           }
           console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId}`);
           this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, call);
@@ -421,19 +421,36 @@ export class SocketServer {
         });
       });
 
-      socket.on(SOCKET_EVENTS.CALL_ACCEPT, async ({ callId, targetUserId }) => {
-        await callsService.updateCallState(userId, callId, CallStatus.CONNECTED).catch(() => {});
-        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_ACCEPT, { callId, userId });
+      socket.on(SOCKET_EVENTS.CALL_ACCEPT, async ({ callId, targetUserId, deviceId }) => {
+        try {
+          await callsService.respondToCall(userId, callId, 'ACCEPT', deviceId);
+        } catch (err: any) {
+          const msg = String(err?.message || '');
+          if (msg.includes('already accepted on another device') || msg.includes('Call has already')) {
+            socket.emit(SOCKET_EVENTS.CALL_END, { callId, userId, reason: msg });
+            return;
+          }
+          await callsService.updateCallState(userId, callId, CallStatus.CONNECTED).catch(() => {});
+        }
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_ACCEPT, { callId, userId, deviceId });
       });
 
       socket.on(SOCKET_EVENTS.CALL_REJECT, async ({ callId, targetUserId }) => {
-        await callsService.updateCallState(userId, callId, CallStatus.REJECTED).catch(() => {});
+        try {
+          await callsService.respondToCall(userId, callId, 'REJECT');
+        } catch {
+          await callsService.updateCallState(userId, callId, CallStatus.REJECTED).catch(() => {});
+        }
         this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_REJECT, { callId, userId });
       });
 
       socket.on(SOCKET_EVENTS.CALL_CANCEL, async ({ callId, targetUserId }) => {
-        await callsService.updateCallState(userId, callId, CallStatus.CANCELED).catch(() => {});
-        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_CANCEL, { callId, userId });
+        await callsService.cancelCall(userId, callId).catch(async () => {
+          await callsService.updateCallState(userId, callId, CallStatus.CANCELED).catch(() => {});
+        });
+        if (targetUserId) {
+          this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_CANCEL, { callId, userId });
+        }
       });
 
       socket.on(SOCKET_EVENTS.CALL_BUSY, async ({ callId, targetUserId }) => {

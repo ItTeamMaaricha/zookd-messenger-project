@@ -35,11 +35,16 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 
 ## Calls (`/calls`), Admin (`/admin`) & Account Deletion (`/account-deletion`)
 - `GET /calls/ice-servers` — STUN/TURN config
-- `POST /calls` — Initiate 1-on-1 P2P call
-- `POST /calls/group` — Start LiveKit SFU group call
-- `POST /calls/:id/escalate` — Upgrade active P2P call $\rightarrow$ SFU group call & invite friends
+- `GET /calls/settings`, `PATCH /calls/settings` — Per-user call privacy (`allowCallsFrom`, `allowGroupInvites`, `lowDataMode`)
+- `POST /calls` — Idempotent (`clientRequestId`) 1-on-1 P2P audio call initiation (with `CallSetting` privacy gate)
+- `POST /calls/group` — Start LiveKit SFU group audio call
+- `POST /calls/:id/escalate` — Upgrade active P2P call $\rightarrow$ SFU group call & rotate `keyEpoch`
 - `POST /calls/:id/invite` — Invite friend to active call
-- `POST /calls/:id/token` — Mint LiveKit room JWT
+- `POST /calls/:id/token`, `POST /calls/:id/join-token` — Mint short-lived (`LIVEKIT_TOKEN_TTL_SECONDS`) device-scoped LiveKit room JWT (or `WEBRTC_MESH` fallback)
+- `GET /calls/:id` — Fetch authoritative call record / session state
+- `POST /calls/:id/accept`, `POST /calls/:id/reject`, `POST /calls/:id/cancel`, `POST /calls/:id/end` — Dedicated authoritative lifecycle endpoints (with atomic `acceptedDeviceId` accept claim)
+- `POST /calls/:id/participants/:userId/remove` — Host/moderator participant removal with LiveKit eviction & `keyEpoch` bump
+- `POST /calls/:id/keys`, `GET /calls/:id/keys` — Publish & retrieve per-device X3DH encrypted `CallKeyEnvelope` media keys for the current `keyEpoch`
 - `POST /calls/:id/respond` — Persist and emit idempotent 1-on-1 `ACCEPT` / `REJECT` response
 - `POST /calls/:id/invitation/respond` — Accept or reject a group-call invitation
 - `PATCH /calls/:id/state`, `GET /calls/history`

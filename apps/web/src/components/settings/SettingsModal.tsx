@@ -4,6 +4,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useNotifications } from '../../context/NotificationContext';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
+  CallSettings,
   LockScreenPrivacy,
   MAX_FRIENDS_LIMIT,
   NotificationCategory,
@@ -110,6 +111,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const [readReceiptsEnabled, setReadReceiptsEnabled] = useState<boolean>(
     user?.profile?.readReceiptsEnabled ?? true
   );
+  const [callSettings, setCallSettings] = useState<CallSettings>({
+    allowCallsFrom: 'FRIENDS_ONLY',
+    allowGroupInvites: true,
+    lowDataMode: false,
+  });
   const [privacySaved, setPrivacySaved] = useState(false);
 
   // Master Account Deletion State
@@ -144,6 +150,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       setPhoneNumberPrivacy(user?.profile?.phoneNumberPrivacy || 'FRIENDS_ONLY');
       setIsOnlineVisible(user?.profile?.isOnlineVisible ?? true);
       setReadReceiptsEnabled(user?.profile?.readReceiptsEnabled ?? true);
+      api
+        .getCallSettings()
+        .then((res) => {
+          if (res.success && res.data) {
+            setCallSettings(res.data);
+          }
+        })
+        .catch(() => {});
     }
   }, [
     isOpen,
@@ -211,6 +225,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       setTimeout(() => setPrivacySaved(false), 1800);
     } catch (err: any) {
       alert(err?.message || 'Failed to update privacy setting');
+    }
+  };
+
+  const handleCallSettingsChange = async (patch: Partial<CallSettings>) => {
+    const previous = callSettings;
+    setCallSettings((prev) => ({ ...prev, ...patch }));
+    setPrivacySaved(false);
+    try {
+      const res = await api.updateCallSettings(patch);
+      if (res.success && res.data) {
+        setCallSettings(res.data);
+      }
+      setPrivacySaved(true);
+      setTimeout(() => setPrivacySaved(false), 1800);
+    } catch (err: any) {
+      setCallSettings(previous);
+      alert(err?.message || 'Failed to update calling settings');
     }
   };
 
@@ -886,6 +917,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                         setReadReceiptsEnabled(val);
                         handlePrivacyChange({ readReceiptsEnabled: val });
                       }}
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+                </div>
+
+                <div className="bg-wa-bg-header rounded-xl p-4 border border-wa-border space-y-4">
+                  <div>
+                    <label className="block text-sm font-medium text-wa-text-primary mb-1">
+                      Who Can Call Me
+                    </label>
+                    <p className="text-xs text-wa-text-secondary mb-3">
+                      Server-enforced call privacy for incoming voice calls.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      {(
+                        [
+                          { id: 'FRIENDS_ONLY', label: 'Friends Only' },
+                          { id: 'NOBODY', label: 'Nobody' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => void handleCallSettingsChange({ allowCallsFrom: opt.id })}
+                          className={`py-2 px-3 rounded-lg text-xs font-medium border transition-colors ${
+                            callSettings.allowCallsFrom === opt.id
+                              ? 'border-wa-green bg-wa-green/15 text-wa-green'
+                              : 'border-wa-border bg-wa-bg-panel text-wa-text-secondary hover:text-wa-text-primary'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <label className="flex items-center justify-between pt-2 border-t border-wa-border cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">
+                        Allow Group Call Invites
+                      </span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Let friends invite you into multi-party voice calls
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={callSettings.allowGroupInvites}
+                      onChange={(e) =>
+                        void handleCallSettingsChange({ allowGroupInvites: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  <label className="flex items-center justify-between pt-2 border-t border-wa-border cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">
+                        Low Data Calling Mode
+                      </span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Cap outbound Opus audio bitrate (~24 kbps) on slow connections
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={callSettings.lowDataMode}
+                      onChange={(e) =>
+                        void handleCallSettingsChange({ lowDataMode: e.target.checked })
+                      }
                       className="w-4 h-4 accent-wa-green"
                     />
                   </label>

@@ -25,6 +25,8 @@ export const AudioCallModal: React.FC = () => {
     callMode,
     isMuted,
     networkQuality,
+    callTelemetry,
+    keyState,
     sfuParticipants,
     audioDevices,
     selectedSinkId,
@@ -37,6 +39,7 @@ export const AudioCallModal: React.FC = () => {
     restoreCall,
     toggleMute,
     escalateCallToGroup,
+    removeCallParticipant,
     selectAudioOutput,
     clearCallNotice,
   } = useSocket();
@@ -204,9 +207,15 @@ export const AudioCallModal: React.FC = () => {
       {activeCall && !isCallMinimized && (
         <div className="fixed bottom-6 right-6 bg-wa-bg-header border border-wa-green/40 rounded-2xl p-5 z-50 w-80 text-center shadow-2xl">
           <div className="flex items-center justify-between text-[11px] text-wa-text-secondary mb-3">
-            <span className="inline-flex items-center gap-1 text-wa-green">
+            <span className={`inline-flex items-center gap-1 ${keyState === 'failed' ? 'text-rose-400' : 'text-wa-green'}`}>
               <ShieldCheck className="w-3.5 h-3.5" />
-              {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'P2P Encrypted'}
+              {keyState === 'failed'
+                ? 'Key Error'
+                : callMode === CallMode.SFU_GROUP
+                  ? 'SFU E2EE'
+                  : keyState === 'ready'
+                    ? 'E2EE Verified'
+                    : 'P2P Encrypted'}
             </span>
             <div className="flex items-center gap-2">
               <span
@@ -217,10 +226,14 @@ export const AudioCallModal: React.FC = () => {
                     ? 'text-amber-400'
                     : 'text-rose-400'
                 }`}
-                title={`Network quality: ${networkQuality}`}
+                title={
+                  callTelemetry
+                    ? `RTT: ${callTelemetry.rttMs}ms • Jitter: ${callTelemetry.jitterMs}ms • Loss: ${callTelemetry.packetLossPct}%`
+                    : `Network quality: ${networkQuality}`
+                }
               >
                 <Wifi className="w-3.5 h-3.5" />
-                {networkQuality}
+                {callTelemetry ? `${networkQuality} (${callTelemetry.rttMs}ms)` : networkQuality}
               </span>
               <button
                 onClick={minimizeCall}
@@ -262,16 +275,30 @@ export const AudioCallModal: React.FC = () => {
           {/* Active SFU Participants */}
           {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
             <div className="mt-3 max-h-28 overflow-y-auto bg-wa-bg-panel rounded-xl p-2 space-y-1 text-left">
-              {sfuParticipants.map((p) => (
-                <div key={p.userId} className="flex items-center justify-between text-xs px-2 py-1">
-                  <span className={`truncate ${p.isSpeaking ? 'text-wa-green-light font-medium' : 'text-wa-text-primary'}`}>
-                    {p.name}
-                  </span>
-                  <span className="text-[10px] text-wa-text-secondary">
-                    {p.isMuted ? 'Muted' : p.isSpeaking ? 'Speaking' : 'Live'}
-                  </span>
-                </div>
-              ))}
+              {sfuParticipants.map((p) => {
+                const canRemove = activeCall.callerId === user?.id && p.userId !== user?.id;
+                return (
+                  <div key={p.userId} className="flex items-center justify-between text-xs px-2 py-1">
+                    <span className={`truncate ${p.isSpeaking ? 'text-wa-green-light font-medium' : 'text-wa-text-primary'}`}>
+                      {p.name}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-[10px] text-wa-text-secondary">
+                        {p.isMuted ? 'Muted' : p.isSpeaking ? 'Speaking' : 'Live'}
+                      </span>
+                      {canRemove && (
+                        <button
+                          onClick={() => void removeCallParticipant(p.userId)}
+                          title={`Remove ${p.name}`}
+                          className="text-rose-400 hover:text-rose-300"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 

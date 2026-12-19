@@ -26,6 +26,9 @@ import {
   deriveBackupVaultKey,
   encryptE2eeKeyBackupWithKey,
   decryptE2eeKeyBackup,
+  generateCallMediaKey,
+  encryptCallKeyForDevice,
+  decryptCallKeyFromEnvelope,
 } from '@messenger/shared';
 import { MessengerApiClient } from '@messenger/api-client';
 
@@ -933,6 +936,90 @@ export class WebE2eeManager {
     } catch {
       return null;
     }
+  }
+
+  getLocalDeviceId(userId: string): string | undefined {
+    try {
+      return this.getLocalBundle(userId)?.deviceId;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Generates a fresh per-call media key, encrypts it individually per active device of all
+   * authorized call participants + self, and publishes encrypted envelopes to Express.
+   */
+  async createAndPublishCallKey(
+    api: MessengerApiClient,
+    localUserId: string,
+    callId: string,
+    epoch: number,
+    participantUserIds: string[],
+    reason = 'CALL_KEY_EXCHANGE'
+  ): Promise<{ callKeyB64: string; epoch: number; deviceCount: number }> {
+    const localBundle = await this.ensureDeviceRegistered(api, localUserId);
+    const callKeyB64 = generateCallMediaKey();
+    const uniqueUsers = Array.from(new Set([localUserId, ...participantUserIds.filter(Boolean)]));
+
+    const targetBundles: RemotePreKeyBundle[] = [];
+    const seenDevices = new Set<string>();
+    targetBundles.push(buildSelfRemoteBundle(localBundle, localUserId));
+    seenDevices.add(`${localUserId}:${localBundle.deviceId}`);
+
+    for (const targetUid of uniqueUsers) {
+      try {
+        const res = await api.getUserPreKeyBundles(targetUid);
+        const list = Array.isArray(res.data) ? res.data : [];
+        for (const b of list) {
+          const key = `${targetUid}:${b.deviceId}`;
+          if (!seenDevices.has(key)) {
+            seenDevices.add(key);
+            targetBundles.push({ ...b, userId: targetUid });
+          }
+        }
+      } catch {}
+    }
+
+    const envelopes = targetBundles.map((remoteBundle) =>
+      encryptCallKeyForDevice(callKeyB64, callId, epoch, localBundle, remoteBundle)
+    );
+
+    await api.publishCallKeys(callId, {
+      epoch,
+      senderDeviceId: localBundle.deviceId,
+      algorithm: 'AES-256-GCM-X3DH',
+      reason,
+      envelopes,
+    });
+
+    return { callKeyB64, epoch, deviceCount: envelopes.length };
+  }
+
+  async retrieveCallMediaKey(
+    api: MessengerApiClient,
+    localUserId: string,
+    callId: string,
+    epoch?: number
+  ): Promise<{ callKeyB64: string; epoch: number } | null> {
+    const localBundle = await this.ensureDeviceRegistered(api, localUserId);
+    const res = await api.getCallKeys(callId, localBundle.deviceId, epoch);
+    const envelopes = res.data?.envelopes || [];
+    for (const env of envelopes) {
+      try {
+        return decryptCallKeyFromEnvelope(env, callId, localBundle);
+      } catch {
+        const archived = this.getArchivedBundles(localUserId);
+        for (const arch of archived) {
+          if (arch.deviceId === env.recipientDeviceId) {
+            try {
+              return decryptCallKeyFromEnvelope(env, callId, arch);
+            } catch {}
+          }
+        }
+      }
+    }
+    return null;
   }
 }
 

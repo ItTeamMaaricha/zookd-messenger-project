@@ -19,6 +19,18 @@ export const MESSAGE_EDIT_WINDOW_MINUTES = 15;
 export const MESSAGE_DELETE_EVERYONE_WINDOW_HOURS = 24;
 export const MAX_MESSAGE_LENGTH = 4000;
 
+// Voice Calling & E2EE Media Rules
+export const DEFAULT_CALL_RING_TIMEOUT_SECONDS = 45;
+export const LIVEKIT_DEFAULT_MAX_PARTICIPANTS = 8;
+export const CALL_QUALITY_THRESHOLDS = {
+  GOOD_RTT_MS: 150,
+  DEGRADED_RTT_MS: 300,
+  GOOD_JITTER_MS: 30,
+  DEGRADED_JITTER_MS: 60,
+  GOOD_LOSS_PCT: 1,
+  DEGRADED_LOSS_PCT: 5,
+} as const;
+
 // Brand & Identity Configuration
 export * from './brand.js';
 
@@ -106,6 +118,9 @@ export const SOCKET_EVENTS = {
   CALL_PARTICIPANT_INVITED: 'call:participant:invited',
   CALL_PARTICIPANT_JOINED: 'call:participant:joined',
   CALL_PARTICIPANT_LEFT: 'call:participant:left',
+  CALL_PARTICIPANT_REMOVED: 'call:participant:removed',
+  CALL_KEY_ROTATED: 'call:key:rotated',
+  CALL_SETTINGS_UPDATED: 'call:settings:updated',
 
   // Account Eviction (when account is permanently deleted)
   ACCOUNT_DELETED: 'account:deleted',
@@ -140,6 +155,7 @@ export enum CallStatus {
 export enum CallMode {
   P2P = 'P2P',
   SFU_GROUP = 'SFU_GROUP',
+  SFU_DIRECT = 'SFU_DIRECT',
 }
 
 // Message Status

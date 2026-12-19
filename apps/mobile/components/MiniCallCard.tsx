@@ -30,6 +30,7 @@ export const MiniCallCard: React.FC = () => {
     muted,
     callDuration,
     networkStatus,
+    callQuality,
     restoreCall,
     toggleMute,
     endCall,
@@ -40,11 +41,18 @@ export const MiniCallCard: React.FC = () => {
   }
 
   const avatarUri = resolveAvatar(activeCall.avatarUrl);
+  const qualityTag = callQuality
+    ? callQuality.quality === 'GOOD'
+      ? ' • Good'
+      : callQuality.quality === 'DEGRADED'
+        ? ' • Fair'
+        : ' • Poor'
+    : '';
   const statusText =
     networkStatus === 'reconnecting' || activeCall.status === 'RECONNECTING'
       ? 'Reconnecting...'
       : activeCall.status === 'CONNECTED'
-        ? `Connected • ${formatTimer(callDuration)}`
+        ? `Connected • ${formatTimer(callDuration)}${qualityTag}`
         : activeCall.status === 'RINGING'
           ? 'Ringing...'
           : activeCall.status === 'CONNECTING'

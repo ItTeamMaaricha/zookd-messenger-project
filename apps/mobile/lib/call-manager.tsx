@@ -3,8 +3,22 @@ import { AppState, NativeModules, PermissionsAndroid, Platform, Vibration } from
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import type { Room } from 'livekit-client';
-import { CallMode, CallStatus, SOCKET_EVENTS, User } from '@messenger/shared';
+import {
+  CALL_QUALITY_THRESHOLDS,
+  CallKeyExchangeState,
+  CallMediaState,
+  CallMode,
+  CallQualityLevel,
+  CallStatus,
+  CallTelemetryMetrics,
+  DEFAULT_CALL_RING_TIMEOUT_SECONDS,
+  SOCKET_EVENTS,
+  User,
+} from '@messenger/shared';
 import { apiClient, socketManager } from './app-services';
+import { mobileE2ee } from './e2eeMobile';
+
+export type AudioRoute = 'EARPIECE' | 'SPEAKER' | 'BLUETOOTH' | 'WIRED_HEADSET';
 
 export interface SfuParticipantItem {
   userId: string;
@@ -49,7 +63,7 @@ export interface ActiveManagedCall {
   status: ManagedCallStateStatus;
   startTimestamp: number;
   connectedTimestamp: number | null;
-  e2eeKeySalt?: string | null;
+  keyEpoch: number;
 }
 
 export interface EnsureCallParams {
@@ -72,6 +86,12 @@ interface MobileCallContextValue {
   muted: boolean;
   peerMuted: boolean;
   speaker: boolean;
+  audioRoute: AudioRoute;
+  availableAudioRoutes: AudioRoute[];
+  mediaState: CallMediaState;
+  keyState: CallKeyExchangeState;
+  callQuality: CallTelemetryMetrics | null;
+  lowDataMode: boolean;
   callDuration: number;
   webrtcState: string;
   networkStatus: 'online' | 'reconnecting';
@@ -94,7 +114,9 @@ interface MobileCallContextValue {
   endCall: () => void;
   toggleMute: () => Promise<void>;
   toggleSpeaker: () => Promise<void>;
+  selectAudioRoute: (route: AudioRoute) => Promise<void>;
   escalateToGroup: (friendUserIds: string[]) => Promise<void>;
+  removeParticipant: (userId: string) => Promise<void>;
   reconcileWithServer: () => Promise<void>;
   setIncomingFromExternal: (invite: IncomingCallInvite | null) => void;
 }
@@ -129,6 +151,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const [muted, setMuted] = useState(false);
   const [peerMuted, setPeerMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
+  const [audioRoute, setAudioRoute] = useState<AudioRoute>('EARPIECE');
+  const [availableAudioRoutes, setAvailableAudioRoutes] = useState<AudioRoute[]>([
+    'EARPIECE',
+    'SPEAKER',
+  ]);
+  const [mediaState, setMediaState] = useState<CallMediaState>('disconnected');
+  const [keyState, setKeyState] = useState<CallKeyExchangeState>('pending');
+  const [callQuality, setCallQuality] = useState<CallTelemetryMetrics | null>(null);
+  const [lowDataMode, setLowDataMode] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
   const [webrtcState, setWebrtcState] = useState('new');
   const [networkStatus, setNetworkStatus] = useState<'online' | 'reconnecting'>('online');
@@ -147,12 +178,18 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   callDurationRef.current = callDuration;
   const speakerRef = useRef(false);
   speakerRef.current = speaker;
+  const lowDataModeRef = useRef(false);
+  lowDataModeRef.current = lowDataMode;
   const pcRef = useRef<RTCPeerConnection | null>(null);
   const meshPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
   const meshPendingIceRef = useRef<Map<string, RTCIceCandidateInit[]>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const livekitRoomRef = useRef<Room | null>(null);
+  const livekitKeyProviderRef = useRef<any>(null);
+  const currentCallKeyRef = useRef<string | null>(null);
+  const statsHistoryRef = useRef<Array<{ rttMs: number; jitterMs: number; packetLossPct: number }>>([]);
+  const foregroundActiveRef = useRef(false);
   const sfuWebAudioMapRef = useRef<Map<string, HTMLMediaElement>>(new Map());
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
@@ -162,6 +199,51 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const endedCallsRef = useRef<Set<string>>(new Set());
   const incomingNotifIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    apiClient
+      .getCallSettings()
+      .then((res) => {
+        if (res.success && res.data) {
+          setLowDataMode(Boolean(res.data.lowDataMode));
+        }
+      })
+      .catch(() => {});
+  }, [user?.id]);
+
+  const refreshAudioRoutes = useCallback(async () => {
+    if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.getAvailableAudioRoutes) {
+      try {
+        const routes = await NativeModules.CallAudioBridge.getAvailableAudioRoutes();
+        if (Array.isArray(routes) && routes.length > 0) {
+          setAvailableAudioRoutes(routes as AudioRoute[]);
+        }
+      } catch {}
+    }
+  }, []);
+
+  const syncForegroundService = useCallback(
+    async (call: ActiveManagedCall | null) => {
+      if (Platform.OS !== 'android' || !NativeModules?.CallAudioBridge) return;
+      if (call && (call.status === 'CONNECTING' || call.status === 'CONNECTED' || call.status === 'RECONNECTING')) {
+        if (!foregroundActiveRef.current) {
+          foregroundActiveRef.current = true;
+          await NativeModules.CallAudioBridge.startOngoingCallService(
+            call.callId,
+            call.displayName,
+            call.callMode === CallMode.SFU_GROUP,
+            call.recipientId || ''
+          ).catch(() => {});
+          void refreshAudioRoutes();
+        }
+      } else if (!call && foregroundActiveRef.current) {
+        foregroundActiveRef.current = false;
+        await NativeModules.CallAudioBridge.stopOngoingCallService().catch(() => {});
+      }
+    },
+    [refreshAudioRoutes]
+  );
 
   const dismissIncomingOsAlert = useCallback(() => {
     Vibration.cancel();
@@ -329,6 +411,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       lkNative.AudioSession.stopAudioSession().catch(() => {});
       audioSessionStartedRef.current = false;
     }
+    if (Platform.OS === 'android' && NativeModules?.CallAudioBridge && foregroundActiveRef.current) {
+      foregroundActiveRef.current = false;
+      NativeModules.CallAudioBridge.stopOngoingCallService().catch(() => {});
+    }
   }, [cleanupP2POnly]);
 
   const terminateCallState = useCallback(
@@ -336,16 +422,72 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       if (closedCallId) endedCallsRef.current.add(closedCallId);
       cleanupAllMedia();
       activeCallRef.current = null;
+      currentCallKeyRef.current = null;
+      livekitKeyProviderRef.current = null;
+      statsHistoryRef.current = [];
       setActiveCall(null);
       setIsMinimized(false);
       setMuted(false);
       setPeerMuted(false);
       setSpeaker(false);
+      setAudioRoute('EARPIECE');
+      setMediaState('disconnected');
+      setKeyState('pending');
+      setCallQuality(null);
       setCallDuration(0);
       setWebrtcState('closed');
       setSfuParticipants([]);
     },
     [cleanupAllMedia]
+  );
+
+  const prepareCallMediaKey = useCallback(
+    async (
+      callId: string,
+      epoch: number,
+      participantUserIds: string[],
+      publishIfInitiator: boolean,
+      reason = 'CALL_KEY_EXCHANGE'
+    ): Promise<string | null> => {
+      const myId = userRef.current?.id;
+      if (!myId) return null;
+      setKeyState('exchanging');
+      try {
+        if (publishIfInitiator) {
+          const published = await mobileE2ee.createAndPublishCallKey(
+            apiClient,
+            myId,
+            callId,
+            epoch,
+            participantUserIds,
+            reason
+          );
+          currentCallKeyRef.current = published.callKeyB64;
+          setKeyState('ready');
+          return published.callKeyB64;
+        }
+        // Retry briefly in case initiator is still committing epoch envelopes
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const res = await mobileE2ee
+            .retrieveCallMediaKey(apiClient, myId, callId, epoch)
+            .catch(() => null);
+          if (res?.callKeyB64) {
+            currentCallKeyRef.current = res.callKeyB64;
+            setKeyState('ready');
+            return res.callKeyB64;
+          }
+          if (attempt < 2) {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+          }
+        }
+        setKeyState('failed');
+        return null;
+      } catch {
+        setKeyState('failed');
+        return null;
+      }
+    },
+    []
   );
 
   const markConnected = useCallback(() => {
@@ -354,15 +496,18 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       missedTimerRef.current = null;
     }
     setNetworkStatus('online');
+    setMediaState('connected');
     setActiveCall((prev) => {
       if (!prev) return prev;
-      return {
+      const updated: ActiveManagedCall = {
         ...prev,
         status: 'CONNECTED',
         connectedTimestamp: prev.connectedTimestamp ?? Date.now(),
       };
+      void syncForegroundService(updated);
+      return updated;
     });
-  }, []);
+  }, [syncForegroundService]);
 
   const createPeerConnection = useCallback(
     async (callId: string, targetUserId: string): Promise<RTCPeerConnection | null> => {
@@ -387,11 +532,27 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
         try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          const stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            } as any,
+            video: false,
+          });
           localStreamRef.current = stream;
           stream.getTracks().forEach((track) => {
             track.enabled = !mutedRef.current;
-            pc.addTrack(track, stream);
+            const sender = pc.addTrack(track, stream);
+            if (lowDataModeRef.current && sender && typeof (sender as any).getParameters === 'function') {
+              try {
+                const p = (sender as any).getParameters();
+                if (p?.encodings?.[0]) {
+                  p.encodings[0].maxBitrate = 24000;
+                  void (sender as any).setParameters(p).catch(() => {});
+                }
+              } catch {}
+            }
           });
         } catch (err: any) {
           setCallNotice(err?.message || 'Microphone access unavailable; listen-only mode enabled.');
@@ -436,10 +597,14 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         setWebrtcState(state);
         if (state === 'connected') {
           markConnected();
+        } else if (state === 'connecting' || state === 'new') {
+          setMediaState('connecting');
         } else if (state === 'disconnected') {
+          setMediaState('reconnecting');
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
         } else if (state === 'failed') {
+          setMediaState('reconnecting');
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
           setCallNotice('Audio connection failed — retrying network path...');
@@ -555,22 +720,39 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         throw new Error('Native WebRTC is unavailable on this runtime.');
       }
 
-      const tokenRes = await apiClient.getCallToken(callId);
+      const myId = userRef.current?.id;
+      const localDeviceId = myId ? await mobileE2ee.getLocalDeviceId(myId) : undefined;
+      const tokenRes = await apiClient.getCallToken(callId, localDeviceId);
       if (!tokenRes.success || !tokenRes.data) {
         throw new Error(tokenRes.message || 'Unable to obtain group call session');
       }
 
       const tokenData: any = tokenRes.data;
+      const epoch: number = tokenData.keyEpoch || 1;
+      const participantsList = Array.isArray(tokenData.participants) ? tokenData.participants : [];
+      const participantIds = participantsList.map((p: any) => p.userId).filter(Boolean);
+      const isInitiator = activeCallRef.current?.direction === 'outgoing';
+
+      // Exchange/verify per-call E2EE media key BEFORE joining SFU room (fail-closed)
+      let callKeyB64 = currentCallKeyRef.current;
+      if (!callKeyB64 || (activeCallRef.current?.keyEpoch || 1) < epoch) {
+        callKeyB64 = await prepareCallMediaKey(
+          callId,
+          epoch,
+          participantIds,
+          isInitiator,
+          'SFU_ROOM_JOIN'
+        );
+      }
+
       if (tokenData.transport === 'WEBRTC_MESH' || !tokenData.token || !tokenData.livekitUrl) {
         // WebRTC Mesh fallback when LiveKit SFU is not configured
-        const myId = userRef.current?.id;
         const currentPeerId = activeCallRef.current?.recipientId;
         if (pcRef.current && currentPeerId && !meshPeersRef.current.has(currentPeerId)) {
           meshPeersRef.current.set(currentPeerId, pcRef.current);
           pcRef.current = null;
         }
 
-        const participantsList = Array.isArray(tokenData.participants) ? tokenData.participants : [];
         const mappedParticipants: SfuParticipantItem[] = participantsList.map((p: any) => ({
           userId: p.userId,
           name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
@@ -581,7 +763,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setSfuParticipants(mappedParticipants);
         }
 
-        setActiveCall((prev) => (prev ? { ...prev, callMode: CallMode.SFU_GROUP } : prev));
+        setActiveCall((prev) =>
+          prev ? { ...prev, callMode: CallMode.SFU_GROUP, keyEpoch: epoch } : prev
+        );
 
         for (const p of participantsList) {
           if (p.userId && p.userId !== myId && p.status === 'JOINED' && !meshPeersRef.current.has(p.userId)) {
@@ -597,13 +781,41 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         return;
       }
 
+      // LiveKit SFU MUST fail closed if per-call E2EE media key could not be verified
+      if (!callKeyB64) {
+        setKeyState('failed');
+        setMediaState('failed');
+        throw new Error('End-to-end call encryption key could not be verified. Call aborted.');
+      }
+
       const { token, livekitUrl } = tokenData;
-      const { Room: LiveKitRoom, RoomEvent, Track } =
+      const { Room: LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } =
         require('livekit-client') as typeof import('livekit-client');
+
+      let e2eeConfig: any = undefined;
+      if (Platform.OS === 'web' && typeof Worker !== 'undefined') {
+        try {
+          const keyProvider = new ExternalE2EEKeyProvider();
+          livekitKeyProviderRef.current = keyProvider;
+          e2eeConfig = {
+            keyProvider,
+            worker: new Worker(
+              new URL('livekit-client/e2ee-worker', (globalThis as any).location?.href || 'http://localhost'),
+              { type: 'module' }
+            ),
+          };
+          await keyProvider.setKey(callKeyB64);
+        } catch {
+          setKeyState('failed');
+          setMediaState('failed');
+          throw new Error('Failed to initialize media frame encryption worker');
+        }
+      }
 
       const room = new LiveKitRoom({
         adaptiveStream: false,
         dynacast: true,
+        ...(e2eeConfig ? { e2ee: e2eeConfig } : {}),
       });
       livekitRoomRef.current = room;
 
@@ -669,13 +881,121 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       await room.connect(livekitUrl, token);
       await room.localParticipant.setMicrophoneEnabled(!mutedRef.current);
-      setActiveCall((prev) => (prev ? { ...prev, callMode: CallMode.SFU_GROUP } : prev));
+      setActiveCall((prev) =>
+        prev ? { ...prev, callMode: CallMode.SFU_GROUP, keyEpoch: epoch } : prev
+      );
       markConnected();
       syncParticipants();
       cleanupP2POnly();
     },
-    [cleanupP2POnly, ensureNativeGlobalsAndPermission, markConnected, terminateCallState]
+    [cleanupP2POnly, ensureNativeGlobalsAndPermission, markConnected, prepareCallMediaKey, terminateCallState]
   );
+
+  // Adaptive audio telemetry & quality scoring (rolling 2.5s window over WebRTC getStats)
+  useEffect(() => {
+    const status = activeCall?.status;
+    if (status !== 'CONNECTED' && status !== 'RECONNECTING') return;
+
+    let prevBytes = 0;
+    let prevTs = 0;
+    const poll = async () => {
+      const pc = pcRef.current || meshPeersRef.current.values().next().value;
+      if (!pc || typeof (pc as any).getStats !== 'function') return;
+      try {
+        const stats = await (pc as any).getStats();
+        let rttMs = 0;
+        let jitterMs = 0;
+        let packetsLost = 0;
+        let packetsReceived = 0;
+        let bytesSent = 0;
+
+        stats.forEach((report: any) => {
+          if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.currentRoundTripTime) {
+            rttMs = Math.round(report.currentRoundTripTime * 1000);
+          }
+          if (report.type === 'inbound-rtp' && report.kind === 'audio') {
+            if (typeof report.jitter === 'number') {
+              jitterMs = Math.round(report.jitter * 1000);
+            }
+            packetsLost += Number(report.packetsLost || 0);
+            packetsReceived += Number(report.packetsReceived || 0);
+          }
+          if (report.type === 'outbound-rtp' && report.kind === 'audio') {
+            bytesSent += Number(report.bytesSent || 0);
+          }
+        });
+
+        const totalPackets = packetsLost + packetsReceived;
+        const packetLossPct =
+          totalPackets > 0 ? Number(((packetsLost / totalPackets) * 100).toFixed(2)) : 0;
+
+        const now = Date.now();
+        let bitrateKbps = lowDataModeRef.current ? 24 : 48;
+        if (prevTs > 0 && bytesSent >= prevBytes) {
+          const dtSec = (now - prevTs) / 1000;
+          if (dtSec > 0) {
+            bitrateKbps = Math.max(8, Math.round(((bytesSent - prevBytes) * 8) / dtSec / 1000));
+          }
+        }
+        prevBytes = bytesSent;
+        prevTs = now;
+
+        statsHistoryRef.current.push({ rttMs, jitterMs, packetLossPct });
+        if (statsHistoryRef.current.length > 4) {
+          statsHistoryRef.current.shift();
+        }
+        const samples = statsHistoryRef.current;
+        const avgRtt = Math.round(samples.reduce((a, b) => a + b.rttMs, 0) / samples.length);
+        const avgJitter = Math.round(samples.reduce((a, b) => a + b.jitterMs, 0) / samples.length);
+        const avgLoss = Number(
+          (samples.reduce((a, b) => a + b.packetLossPct, 0) / samples.length).toFixed(2)
+        );
+
+        let quality: CallQualityLevel = 'GOOD';
+        if (
+          avgRtt > CALL_QUALITY_THRESHOLDS.DEGRADED_RTT_MS ||
+          avgJitter > CALL_QUALITY_THRESHOLDS.DEGRADED_JITTER_MS ||
+          avgLoss > CALL_QUALITY_THRESHOLDS.DEGRADED_LOSS_PCT
+        ) {
+          quality = 'CRITICAL';
+        } else if (
+          avgRtt > CALL_QUALITY_THRESHOLDS.GOOD_RTT_MS ||
+          avgJitter > CALL_QUALITY_THRESHOLDS.GOOD_JITTER_MS ||
+          avgLoss > CALL_QUALITY_THRESHOLDS.GOOD_LOSS_PCT
+        ) {
+          quality = 'DEGRADED';
+        }
+
+        setCallQuality({
+          rttMs: avgRtt,
+          jitterMs: avgJitter,
+          packetLossPct: avgLoss,
+          bitrateKbps,
+          quality,
+          updatedAt: now,
+        });
+
+        // Dynamically adapt outbound audio bitrate when network is CRITICAL or Low Data Mode is active
+        const targetBitrate = lowDataModeRef.current ? 24000 : quality === 'CRITICAL' ? 20000 : 48000;
+        if (typeof (pc as any).getSenders === 'function') {
+          for (const sender of (pc as any).getSenders()) {
+            if (sender?.track?.kind === 'audio' && typeof sender.getParameters === 'function') {
+              try {
+                const params = sender.getParameters();
+                if (params?.encodings?.[0] && params.encodings[0].maxBitrate !== targetBitrate) {
+                  params.encodings[0].maxBitrate = targetBitrate;
+                  void sender.setParameters(params).catch(() => {});
+                }
+              } catch {}
+            }
+          }
+        }
+      } catch {}
+    };
+
+    const timer = setInterval(() => void poll(), 2500);
+    return () => clearInterval(timer);
+  }, [activeCall?.callId, activeCall?.status]);
 
   // Duration ticker whenever call has connected
   const isCallConnected =
@@ -1095,6 +1415,52 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     const unBusy = socketManager.on(SOCKET_EVENTS.CALL_BUSY, handleRemoteEnd);
     const unEnd = socketManager.on(SOCKET_EVENTS.CALL_END, handleRemoteEnd);
 
+    const unParticipantRemoved = socketManager.on(
+      SOCKET_EVENTS.CALL_PARTICIPANT_REMOVED,
+      (payload: any) => {
+        const cur = activeCallRef.current;
+        if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
+        const removedId = payload?.removedUserId;
+        if (removedId && removedId === userRef.current?.id) {
+          setCallNotice('You were removed from the call by the host');
+          terminateCallState(cur.callId);
+          return;
+        }
+        if (removedId) {
+          const peerPc = meshPeersRef.current.get(removedId);
+          if (peerPc) {
+            try {
+              peerPc.close();
+            } catch {}
+            meshPeersRef.current.delete(removedId);
+          }
+          setSfuParticipants((prev) => prev.filter((p) => p.userId !== removedId));
+        }
+      }
+    );
+
+    const unKeyRotated = socketManager.on(
+      SOCKET_EVENTS.CALL_KEY_ROTATED,
+      async (payload: any) => {
+        const cur = activeCallRef.current;
+        if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
+        const nextEpoch = Number(payload?.keyEpoch || cur.keyEpoch + 1);
+        setActiveCall((prev) => (prev ? { ...prev, keyEpoch: nextEpoch } : prev));
+        const myId = userRef.current?.id;
+        if (!myId) return;
+        const updatedKey = await prepareCallMediaKey(
+          cur.callId,
+          nextEpoch,
+          [],
+          false,
+          payload?.reason || 'EPOCH_ROTATION'
+        );
+        if (updatedKey && livekitKeyProviderRef.current?.setKey) {
+          await livekitKeyProviderRef.current.setKey(updatedKey).catch(() => {});
+        }
+      }
+    );
+
     return () => {
       unConnect();
       unDisconnect();
@@ -1113,6 +1479,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       unCancel();
       unBusy();
       unEnd();
+      unParticipantRemoved();
+      unKeyRotated();
     };
   }, [
     user?.id,
@@ -1196,13 +1564,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         status: direction === 'incoming' ? 'CONNECTING' : 'OUTGOING',
         startTimestamp: Date.now(),
         connectedTimestamp: null,
-        e2eeKeySalt: params.e2eeKeySalt || null,
+        keyEpoch: 1,
       };
 
       activeCallRef.current = nextCall;
       setActiveCall(nextCall);
       setIsMinimized(false);
       setCallNotice(null);
+      setMediaState('connecting');
+      void syncForegroundService(nextCall);
 
       await ensureNativeGlobalsAndPermission();
       await socketManager.connect().catch(() => {});
@@ -1230,7 +1600,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         try {
           await createPeerConnection(callId, resolvedRecipientId);
         } catch {}
-        const response = await apiClient.respondToCall(callId, 'ACCEPT').catch((err) => ({
+        const myId = userRef.current?.id;
+        const deviceId = myId ? await mobileE2ee.getLocalDeviceId(myId) : undefined;
+        const response = await apiClient.respondToCall(callId, 'ACCEPT', deviceId).catch((err) => ({
           success: false,
           message: err?.message || 'This call is no longer available',
         }));
@@ -1239,8 +1611,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setCallNotice(response.message || 'This call is no longer available');
           return;
         }
+        // Verify P2P call E2EE envelope in parallel without blocking ICE negotiation
+        void prepareCallMediaKey(callId, 1, [resolvedRecipientId], false, 'P2P_ACCEPT');
         // Redundant socket accept in case caller missed or reconnected during REST accept
-        socketManager.sendCallAccept(callId, resolvedRecipientId);
+        socketManager.sendCallAccept(callId, resolvedRecipientId, deviceId);
         const buffered = pendingOfferRef.current;
         if (buffered && buffered.callId === callId) {
           pendingOfferRef.current = null;
@@ -1272,11 +1646,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
               socketManager.cancelCall(callId, resolvedRecipientId);
               terminateCallState(callId);
             }
-          }, 45000);
+          }, DEFAULT_CALL_RING_TIMEOUT_SECONDS * 1000);
         }
       }
     },
-    [connectToLiveKitRoom, createPeerConnection, ensureNativeGlobalsAndPermission, markConnected, terminateCallState]
+    [connectToLiveKitRoom, createPeerConnection, ensureNativeGlobalsAndPermission, markConnected, prepareCallMediaKey, syncForegroundService, terminateCallState]
   );
 
   const startOutgoingCall = useCallback(
@@ -1291,7 +1665,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
       initiatingCallRef.current = true;
       try {
-        const response = await apiClient.initiateCall(params.recipientId, params.conversationId);
+        const clientRequestId = `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+        const response = await apiClient.initiateCall(
+          params.recipientId,
+          params.conversationId,
+          clientRequestId
+        );
         if (!response.success || !response.data) {
           throw new Error(response.message || 'Unable to start the call');
         }
@@ -1309,10 +1688,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           status: 'OUTGOING',
           startTimestamp: Date.now(),
           connectedTimestamp: null,
+          keyEpoch: 1,
         };
         activeCallRef.current = nextCall;
         setActiveCall(nextCall);
         setIsMinimized(false);
+        setMediaState('connecting');
+        void prepareCallMediaKey(call.id, 1, [params.recipientId], true, 'P2P_INITIATE');
         await socketManager.connect().catch(() => {});
         routerRef.current.push({
           pathname: '/call/[id]',
@@ -1329,7 +1711,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         initiatingCallRef.current = false;
       }
     },
-    []
+    [prepareCallMediaKey]
   );
 
   const startGroupCall = useCallback(async (conversationId: string, displayName: string) => {
@@ -1344,6 +1726,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
 
       const callId = response.data.callSession.id;
+      const participants = response.data.callSession?.participants || [];
+      const participantIds = participants.map((p: any) => p.userId).filter(Boolean);
       const nextCall: ActiveManagedCall = {
         callId,
         callerId: userRef.current?.id || '',
@@ -1356,37 +1740,40 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         status: 'CONNECTING',
         startTimestamp: Date.now(),
         connectedTimestamp: null,
-        e2eeKeySalt: response.data.e2eeKeySalt || null,
+        keyEpoch: 1,
       };
       activeCallRef.current = nextCall;
       setActiveCall(nextCall);
       setIsMinimized(false);
+      setMediaState('connecting');
+      await prepareCallMediaKey(callId, 1, participantIds, true, 'GROUP_CALL_INITIATE');
       routerRef.current.push({
         pathname: '/call/[id]',
         params: {
           id: callId,
           name: displayName || 'Group Audio Call',
           isGroup: 'true',
-          e2eeKeySalt: response.data.e2eeKeySalt || '',
           direction: 'outgoing',
         },
       });
     } finally {
       initiatingCallRef.current = false;
     }
-  }, []);
+  }, [prepareCallMediaKey]);
 
   const acceptIncomingCall = useCallback(
     async (inviteOverride?: IncomingCallInvite | null) => {
       const invite = inviteOverride ?? incomingCallRef.current;
       if (!invite) return;
 
+      const myId = userRef.current?.id;
+      const deviceId = myId ? await mobileE2ee.getLocalDeviceId(myId) : undefined;
       const response = invite.isGroupInvite
         ? await apiClient
             .respondToGroupCallInvite(invite.callSessionId || invite.callId, 'ACCEPT')
             .catch((err) => ({ success: false, message: err?.message }))
         : await apiClient
-            .respondToCall(invite.callId, 'ACCEPT')
+            .respondToCall(invite.callId, 'ACCEPT', deviceId)
             .catch((err) => ({ success: false, message: err?.message }));
       if (!response.success) {
         setCallNotice(response.message || 'This call is no longer available');
@@ -1409,11 +1796,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         status: 'CONNECTING',
         startTimestamp: Date.now(),
         connectedTimestamp: null,
-        e2eeKeySalt: invite.e2eeKeySalt || null,
+        keyEpoch: 1,
       };
       activeCallRef.current = preActive;
       setActiveCall(preActive);
       setIsMinimized(false);
+      setMediaState('connecting');
+      void syncForegroundService(preActive);
       if (invite.isGroupInvite) {
         connectToLiveKitRoom(invite.callSessionId || invite.callId).catch((err) => {
           setCallNotice(err?.message || 'Unable to join group call');
@@ -1429,12 +1818,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           avatarUrl: invite.callerAvatarUrl || '',
           conversationId: invite.conversationId || '',
           isGroup: invite.isGroupInvite ? 'true' : 'false',
-          e2eeKeySalt: invite.e2eeKeySalt || '',
           direction: 'incoming',
         },
       });
     },
-    [dismissIncomingOsAlert]
+    [connectToLiveKitRoom, dismissIncomingOsAlert, syncForegroundService]
   );
 
   const rejectIncomingCall = useCallback(async (inviteOverride?: IncomingCallInvite | null) => {
@@ -1471,7 +1859,6 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         avatarUrl: cur.avatarUrl || '',
         conversationId: cur.conversationId || '',
         isGroup: cur.callMode === CallMode.SFU_GROUP ? 'true' : 'false',
-        e2eeKeySalt: cur.e2eeKeySalt || '',
         direction: cur.direction,
       },
     });
@@ -1486,11 +1873,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     }
 
     if (cur.callMode === CallMode.SFU_GROUP || livekitRoomRef.current) {
-      apiClient.updateCallState(cur.callId, CallStatus.ENDED, dur).catch(() => {});
+      apiClient.endCall(cur.callId, dur).catch(() => {
+        apiClient.updateCallState(cur.callId, CallStatus.ENDED, dur).catch(() => {});
+      });
     } else if (cur.recipientId) {
       if (cur.status !== 'CONNECTED' && cur.direction !== 'incoming') {
+        apiClient.cancelCall(cur.callId).catch(() => {});
         socketManager.cancelCall(cur.callId, cur.recipientId);
       } else {
+        apiClient.endCall(cur.callId, dur).catch(() => {});
         socketManager.endCall(cur.callId, cur.recipientId, dur);
       }
     }
@@ -1516,27 +1907,90 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     }
   }, []);
 
-  const toggleSpeaker = useCallback(async () => {
-    const next = !speakerRef.current;
-    speakerRef.current = next;
-    setSpeaker(next);
+  const selectAudioRoute = useCallback(async (route: AudioRoute) => {
+    setAudioRoute(route);
+    const isSpk = route === 'SPEAKER';
+    speakerRef.current = isSpk;
+    setSpeaker(isSpk);
+    if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.setAudioRoute) {
+      await NativeModules.CallAudioBridge.setAudioRoute(route).catch(() => {});
+    }
     const lkNative = getLiveKitNative();
     if (lkNative) {
       try {
-        await lkNative.AudioSession.selectAudioOutput(next ? 'speaker' : 'earpiece');
+        await lkNative.AudioSession.selectAudioOutput(
+          route === 'SPEAKER'
+            ? 'speaker'
+            : route === 'BLUETOOTH'
+              ? 'bluetooth'
+              : route === 'WIRED_HEADSET'
+                ? 'headset'
+                : 'earpiece'
+        );
       } catch {}
     }
   }, []);
 
-  const escalateToGroup = useCallback(async (friendUserIds: string[]) => {
-    const cur = activeCallRef.current;
-    if (!cur) return;
-    const res = await apiClient.escalateCallToGroup(cur.callId, friendUserIds);
-    if (!res.success) {
-      throw new Error(res.message || 'Failed to invite friend');
-    }
-    setCallNotice('Invitation sent. Upgrading to group call...');
-  }, []);
+  const toggleSpeaker = useCallback(async () => {
+    const nextRoute: AudioRoute = speakerRef.current ? 'EARPIECE' : 'SPEAKER';
+    await selectAudioRoute(nextRoute);
+  }, [selectAudioRoute]);
+
+  const escalateToGroup = useCallback(
+    async (friendUserIds: string[]) => {
+      const cur = activeCallRef.current;
+      if (!cur) return;
+      const res = await apiClient.escalateCallToGroup(cur.callId, friendUserIds);
+      if (!res.success) {
+        throw new Error(res.message || 'Failed to invite friend');
+      }
+      const nextEpoch = res.data?.keyEpoch || cur.keyEpoch + 1;
+      const allParticipants = [
+        ...(res.data?.existingParticipantIds || []),
+        ...(res.data?.invitedUserIds || friendUserIds),
+      ];
+      const rotatedKey = await prepareCallMediaKey(
+        cur.callId,
+        nextEpoch,
+        allParticipants,
+        true,
+        'CALL_ESCALATED_TO_SFU'
+      );
+      if (rotatedKey && livekitKeyProviderRef.current?.setKey) {
+        await livekitKeyProviderRef.current.setKey(rotatedKey).catch(() => {});
+      }
+      setActiveCall((prev) => (prev ? { ...prev, keyEpoch: nextEpoch } : prev));
+      setCallNotice('Invitation sent. Rotating encrypted call key for group call...');
+    },
+    [prepareCallMediaKey]
+  );
+
+  const removeParticipant = useCallback(
+    async (targetUserId: string) => {
+      const cur = activeCallRef.current;
+      if (!cur) return;
+      const res = await apiClient.removeCallParticipant(cur.callId, targetUserId);
+      if (!res.success || !res.data) {
+        throw new Error(res.message || 'Failed to remove participant');
+      }
+      const nextEpoch = res.data.keyEpoch || cur.keyEpoch + 1;
+      const remainingIds = (res.data.remainingParticipantIds || []).filter(Boolean);
+      const rotatedKey = await prepareCallMediaKey(
+        cur.callId,
+        nextEpoch,
+        remainingIds,
+        true,
+        'PARTICIPANT_REMOVED'
+      );
+      if (rotatedKey && livekitKeyProviderRef.current?.setKey) {
+        await livekitKeyProviderRef.current.setKey(rotatedKey).catch(() => {});
+      }
+      setSfuParticipants((prev) => prev.filter((p) => p.userId !== targetUserId));
+      setActiveCall((prev) => (prev ? { ...prev, keyEpoch: nextEpoch } : prev));
+      setCallNotice('Participant removed and call encryption key rotated.');
+    },
+    [prepareCallMediaKey]
+  );
 
   const clearCallNotice = useCallback(() => {
     setCallNotice(null);
@@ -1551,6 +2005,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       muted,
       peerMuted,
       speaker,
+      audioRoute,
+      availableAudioRoutes,
+      mediaState,
+      keyState,
+      callQuality,
+      lowDataMode,
       callDuration,
       webrtcState,
       networkStatus,
@@ -1568,7 +2028,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       endCall,
       toggleMute,
       toggleSpeaker,
+      selectAudioRoute,
       escalateToGroup,
+      removeParticipant,
       reconcileWithServer,
       setIncomingFromExternal: setIncomingCall,
     }),
@@ -1580,6 +2042,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       muted,
       peerMuted,
       speaker,
+      audioRoute,
+      availableAudioRoutes,
+      mediaState,
+      keyState,
+      callQuality,
+      lowDataMode,
       callDuration,
       webrtcState,
       networkStatus,
@@ -1596,7 +2064,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       endCall,
       toggleMute,
       toggleSpeaker,
+      selectAudioRoute,
       escalateToGroup,
+      removeParticipant,
       reconcileWithServer,
     ]
   );

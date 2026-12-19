@@ -5,6 +5,7 @@ import { SocketServer } from './sockets/socket.server.js';
 import { prisma } from './database/prisma.js';
 import { seedDemoAccounts } from './services/seed.service.js';
 import { queueService } from './services/queue.service.js';
+import { startExpireRingingCallsJob } from './modules/calls/jobs/expire-ringing-calls.job.js';
 
 const startServer = async () => {
   const app = createApp();
@@ -53,8 +54,11 @@ const startServer = async () => {
     }
   }
 
+  const expireRingingTimer = startExpireRingingCallsJob(15_000);
+
   const shutdown = async () => {
     console.log('\n🛑 Graceful shutdown initiated...');
+    clearInterval(expireRingingTimer);
     if (keepAliveTimer) clearInterval(keepAliveTimer);
     await queueService.close().catch(() => {});
     server.close(async () => {

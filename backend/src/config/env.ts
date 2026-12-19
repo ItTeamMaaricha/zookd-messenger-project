@@ -87,10 +87,13 @@ const envSchema = z.object({
   TURN_SERVER_USERNAME: z.string().optional(),
   TURN_SERVER_CREDENTIAL: z.string().optional(),
 
-  // LiveKit SFU (Group Calling & P2P -> SFU Escalation)
+  // LiveKit SFU & Call Lifecycle
   LIVEKIT_URL: z.string().optional(),
   LIVEKIT_API_KEY: z.string().optional(),
   LIVEKIT_API_SECRET: z.string().optional(),
+  LIVEKIT_DEFAULT_MAX_PARTICIPANTS: z.coerce.number().int().min(2).max(50).default(8),
+  LIVEKIT_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(86400).default(900),
+  CALL_RING_TIMEOUT_SECONDS: z.coerce.number().int().min(15).max(180).default(45),
 
   // Storage (Neon Object Storage / S3 / MinIO / R2 / Local)
   STORAGE_DRIVER: z.enum(['local', 's3', 'minio', 'r2', 'neon']).default('local'),

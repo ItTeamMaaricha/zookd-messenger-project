@@ -1,17 +1,40 @@
 import { Request, Response, NextFunction } from 'express';
 import { callsService } from './calls.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
-import { SOCKET_EVENTS } from '@messenger/shared';
+import { CallStatus, SOCKET_EVENTS } from '@messenger/shared';
 
 export class CallsController {
   async getIceServers(_req: Request, res: Response): Promise<void> {
     res.status(200).json({ success: true, data: callsService.getIceServers() });
   }
 
+  async getSettings(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await callsService.getCallSettings(req.user!.id);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async updateSettings(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await callsService.updateCallSettings(req.user!.id, req.body || {});
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
   async initiate(req: Request, res: Response, _next: NextFunction): Promise<void> {
     try {
-      const { recipientId, conversationId } = req.body;
-      const data = await callsService.initiateCall(req.user!.id, recipientId, conversationId);
+      const { recipientId, conversationId, clientRequestId } = req.body;
+      const data = await callsService.initiateCall(
+        req.user!.id,
+        recipientId,
+        conversationId,
+        clientRequestId
+      );
       SocketServer.getInstance()?.emitToUser(recipientId, SOCKET_EVENTS.CALL_INCOMING, {
         ...data,
         callId: data.id,
@@ -34,7 +57,7 @@ export class CallsController {
             callId: result.callSession.id,
             callSessionId: result.callSession.id,
             roomName: result.roomName,
-            e2eeKeySalt: result.e2eeKeySalt,
+            keyEpoch: result.keyEpoch,
             inviterId: req.user!.id,
             conversationId,
           });
@@ -46,6 +69,15 @@ export class CallsController {
     }
   }
 
+  async getById(req: Request, res: Response): Promise<void> {
+    try {
+      const data = await callsService.getCallById(req.user!.id, String(req.params.id));
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(404).json({ success: false, message: err.message });
+    }
+  }
+
   async escalate(req: Request, res: Response): Promise<void> {
     try {
       const callId = req.params.id as string;
@@ -54,24 +86,22 @@ export class CallsController {
 
       const socketServer = SocketServer.getInstance();
       if (socketServer) {
-        // Notify existing P2P participants to transition seamlessly to the LiveKit SFU room
         for (const uid of result.existingParticipantIds) {
           socketServer.emitToUser(uid, SOCKET_EVENTS.CALL_ESCALATED, {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
-            e2eeKeySalt: result.e2eeKeySalt,
+            keyEpoch: result.keyEpoch,
             participants: result.callSession?.participants || [],
           });
         }
 
-        // Notify newly invited participants
         for (const inviteeId of result.invitedUserIds) {
           socketServer.emitToUser(inviteeId, SOCKET_EVENTS.CALL_PARTICIPANT_INVITED, {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
-            e2eeKeySalt: result.e2eeKeySalt,
+            keyEpoch: result.keyEpoch,
             inviterId: req.user!.id,
           });
         }
@@ -96,7 +126,7 @@ export class CallsController {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
-            e2eeKeySalt: result.e2eeKeySalt,
+            keyEpoch: result.keyEpoch,
             participants: result.callSession?.participants || [],
           });
         }
@@ -105,7 +135,7 @@ export class CallsController {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
-            e2eeKeySalt: result.e2eeKeySalt,
+            keyEpoch: result.keyEpoch,
             inviterId: req.user!.id,
           });
         }
@@ -120,7 +150,8 @@ export class CallsController {
   async getToken(req: Request, res: Response): Promise<void> {
     try {
       const callId = req.params.id as string;
-      const data = await callsService.mintLiveKitToken(req.user!.id, callId);
+      const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId : undefined;
+      const data = await callsService.mintLiveKitToken(req.user!.id, callId, deviceId);
       if (data.transport === 'WEBRTC_MESH' && Array.isArray(data.participants)) {
         const socketServer = SocketServer.getInstance();
         if (socketServer) {
@@ -140,6 +171,93 @@ export class CallsController {
       res.status(200).json({ success: true, data });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async accept(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId : undefined;
+      const data = await callsService.respondToCall(req.user!.id, callId, 'ACCEPT', deviceId);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async reject(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const data = await callsService.respondToCall(req.user!.id, callId, 'REJECT');
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async cancel(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const data = await callsService.cancelCall(req.user!.id, callId);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async end(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const durationSeconds =
+        typeof req.body?.durationSeconds === 'number' ? req.body.durationSeconds : undefined;
+      const data = await callsService.updateCallState(
+        req.user!.id,
+        callId,
+        CallStatus.ENDED,
+        durationSeconds
+      );
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async removeParticipant(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const targetUserId = String(req.params.userId);
+      const data = await callsService.removeParticipant(req.user!.id, callId, targetUserId);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async publishKeys(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const data = await callsService.publishCallKeyEnvelopes(req.user!.id, callId, req.body);
+      res.status(201).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async getKeys(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const deviceId =
+        typeof req.query.deviceId === 'string' && req.query.deviceId.trim()
+          ? req.query.deviceId.trim()
+          : undefined;
+      const epoch =
+        typeof req.query.epoch === 'string' && req.query.epoch.trim()
+          ? Number(req.query.epoch)
+          : undefined;
+      const data = await callsService.getCallKeyEnvelopes(req.user!.id, callId, deviceId, epoch);
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(403).json({ success: false, message: err.message });
     }
   }
 
@@ -176,7 +294,8 @@ export class CallsController {
     try {
       const callId = req.params.id as string;
       const action = req.body?.action === 'REJECT' ? 'REJECT' : 'ACCEPT';
-      const data = await callsService.respondToCall(req.user!.id, callId, action);
+      const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId : undefined;
+      const data = await callsService.respondToCall(req.user!.id, callId, action, deviceId);
       res.status(200).json({ success: true, data });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });

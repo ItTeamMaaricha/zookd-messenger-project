@@ -141,8 +141,8 @@ export class MessengerSocketManager {
     this.emit(SOCKET_EVENTS.CALL_RINGING, { callId, targetUserId: callerId });
   }
 
-  sendCallAccept(callId: string, callerId: string): void {
-    this.emit(SOCKET_EVENTS.CALL_ACCEPT, { callId, targetUserId: callerId });
+  sendCallAccept(callId: string, callerId: string, deviceId?: string): void {
+    this.emit(SOCKET_EVENTS.CALL_ACCEPT, { callId, targetUserId: callerId, ...(deviceId ? { deviceId } : {}) });
   }
 
   sendCallOffer(callId: string, recipientId: string, sdp: any): void {

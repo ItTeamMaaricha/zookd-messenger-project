@@ -4,13 +4,14 @@
 1-on-1 audio calls use **WebRTC** (`DTLS-SRTP`, Opus codec, `echoCancellation`, `noiseSuppression`, `autoGainControl`) with Socket.IO signaling and `GET /api/v1/calls/ice-servers` (Google STUN + optional Coturn TURN).
 
 ## Call Lifecycle & State Machine
-- **Initiate**: Caller calls `POST /api/v1/calls` (validates mutual friendship & block list, creates `CallSession` (`mode=P2P`) + `CallRecord`, and emits `call:incoming` directly to the recipient from `CallsController.initiate()`). Clients do not emit a second `call:initiate`; they deduplicate `call:incoming` by `callId`.
+- **Initiate**: Caller calls `POST /api/v1/calls` with a unique `clientRequestId` (validates mutual friendship, block list, and recipient `CallSetting.allowCallsFrom`, creates `CallSession` (`mode=P2P`, `expiresAt`) + `CallRecord`, and emits `call:incoming` directly to the recipient from `CallsController.initiate()` without plaintext key salts). Clients deduplicate `call:incoming` by `callId`.
 - **Ringing & Busy**: Recipient responds with `call:ringing`, or `call:busy` if already in an active call.
-- **Answer / Decline**: `POST /api/v1/calls/:id/respond` is the authoritative, idempotent accept/reject path. The backend persists the call state and emits the corresponding Socket.IO event; clients must not also emit a second `call:accept` or `call:reject`.
-- **Missed Timeout**: Caller auto-cancels after 45 seconds (`MISSED` + `call:cancel`).
+- **Answer / Decline**: `POST /api/v1/calls/:id/accept` (or `/respond`) performs an atomic `acceptedDeviceId` compare-and-set transition so only the answering device wins multi-device accept races.
+- **Per-Call E2EE Media Keys**: Initiators publish per-device X3DH-encrypted `CallKeyEnvelope` records (`POST /api/v1/calls/:id/keys`, domain-separated via `ZOOKD_CALL_MEDIA_KEY_V1`) rather than reusing messaging keys or sending salts in push/deep links.
+- **Missed Timeout**: Caller auto-cancels after 45 seconds (`MISSED` + `call:cancel`), and the background `expireStaleRingingCalls` job sweeps expired `INITIATING`/`RINGING` calls into `MISSED`.
 - **Media Negotiation**: On `call:accept`, caller creates `RTCPeerConnection`, gathers ICE candidates, sends `call:offer`, recipient responds with `call:answer`, and queued ICE candidates are flushed.
 - **Reconnection**: On `iceConnectionState === 'disconnected'`, caller triggers `createOffer({ iceRestart: true })` to recover from transient network drops.
-- **Controls**: Real microphone track mute (`track.enabled` + `call:mute`), audio output device switching (`setSinkId`), call duration timer, and `pc.getStats()` RTT-based network quality indicator (`GOOD` / `FAIR` / `POOR`).
+- **Controls & Adaptive Quality**: Real microphone track mute (`track.enabled` + `call:mute`), audio output switching (`setSinkId` on Web; `CallAudioBridge` Earpiece/Speaker/Wired/Bluetooth + `ZookdCallForegroundService` `foregroundServiceType="microphone"` on Android), call duration timer, and rolling 2.5s `pc.getStats()` RTT/jitter/loss quality indicator (`GOOD` / `DEGRADED` / `CRITICAL`) with automatic `lowDataMode` Opus bitrate adaptation.
 
 ## Native & Web Mobile Calling (`apps/mobile`)
 - Both Web (`SocketContext.tsx`) and Mobile (`call-manager.tsx`, `chat/[id].tsx`, `friends.tsx`) start calls through `POST /api/v1/calls`; the controller emits the incoming socket event and dispatches push notifications, avoiding duplicate initiation.

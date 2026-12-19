@@ -1,11 +1,28 @@
 import crypto from 'crypto';
-import { AccessToken } from 'livekit-server-sdk';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { prisma } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
-import { CallStatus, CallMode, NotificationType, SOCKET_EVENTS } from '@messenger/shared';
+import { CallSettings, CallStatus, CallMode, NotificationType, SOCKET_EVENTS } from '@messenger/shared';
 import { callsInitiatedTotal, callsEscalatedTotal } from '../../services/metrics.service.js';
 import { notificationsService } from '../notifications/notifications.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
+
+const TERMINAL_CALL_STATUSES = new Set<string>([
+  CallStatus.ENDED,
+  CallStatus.REJECTED,
+  CallStatus.CANCELED,
+  CallStatus.BUSY,
+  CallStatus.MISSED,
+  CallStatus.FAILED,
+]);
+
+function getLiveKitRoomService(): RoomServiceClient | null {
+  if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
+    return null;
+  }
+  const httpUrl = env.LIVEKIT_URL.replace(/^wss:\/\//i, 'https://').replace(/^ws:\/\//i, 'http://');
+  return new RoomServiceClient(httpUrl, env.LIVEKIT_API_KEY, env.LIVEKIT_API_SECRET);
+}
 
 export class CallsService {
   private formatCallRecord(call: any, status = call.status) {
@@ -15,16 +32,64 @@ export class CallsService {
       recipientId: call.recipientId,
       conversationId: call.conversationId,
       callSessionId: call.callSessionId,
+      clientRequestId: call.clientRequestId || null,
+      acceptedDeviceId: call.acceptedDeviceId || null,
       mode: (call.mode || CallMode.P2P) as CallMode,
       roomName: call.roomName,
       status: status as CallStatus,
       startedAt: call.startedAt?.toISOString() || null,
       endedAt: call.endedAt?.toISOString() || null,
+      expiresAt: call.expiresAt?.toISOString() || null,
       durationSeconds: call.durationSeconds,
       createdAt: call.createdAt.toISOString(),
       caller: { id: call.caller.id, profile: call.caller.profile },
       recipient: { id: call.recipient.id, profile: call.recipient.profile },
     };
+  }
+
+  async getCallSettings(userId: string): Promise<CallSettings> {
+    const existing = await prisma.callSetting.findUnique({ where: { userId } });
+    if (!existing) {
+      return {
+        allowCallsFrom: 'FRIENDS_ONLY',
+        allowGroupInvites: true,
+        lowDataMode: false,
+      };
+    }
+    return {
+      allowCallsFrom: existing.allowCallsFrom === 'NOBODY' ? 'NOBODY' : 'FRIENDS_ONLY',
+      allowGroupInvites: existing.allowGroupInvites,
+      lowDataMode: existing.lowDataMode,
+      updatedAt: existing.updatedAt.toISOString(),
+    };
+  }
+
+  async updateCallSettings(
+    userId: string,
+    input: Partial<CallSettings>
+  ): Promise<CallSettings> {
+    const row = await prisma.callSetting.upsert({
+      where: { userId },
+      create: {
+        userId,
+        allowCallsFrom: input.allowCallsFrom || 'FRIENDS_ONLY',
+        allowGroupInvites: input.allowGroupInvites ?? true,
+        lowDataMode: input.lowDataMode ?? false,
+      },
+      update: {
+        ...(input.allowCallsFrom !== undefined ? { allowCallsFrom: input.allowCallsFrom } : {}),
+        ...(input.allowGroupInvites !== undefined ? { allowGroupInvites: input.allowGroupInvites } : {}),
+        ...(input.lowDataMode !== undefined ? { lowDataMode: input.lowDataMode } : {}),
+      },
+    });
+    const formatted: CallSettings = {
+      allowCallsFrom: row.allowCallsFrom === 'NOBODY' ? 'NOBODY' : 'FRIENDS_ONLY',
+      allowGroupInvites: row.allowGroupInvites,
+      lowDataMode: row.lowDataMode,
+      updatedAt: row.updatedAt.toISOString(),
+    };
+    SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.CALL_SETTINGS_UPDATED, formatted);
+    return formatted;
   }
 
   private formatGroupCallSession(session: any, userId: string, status?: CallStatus) {
@@ -93,9 +158,39 @@ export class CallsService {
     return { iceServers };
   }
 
-  async initiateCall(callerId: string, recipientId: string, conversationId?: string) {
+  async initiateCall(
+    callerId: string,
+    recipientId: string,
+    conversationId?: string,
+    clientRequestId?: string
+  ) {
     if (callerId === recipientId) {
       throw new Error('Cannot start a call with yourself');
+    }
+
+    if (clientRequestId) {
+      const existingByReq = await prisma.callRecord.findFirst({
+        where: {
+          callerId,
+          clientRequestId,
+          status: {
+            in: [
+              CallStatus.INITIATING,
+              CallStatus.RINGING,
+              CallStatus.CONNECTING,
+              CallStatus.CONNECTED,
+              CallStatus.RECONNECTING,
+            ],
+          },
+        },
+        include: {
+          caller: { include: { profile: true } },
+          recipient: { include: { profile: true } },
+        },
+      });
+      if (existingByReq) {
+        return this.formatCallRecord(existingByReq);
+      }
     }
 
     const isFriend = await prisma.friendship.findFirst({
@@ -117,13 +212,23 @@ export class CallsService {
       throw new Error('Cannot call this user');
     }
 
-    // Expire stale un-answered ringing calls older than 90s before starting a new call
+    const recipientSetting = await prisma.callSetting
+      .findUnique({ where: { userId: recipientId } })
+      .catch(() => null);
+    if (recipientSetting?.allowCallsFrom === 'NOBODY') {
+      throw new Error('Recipient is not accepting voice calls right now');
+    }
+
+    const ringTimeoutMs = env.CALL_RING_TIMEOUT_SECONDS * 1000;
+    const expiresAt = new Date(Date.now() + ringTimeoutMs);
+
+    // Expire stale un-answered ringing calls older than timeout before starting a new call
     await prisma.callRecord
       .updateMany({
         where: {
           OR: [{ callerId }, { recipientId: callerId }],
           status: { in: [CallStatus.INITIATING, CallStatus.RINGING] },
-          createdAt: { lt: new Date(Date.now() - 90 * 1000) },
+          createdAt: { lt: new Date(Date.now() - ringTimeoutMs) },
         },
         data: { status: CallStatus.MISSED, endedAt: new Date() },
       })
@@ -136,10 +241,14 @@ export class CallsService {
           status: CallStatus.INITIATING,
           initiatorId: callerId,
           conversationId: conversationId || null,
+          clientRequestId: clientRequestId || null,
+          expiresAt,
+          maxParticipants: env.LIVEKIT_DEFAULT_MAX_PARTICIPANTS,
+          keyEpoch: 1,
           participants: {
             create: [
-              { userId: callerId, status: 'JOINED', joinedAt: new Date() },
-              { userId: recipientId, status: 'INVITED' },
+              { userId: callerId, role: 'HOST', status: 'JOINED', joinedAt: new Date() },
+              { userId: recipientId, role: 'PARTICIPANT', status: 'INVITED' },
             ],
           },
           events: {
@@ -158,6 +267,8 @@ export class CallsService {
           recipientId,
           conversationId,
           callSessionId: session.id,
+          clientRequestId: clientRequestId || null,
+          expiresAt,
           mode: CallMode.P2P,
           status: CallStatus.INITIATING,
         },
@@ -187,23 +298,8 @@ export class CallsService {
       .catch(() => {});
 
     return {
-      id: call.id,
-      callerId: call.callerId,
-      recipientId: call.recipientId,
-      conversationId: call.conversationId,
-      callSessionId: call.callSessionId,
-      mode: CallMode.P2P,
-      roomName: call.roomName,
-      status: call.status as CallStatus,
-      createdAt: call.createdAt.toISOString(),
-      caller: {
-        id: call.caller.id,
-        profile: call.caller.profile,
-      },
-      recipient: {
-        id: call.recipient.id,
-        profile: call.recipient.profile,
-      },
+      ...this.formatCallRecord(call),
+      keyEpoch: 1,
     };
   }
 
@@ -221,10 +317,24 @@ export class CallsService {
     }
 
     const roomName = `zookd_group_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-    const e2eeKeySalt = crypto.randomBytes(32).toString('base64');
-    const otherUserIds = participant.conversation.participants
+    const maxParticipants = env.LIVEKIT_DEFAULT_MAX_PARTICIPANTS;
+    const rawOtherUserIds = participant.conversation.participants
       .map((p) => p.userId)
       .filter((id) => id !== initiatorId);
+
+    const optOutSettings = await prisma.callSetting
+      .findMany({
+        where: {
+          userId: { in: rawOtherUserIds },
+          OR: [{ allowGroupInvites: false }, { allowCallsFrom: 'NOBODY' }],
+        },
+        select: { userId: true },
+      })
+      .catch(() => []);
+    const blockedInviteIds = new Set(optOutSettings.map((s) => s.userId));
+    const otherUserIds = rawOtherUserIds
+      .filter((id) => !blockedInviteIds.has(id))
+      .slice(0, Math.max(0, maxParticipants - 1));
 
     const session = await prisma.$transaction(async (tx) => {
       const created = await tx.callSession.create({
@@ -234,12 +344,17 @@ export class CallsService {
           roomName,
           initiatorId,
           conversationId,
-          e2eeKeySalt,
+          keyEpoch: 1,
+          maxParticipants,
           startedAt: new Date(),
           participants: {
             create: [
-              { userId: initiatorId, status: 'JOINED', joinedAt: new Date() },
-              ...otherUserIds.map((uid) => ({ userId: uid, status: 'INVITED' })),
+              { userId: initiatorId, role: 'HOST', status: 'JOINED', joinedAt: new Date() },
+              ...otherUserIds.map((uid) => ({
+                userId: uid,
+                role: 'PARTICIPANT',
+                status: 'INVITED',
+              })),
             ],
           },
           invitations: {
@@ -280,7 +395,6 @@ export class CallsService {
           recipientIds: otherUserIds,
           conversationId,
           roomName,
-          e2eeKeySalt,
         })
         .catch(() => {});
     }
@@ -288,7 +402,7 @@ export class CallsService {
     return {
       callSession: session,
       roomName,
-      e2eeKeySalt,
+      keyEpoch: 1,
       invitedUserIds: otherUserIds,
     };
   }
@@ -343,7 +457,7 @@ export class CallsService {
     }
 
     const roomName = session.roomName || `zookd_sfu_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
-    const e2eeKeySalt = session.e2eeKeySalt || crypto.randomBytes(32).toString('base64');
+    const nextEpoch = (session.keyEpoch || 1) + 1;
 
     const updatedSession = await prisma.$transaction(async (tx) => {
       const updated = await tx.callSession.update({
@@ -351,7 +465,7 @@ export class CallsService {
         data: {
           mode: CallMode.SFU_GROUP,
           roomName,
-          e2eeKeySalt,
+          keyEpoch: nextEpoch,
           status: CallStatus.CONNECTED,
           startedAt: session.startedAt || new Date(),
         },
@@ -415,7 +529,6 @@ export class CallsService {
           recipientIds: distinctInvitees,
           conversationId: session.conversationId || null,
           roomName,
-          e2eeKeySalt,
         })
         .catch(() => {});
     }
@@ -424,13 +537,13 @@ export class CallsService {
       callId: callRecord?.id || session.id,
       callSession: updatedSession,
       roomName,
-      e2eeKeySalt,
+      keyEpoch: nextEpoch,
       existingParticipantIds: session.participants.map((p) => p.userId),
       invitedUserIds: distinctInvitees,
     };
   }
 
-  async mintLiveKitToken(userId: string, callIdOrSessionId: string) {
+  async mintLiveKitToken(userId: string, callIdOrSessionId: string, deviceId?: string) {
     const callRecord = await prisma.callRecord.findUnique({
       where: { id: callIdOrSessionId },
     });
@@ -454,8 +567,16 @@ export class CallsService {
     }
 
     const participant = session.participants.find((p) => p.userId === userId);
-    if (!participant) {
+    if (!participant || participant.status === 'REMOVED' || participant.status === 'REJECTED') {
       throw new Error('You are not authorized to join this call room');
+    }
+
+    const activeParticipantCount = session.participants.filter(
+      (p) => p.status === 'JOINED' || p.status === 'INVITED'
+    ).length;
+    const maxCap = session.maxParticipants || env.LIVEKIT_DEFAULT_MAX_PARTICIPANTS;
+    if (participant.status !== 'JOINED' && activeParticipantCount > maxCap) {
+      throw new Error(`Call room is at maximum capacity (${maxCap} participants)`);
     }
 
     const hasLiveKit = Boolean(env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET);
@@ -485,10 +606,12 @@ export class CallsService {
     if (!hasLiveKit) {
       return {
         transport: 'WEBRTC_MESH' as const,
+        serverUrl: null,
         token: null,
         livekitUrl: null,
         roomName: session.roomName,
-        e2eeKeySalt: session.e2eeKeySalt,
+        keyEpoch: session.keyEpoch || 1,
+        expiresAt: null,
         callId: callRecord?.id || session.id,
         callSessionId: session.id,
         participants: updatedParticipants,
@@ -500,10 +623,12 @@ export class CallsService {
       include: { profile: true },
     });
 
+    const ttlSeconds = env.LIVEKIT_TOKEN_TTL_SECONDS;
+    const expiresAt = new Date(Date.now() + ttlSeconds * 1000).toISOString();
     const at = new AccessToken(env.LIVEKIT_API_KEY!, env.LIVEKIT_API_SECRET!, {
-      identity: userId,
+      identity: deviceId ? `${userId}:${deviceId}` : userId,
       name: user?.profile?.displayName || 'Zookd User',
-      ttl: '2h',
+      ttl: `${ttlSeconds}s`,
     });
 
     at.addGrant({
@@ -516,14 +641,423 @@ export class CallsService {
 
     return {
       transport: 'LIVEKIT' as const,
+      serverUrl: env.LIVEKIT_URL!,
       token: await at.toJwt(),
       livekitUrl: env.LIVEKIT_URL!,
       roomName: session.roomName,
-      e2eeKeySalt: session.e2eeKeySalt,
+      keyEpoch: session.keyEpoch || 1,
+      expiresAt,
       callId: callRecord?.id || session.id,
       callSessionId: session.id,
       participants: updatedParticipants,
     };
+  }
+
+  async getCallById(userId: string, callIdOrSessionId: string) {
+    const call = await prisma.callRecord.findUnique({
+      where: { id: callIdOrSessionId },
+      include: {
+        caller: { include: { profile: true } },
+        recipient: { include: { profile: true } },
+        callSession: {
+          include: {
+            participants: { include: { user: { include: { profile: true } } } },
+          },
+        },
+      },
+    });
+
+    if (call) {
+      const isDirectMember = call.callerId === userId || call.recipientId === userId;
+      const isSessionMember = Boolean(
+        call.callSession?.participants.some((p) => p.userId === userId && p.status !== 'REMOVED')
+      );
+      if (!isDirectMember && !isSessionMember) {
+        throw new Error('Call not found or access denied');
+      }
+      return {
+        ...this.formatCallRecord(call),
+        keyEpoch: call.callSession?.keyEpoch || 1,
+        participants: call.callSession?.participants || [],
+      };
+    }
+
+    const session = await prisma.callSession.findUnique({
+      where: { id: callIdOrSessionId },
+      include: {
+        initiator: { include: { profile: true } },
+        participants: { include: { user: { include: { profile: true } } } },
+      },
+    });
+    if (!session || !session.participants.some((p) => p.userId === userId && p.status !== 'REMOVED')) {
+      throw new Error('Call not found or access denied');
+    }
+    return {
+      ...this.formatGroupCallSession(session, userId),
+      keyEpoch: session.keyEpoch || 1,
+      expiresAt: session.expiresAt?.toISOString() || null,
+      participants: session.participants,
+    };
+  }
+
+  async cancelCall(userId: string, callId: string) {
+    const call = await prisma.callRecord.findUnique({ where: { id: callId } });
+    if (!call || call.callerId !== userId) {
+      throw new Error('Only the caller can cancel this call');
+    }
+    const updated = await this.updateCallState(userId, callId, CallStatus.CANCELED);
+    if (updated.status === CallStatus.CANCELED) {
+      SocketServer.getInstance()?.emitToUser(call.recipientId, SOCKET_EVENTS.CALL_CANCEL, {
+        callId,
+        userId,
+      });
+      void notificationsService.notifyCallDismissSilent(call.recipientId, callId, CallStatus.CANCELED);
+    }
+    return updated;
+  }
+
+  async removeParticipant(actorUserId: string, callIdOrSessionId: string, targetUserId: string) {
+    const callRecord = await prisma.callRecord.findUnique({
+      where: { id: callIdOrSessionId },
+    });
+    const sessionId = callRecord?.callSessionId || callIdOrSessionId;
+
+    const session = await prisma.callSession.findUnique({
+      where: { id: sessionId },
+      include: { participants: true },
+    });
+    if (!session) {
+      throw new Error('Call session not found');
+    }
+
+    const actor = session.participants.find((p) => p.userId === actorUserId);
+    if (!actor || (session.initiatorId !== actorUserId && actor.role !== 'HOST' && actor.role !== 'MODERATOR')) {
+      throw new Error('Only the call host or moderator can remove participants');
+    }
+    if (targetUserId === actorUserId) {
+      throw new Error('Use end call to leave the call yourself');
+    }
+
+    const target = session.participants.find((p) => p.userId === targetUserId);
+    if (!target) {
+      throw new Error('Participant is not in this call');
+    }
+
+    const now = new Date();
+    const nextEpoch = (session.keyEpoch || 1) + 1;
+
+    await prisma.$transaction([
+      prisma.callParticipant.update({
+        where: { id: target.id },
+        data: { status: 'REMOVED', leftAt: now },
+      }),
+      prisma.callInvitation.updateMany({
+        where: { callSessionId: session.id, inviteeId: targetUserId, status: 'PENDING' },
+        data: { status: 'EXPIRED', respondedAt: now },
+      }),
+      prisma.callSession.update({
+        where: { id: session.id },
+        data: { keyEpoch: nextEpoch },
+      }),
+      prisma.callEvent.create({
+        data: {
+          callSessionId: session.id,
+          actorUserId,
+          eventType: 'PARTICIPANT_REMOVED',
+          metadata: { removedUserId: targetUserId, nextEpoch },
+        },
+      }),
+    ]);
+
+    // Disconnect removed participant from LiveKit SFU room immediately if active
+    const lkService = getLiveKitRoomService();
+    if (lkService && session.roomName) {
+      const participants = await lkService.listParticipants(session.roomName).catch(() => []);
+      for (const lp of participants) {
+        if (lp.identity === targetUserId || lp.identity.startsWith(`${targetUserId}:`)) {
+          await lkService.removeParticipant(session.roomName, lp.identity).catch(() => {});
+        }
+      }
+    }
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      socketServer.emitToUser(targetUserId, SOCKET_EVENTS.CALL_PARTICIPANT_REMOVED, {
+        callId: callRecord?.id || session.id,
+        callSessionId: session.id,
+        removedUserId: targetUserId,
+      });
+      socketServer.emitToUser(targetUserId, SOCKET_EVENTS.CALL_END, {
+        callId: callRecord?.id || session.id,
+        userId: actorUserId,
+      });
+      for (const p of session.participants) {
+        if (p.userId !== targetUserId && p.status !== 'REMOVED' && p.status !== 'LEFT') {
+          socketServer.emitToUser(p.userId, SOCKET_EVENTS.CALL_PARTICIPANT_REMOVED, {
+            callId: callRecord?.id || session.id,
+            callSessionId: session.id,
+            removedUserId: targetUserId,
+            nextEpoch,
+          });
+          socketServer.emitToUser(p.userId, SOCKET_EVENTS.CALL_KEY_ROTATED, {
+            callId: callRecord?.id || session.id,
+            callSessionId: session.id,
+            epoch: nextEpoch,
+            reason: 'PARTICIPANT_REMOVED',
+          });
+        }
+      }
+    }
+    void notificationsService.notifyCallDismissSilent(
+      targetUserId,
+      callRecord?.id || session.id,
+      'REMOVED'
+    );
+
+    const remainingParticipantIds = session.participants
+      .filter((p) => p.userId !== targetUserId && p.status !== 'REMOVED' && p.status !== 'LEFT')
+      .map((p) => p.userId);
+
+    return {
+      callSessionId: session.id,
+      removedUserId: targetUserId,
+      keyEpoch: nextEpoch,
+      remainingParticipantIds,
+    };
+  }
+
+  async publishCallKeyEnvelopes(
+    userId: string,
+    callIdOrSessionId: string,
+    input: {
+      epoch: number;
+      senderDeviceId: string;
+      algorithm?: string;
+      reason?: string;
+      envelopes: Array<{
+        recipientUserId: string;
+        recipientDeviceId: string;
+        ciphertext: string;
+        nonce: string;
+        x3dhHeader?: any;
+      }>;
+    }
+  ) {
+    const callRecord = await prisma.callRecord.findUnique({ where: { id: callIdOrSessionId } });
+    const sessionId = callRecord?.callSessionId || callIdOrSessionId;
+
+    const session = await prisma.callSession.findUnique({
+      where: { id: sessionId },
+      include: { participants: true },
+    });
+    if (!session) {
+      throw new Error('Call session not found');
+    }
+
+    const senderParticipant = session.participants.find((p) => p.userId === userId);
+    if (!senderParticipant || senderParticipant.status === 'REMOVED' || senderParticipant.status === 'REJECTED') {
+      throw new Error('Not authorized to publish call keys for this session');
+    }
+
+    const authorizedUserIds = new Set(
+      session.participants
+        .filter((p) => p.status !== 'REMOVED' && p.status !== 'REJECTED' && p.status !== 'LEFT')
+        .map((p) => p.userId)
+    );
+    const filteredEnvelopes = input.envelopes.filter((env) => authorizedUserIds.has(env.recipientUserId));
+    if (filteredEnvelopes.length === 0) {
+      throw new Error('No authorized recipients for call key envelopes');
+    }
+
+    await prisma.$transaction(async (tx) => {
+      await tx.callKeyEpoch.upsert({
+        where: { callSessionId_epoch: { callSessionId: session.id, epoch: input.epoch } },
+        create: {
+          callSessionId: session.id,
+          epoch: input.epoch,
+          creatorUserId: userId,
+          creatorDeviceId: input.senderDeviceId,
+          algorithm: input.algorithm || 'AES-256-GCM-X3DH',
+          reason: input.reason || null,
+        },
+        update: {
+          creatorUserId: userId,
+          creatorDeviceId: input.senderDeviceId,
+        },
+      });
+
+      for (const item of filteredEnvelopes) {
+        await tx.callKeyEnvelope.upsert({
+          where: {
+            callSessionId_epoch_recipientUserId_recipientDeviceId: {
+              callSessionId: session.id,
+              epoch: input.epoch,
+              recipientUserId: item.recipientUserId,
+              recipientDeviceId: item.recipientDeviceId,
+            },
+          },
+          create: {
+            callSessionId: session.id,
+            epoch: input.epoch,
+            senderUserId: userId,
+            senderDeviceId: input.senderDeviceId,
+            recipientUserId: item.recipientUserId,
+            recipientDeviceId: item.recipientDeviceId,
+            ciphertext: item.ciphertext,
+            nonce: item.nonce,
+            x3dhHeader: item.x3dhHeader ?? undefined,
+          },
+          update: {
+            senderUserId: userId,
+            senderDeviceId: input.senderDeviceId,
+            ciphertext: item.ciphertext,
+            nonce: item.nonce,
+            x3dhHeader: item.x3dhHeader ?? undefined,
+          },
+        });
+      }
+
+      if ((session.keyEpoch || 1) < input.epoch) {
+        await tx.callSession.update({
+          where: { id: session.id },
+          data: { keyEpoch: input.epoch },
+        });
+      }
+    });
+
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      const notified = new Set<string>();
+      for (const item of filteredEnvelopes) {
+        if (item.recipientUserId !== userId && !notified.has(item.recipientUserId)) {
+          notified.add(item.recipientUserId);
+          socketServer.emitToUser(item.recipientUserId, SOCKET_EVENTS.CALL_KEY_ROTATED, {
+            callId: callRecord?.id || session.id,
+            callSessionId: session.id,
+            epoch: input.epoch,
+            reason: input.reason || 'KEY_PUBLISHED',
+          });
+        }
+      }
+    }
+
+    return {
+      callSessionId: session.id,
+      epoch: input.epoch,
+      storedEnvelopesCount: filteredEnvelopes.length,
+    };
+  }
+
+  async getCallKeyEnvelopes(
+    userId: string,
+    callIdOrSessionId: string,
+    deviceId?: string,
+    epoch?: number
+  ) {
+    const callRecord = await prisma.callRecord.findUnique({ where: { id: callIdOrSessionId } });
+    const sessionId = callRecord?.callSessionId || callIdOrSessionId;
+
+    const session = await prisma.callSession.findUnique({
+      where: { id: sessionId },
+      include: { participants: true },
+    });
+    if (!session) {
+      throw new Error('Call session not found');
+    }
+
+    const participant = session.participants.find((p) => p.userId === userId);
+    if (
+      !participant ||
+      participant.status === 'REMOVED' ||
+      participant.status === 'REJECTED' ||
+      participant.status === 'LEFT'
+    ) {
+      throw new Error('You are no longer authorized to access keys for this call');
+    }
+
+    const envelopes = await prisma.callKeyEnvelope.findMany({
+      where: {
+        callSessionId: session.id,
+        recipientUserId: userId,
+        ...(deviceId ? { recipientDeviceId: deviceId } : {}),
+        ...(epoch ? { epoch } : {}),
+      },
+      orderBy: [{ epoch: 'desc' }, { createdAt: 'desc' }],
+    });
+
+    return {
+      callId: callRecord?.id || session.id,
+      callSessionId: session.id,
+      currentEpoch: session.keyEpoch || 1,
+      envelopes,
+    };
+  }
+
+  async expireStaleRingingCalls(): Promise<number> {
+    const now = new Date();
+    const fallbackCutoff = new Date(now.getTime() - env.CALL_RING_TIMEOUT_SECONDS * 1000);
+    const staleCalls = await prisma.callRecord.findMany({
+      where: {
+        status: { in: [CallStatus.INITIATING, CallStatus.RINGING] },
+        OR: [
+          { expiresAt: { lt: now } },
+          { expiresAt: null, createdAt: { lt: fallbackCutoff } },
+        ],
+      },
+      include: {
+        caller: { include: { profile: true } },
+        recipient: { include: { profile: true } },
+      },
+      take: 50,
+    });
+
+    let expiredCount = 0;
+    for (const call of staleCalls) {
+      const res = await prisma.callRecord.updateMany({
+        where: {
+          id: call.id,
+          status: { in: [CallStatus.INITIATING, CallStatus.RINGING] },
+        },
+        data: { status: CallStatus.MISSED, endedAt: now },
+      });
+      if (res.count === 0) continue;
+      expiredCount++;
+
+      if (call.callSessionId) {
+        await prisma.callSession
+          .update({
+            where: { id: call.callSessionId },
+            data: { status: CallStatus.MISSED, endedAt: now },
+          })
+          .catch(() => {});
+      }
+
+      const socketServer = SocketServer.getInstance();
+      if (socketServer) {
+        socketServer.emitToUser(call.callerId, SOCKET_EVENTS.CALL_MISSED, {
+          callId: call.id,
+          reason: 'RING_TIMEOUT',
+        });
+        socketServer.emitToUser(call.recipientId, SOCKET_EVENTS.CALL_MISSED, {
+          callId: call.id,
+          reason: 'RING_TIMEOUT',
+        });
+      }
+
+      void notificationsService
+        .notifyCallTerminal({
+          callId: call.id,
+          recipientId: call.recipientId,
+          actorId: call.callerId,
+          actorName: call.caller?.profile?.displayName || 'Zookd Friend',
+          type: NotificationType.CALL_MISSED,
+          conversationId: call.conversationId,
+        })
+        .catch(() => {});
+      void notificationsService.notifyCallDismissSilent(call.callerId, call.id, CallStatus.MISSED);
+    }
+
+    return expiredCount;
   }
 
   async updateCallState(
@@ -1008,7 +1542,12 @@ export class CallsService {
     return this.formatGroupCallSession(updatedSession, userId, responseStatus);
   }
 
-  async respondToCall(userId: string, callId: string, action: 'ACCEPT' | 'REJECT') {
+  async respondToCall(
+    userId: string,
+    callId: string,
+    action: 'ACCEPT' | 'REJECT',
+    acceptedDeviceId?: string
+  ) {
     const call = await prisma.callRecord.findUnique({
       where: { id: callId },
       include: {
@@ -1024,24 +1563,58 @@ export class CallsService {
       throw new Error('Only the call recipient can answer or reject this call');
     }
 
-    const terminalStates = new Set<string>([
-      CallStatus.ENDED,
-      CallStatus.REJECTED,
-      CallStatus.CANCELED,
-      CallStatus.BUSY,
-      CallStatus.MISSED,
-      CallStatus.FAILED,
-    ]);
-
-    if (terminalStates.has(call.status)) {
+    if (TERMINAL_CALL_STATUSES.has(call.status)) {
       throw new Error(`Call has already ${call.status.toLowerCase()}`);
     }
 
     const nextStatus = action === 'ACCEPT' ? CallStatus.CONNECTED : CallStatus.REJECTED;
     if (call.status === nextStatus) {
+      if (
+        action === 'ACCEPT' &&
+        acceptedDeviceId &&
+        call.acceptedDeviceId &&
+        call.acceptedDeviceId !== acceptedDeviceId
+      ) {
+        throw new Error('Call already accepted on another device');
+      }
       return this.formatCallRecord(call);
     }
-    const updated = await this.updateCallState(userId, callId, nextStatus);
+
+    // Atomic compare-and-set transition when deviceId is provided to prevent concurrent dual-device accept races
+    if (action === 'ACCEPT' && acceptedDeviceId) {
+      const claim = await prisma.callRecord.updateMany({
+        where: {
+          id: callId,
+          status: { in: [CallStatus.INITIATING, CallStatus.RINGING, CallStatus.CONNECTING] },
+        },
+        data: {
+          status: CallStatus.CONNECTED,
+          acceptedDeviceId,
+          startedAt: call.startedAt || new Date(),
+        },
+      });
+      if (claim.count === 0) {
+        const latest = await prisma.callRecord.findUnique({
+          where: { id: callId },
+          include: {
+            caller: { include: { profile: true } },
+            recipient: { include: { profile: true } },
+          },
+        });
+        if (latest && latest.status === CallStatus.CONNECTED) {
+          if (latest.acceptedDeviceId && latest.acceptedDeviceId !== acceptedDeviceId) {
+            throw new Error('Call already accepted on another device');
+          }
+          return this.formatCallRecord(latest);
+        }
+        throw new Error(`Call has already ${(latest?.status || 'ENDED').toLowerCase()}`);
+      }
+    }
+
+    const updated =
+      action === 'ACCEPT' && acceptedDeviceId
+        ? await this.getCallById(userId, callId)
+        : await this.updateCallState(userId, callId, nextStatus);
 
     const peerId = call.callerId === userId ? call.recipientId : call.callerId;
     const socketServer = SocketServer.getInstance();
@@ -1049,11 +1622,14 @@ export class CallsService {
       socketServer.emitToUser(
         peerId,
         action === 'ACCEPT' ? SOCKET_EVENTS.CALL_ACCEPT : SOCKET_EVENTS.CALL_REJECT,
-        { callId, userId }
+        { callId, userId, ...(acceptedDeviceId ? { acceptedDeviceId } : {}) }
       );
       if (action === 'REJECT') {
         // Also dismiss incoming ringing banner on the recipient's other active devices
         socketServer.emitToUser(userId, SOCKET_EVENTS.CALL_REJECT, { callId, userId });
+      } else if (action === 'ACCEPT') {
+        // Notify recipient's other devices to stop ringing silently
+        void notificationsService.notifyCallDismissSilent(userId, callId, 'ACCEPTED_ON_DEVICE');
       }
     }
 

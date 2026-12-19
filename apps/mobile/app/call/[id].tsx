@@ -76,6 +76,10 @@ export default function CallScreen() {
     muted,
     peerMuted,
     speaker,
+    audioRoute,
+    availableAudioRoutes,
+    keyState,
+    callQuality,
     callDuration,
     networkStatus,
     sfuParticipants,
@@ -87,7 +91,9 @@ export default function CallScreen() {
     endCall,
     toggleMute,
     toggleSpeaker,
+    selectAudioRoute,
     escalateToGroup,
+    removeParticipant,
   } = useMobileCall();
 
   const [showAddModal, setShowAddModal] = useState(false);
@@ -215,6 +221,12 @@ export default function CallScreen() {
     hasNavigatedOutRef.current = false;
     allowExitRef.current = false;
 
+    if (callAction === 'hangup') {
+      allowExitRef.current = true;
+      endCall();
+      navigateOut();
+      return;
+    }
     if (direction === 'incoming' && callAction === 'decline') {
       void declineIncomingCall();
       return;
@@ -421,13 +433,46 @@ export default function CallScreen() {
         </TouchableOpacity>
 
         <View style={styles.modePill}>
-          <ShieldCheck color={palette.primaryColor.primary} size={14} />
+          <ShieldCheck
+            color={keyState === 'failed' ? '#ef4444' : palette.primaryColor.primary}
+            size={14}
+          />
           <Text style={styles.modePillText}>
-            {callMode === CallMode.SFU_GROUP ? 'SFU Group Call' : 'E2EE Audio'}
+            {keyState === 'failed'
+              ? 'Key Error'
+              : callMode === CallMode.SFU_GROUP
+                ? 'SFU E2EE'
+                : keyState === 'ready'
+                  ? 'E2EE Verified'
+                  : 'Securing Audio...'}
           </Text>
         </View>
 
-        <View style={{ width: 84 }} />
+        {callQuality ? (
+          <View
+            style={[
+              styles.modePill,
+              {
+                borderColor:
+                  callQuality.quality === 'GOOD'
+                    ? '#22c55e'
+                    : callQuality.quality === 'DEGRADED'
+                      ? '#f59e0b'
+                      : '#ef4444',
+              },
+            ]}
+          >
+            <Text style={styles.modePillText}>
+              {callQuality.quality === 'GOOD'
+                ? `Good • ${callQuality.rttMs}ms`
+                : callQuality.quality === 'DEGRADED'
+                  ? `Fair • ${callQuality.rttMs}ms`
+                  : `Poor • ${callQuality.packetLossPct}%`}
+            </Text>
+          </View>
+        ) : (
+          <View style={{ width: 84 }} />
+        )}
       </View>
 
       {activeNotice && (
@@ -475,17 +520,36 @@ export default function CallScreen() {
 
         {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
           <View style={styles.participantsWrap}>
-            {sfuParticipants.map((p) => (
-              <View
-                key={p.userId}
-                style={[styles.participantChip, p.isSpeaking && styles.participantChipSpeaking]}
-              >
-                <Text style={styles.participantChipText} numberOfLines={1}>
-                  {p.name}
-                  {p.isMuted ? ' (Muted)' : ''}
-                </Text>
-              </View>
-            ))}
+            {sfuParticipants.map((p) => {
+              const canRemove =
+                currentCall?.direction === 'outgoing' &&
+                p.userId !== currentCall?.callerId &&
+                p.name !== 'You';
+              return (
+                <View
+                  key={p.userId}
+                  style={[styles.participantChip, p.isSpeaking && styles.participantChipSpeaking]}
+                >
+                  <Text style={styles.participantChipText} numberOfLines={1}>
+                    {p.name}
+                    {p.isMuted ? ' (Muted)' : ''}
+                  </Text>
+                  {canRemove && (
+                    <TouchableOpacity
+                      onPress={() =>
+                        void removeParticipant(p.userId).catch((err: any) =>
+                          setLocalNotice(err?.message || 'Unable to remove participant')
+                        )
+                      }
+                      style={{ marginLeft: 6 }}
+                      accessibilityLabel={`Remove ${p.name}`}
+                    >
+                      <X color="#ef4444" size={14} />
+                    </TouchableOpacity>
+                  )}
+                </View>
+              );
+            })}
           </View>
         )}
       </View>
@@ -504,11 +568,27 @@ export default function CallScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={[styles.actionBtn, speaker && styles.actionBtnActive]}
-          onPress={() => void toggleSpeaker()}
+          style={[styles.actionBtn, (speaker || audioRoute !== 'EARPIECE') && styles.actionBtnActive]}
+          onPress={() => {
+            if (availableAudioRoutes.length > 2) {
+              const idx = availableAudioRoutes.indexOf(audioRoute);
+              const next = availableAudioRoutes[(idx + 1) % availableAudioRoutes.length];
+              void selectAudioRoute(next);
+            } else {
+              void toggleSpeaker();
+            }
+          }}
         >
           <Volume2 color={palette.textPrimary} size={24} />
-          <Text style={styles.actionLabel}>{speaker ? 'Speaker' : 'Earpiece'}</Text>
+          <Text style={styles.actionLabel}>
+            {audioRoute === 'BLUETOOTH'
+              ? 'Bluetooth'
+              : audioRoute === 'WIRED_HEADSET'
+                ? 'Headset'
+                : speaker || audioRoute === 'SPEAKER'
+                  ? 'Speaker'
+                  : 'Earpiece'}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.actionBtn} onPress={openAddPersonModal}>

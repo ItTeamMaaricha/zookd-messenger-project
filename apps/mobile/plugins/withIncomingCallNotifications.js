@@ -1,8 +1,14 @@
 const fs = require('fs');
 const path = require('path');
-const { withAndroidManifest, withAppBuildGradle, withDangerousMod } = require('expo/config-plugins');
+const {
+  withAndroidManifest,
+  withAppBuildGradle,
+  withMainApplication,
+  withDangerousMod,
+} = require('expo/config-plugins');
 
 const SERVICE_NAME = 'com.zookd.messenger.ZookdFirebaseMessagingService';
+const ONGOING_SERVICE_NAME = 'com.zookd.messenger.ZookdCallForegroundService';
 
 const INCOMING_CALL_SERVICE_KT = `package com.zookd.messenger
 
@@ -130,7 +136,6 @@ class ZookdFirebaseMessagingService : ExpoFirebaseMessagingService() {
       .apply {
         data["callerAvatarUrl"]?.let { appendQueryParameter("avatarUrl", it) }
         data["conversationId"]?.let { appendQueryParameter("conversationId", it) }
-        data["e2eeKeySalt"]?.let { appendQueryParameter("e2eeKeySalt", it) }
       }
       .build()
 
@@ -179,6 +184,316 @@ class ZookdFirebaseMessagingService : ExpoFirebaseMessagingService() {
 }
 `;
 
+const ONGOING_CALL_SERVICE_KT = `package com.zookd.messenger
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Person
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.Uri
+import android.os.Build
+import android.os.IBinder
+
+class ZookdCallForegroundService : Service() {
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    if (intent?.action == ACTION_STOP) {
+      stopForeground(STOP_FOREGROUND_REMOVE)
+      stopSelf()
+      return START_NOT_STICKY
+    }
+
+    val callId = intent?.getStringExtra(EXTRA_CALL_ID) ?: "active"
+    val callerName = intent?.getStringExtra(EXTRA_CALLER_NAME) ?: "Zookd Messenger"
+    val recipientId = intent?.getStringExtra(EXTRA_RECIPIENT_ID).orEmpty()
+    val isGroup = intent?.getBooleanExtra(EXTRA_IS_GROUP, false) ?: false
+
+    val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    ensureChannel(manager)
+
+    val openUri = Uri.Builder()
+      .scheme("zookd")
+      .authority("call")
+      .appendPath(callId)
+      .appendQueryParameter("name", callerName)
+      .appendQueryParameter("recipientId", recipientId)
+      .appendQueryParameter("isGroup", isGroup.toString())
+      .build()
+
+    val openIntent = Intent(this, MainActivity::class.java).apply {
+      action = Intent.ACTION_VIEW
+      data = openUri
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
+    val hangupUri = Uri.Builder()
+      .scheme("zookd")
+      .authority("call")
+      .appendPath(callId)
+      .appendQueryParameter("callAction", "hangup")
+      .appendQueryParameter("name", callerName)
+      .appendQueryParameter("recipientId", recipientId)
+      .appendQueryParameter("isGroup", isGroup.toString())
+      .build()
+
+    val hangupIntent = Intent(this, MainActivity::class.java).apply {
+      action = Intent.ACTION_VIEW
+      data = hangupUri
+      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
+    val openPending = PendingIntent.getActivity(
+      this,
+      callId.hashCode() + 10,
+      openIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val hangupPending = PendingIntent.getActivity(
+      this,
+      callId.hashCode() + 11,
+      hangupIntent,
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      Notification.Builder(this, CHANNEL_ID)
+    } else {
+      Notification.Builder(this)
+    }
+
+    builder
+      .setSmallIcon(R.drawable.notification_icon)
+      .setColor(0xFF00A884.toInt())
+      .setCategory(Notification.CATEGORY_CALL)
+      .setContentTitle(callerName)
+      .setContentText(if (isGroup) "Ongoing encrypted group voice call" else "Ongoing encrypted voice call")
+      .setContentIntent(openPending)
+      .setOngoing(true)
+      .setUsesChronometer(true)
+      .setWhen(System.currentTimeMillis())
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val person = Person.Builder().setName(callerName).setImportant(true).build()
+      builder.setStyle(Notification.CallStyle.forOngoingCall(person, hangupPending))
+    } else {
+      builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "Hang Up", hangupPending)
+    }
+
+    val notification = builder.build()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+    } else {
+      startForeground(NOTIFICATION_ID, notification)
+    }
+
+    return START_STICKY
+  }
+
+  private fun ensureChannel(manager: NotificationManager) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL_ID) == null) {
+      val channel = NotificationChannel(
+        CHANNEL_ID,
+        "Ongoing Voice Calls",
+        NotificationManager.IMPORTANCE_LOW
+      ).apply {
+        description = "Keeps encrypted voice call audio active in the background"
+        setShowBadge(false)
+      }
+      manager.createNotificationChannel(channel)
+    }
+  }
+
+  companion object {
+    const val CHANNEL_ID = "ongoing_calls"
+    const val NOTIFICATION_ID = 4201
+    const val ACTION_START = "com.zookd.messenger.CALL_START_FOREGROUND"
+    const val ACTION_STOP = "com.zookd.messenger.CALL_STOP_FOREGROUND"
+    const val EXTRA_CALL_ID = "callId"
+    const val EXTRA_CALLER_NAME = "callerName"
+    const val EXTRA_RECIPIENT_ID = "recipientId"
+    const val EXTRA_IS_GROUP = "isGroup"
+  }
+}
+`;
+
+const CALL_AUDIO_BRIDGE_MODULE_KT = `package com.zookd.messenger
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import androidx.core.content.ContextCompat
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.Promise
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+
+class CallAudioBridgeModule(private val reactContext: ReactApplicationContext) :
+  ReactContextBaseJavaModule(reactContext) {
+
+  override fun getName(): String = "CallAudioBridge"
+
+  @ReactMethod
+  fun startOngoingCallService(
+    callId: String,
+    callerName: String,
+    isGroup: Boolean,
+    recipientId: String,
+    promise: Promise
+  ) {
+    try {
+      val intent = Intent(reactContext, ZookdCallForegroundService::class.java).apply {
+        action = ZookdCallForegroundService.ACTION_START
+        putExtra(ZookdCallForegroundService.EXTRA_CALL_ID, callId)
+        putExtra(ZookdCallForegroundService.EXTRA_CALLER_NAME, callerName)
+        putExtra(ZookdCallForegroundService.EXTRA_IS_GROUP, isGroup)
+        putExtra(ZookdCallForegroundService.EXTRA_RECIPIENT_ID, recipientId)
+      }
+      ContextCompat.startForegroundService(reactContext, intent)
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun stopOngoingCallService(promise: Promise) {
+    try {
+      val intent = Intent(reactContext, ZookdCallForegroundService::class.java).apply {
+        action = ZookdCallForegroundService.ACTION_STOP
+      }
+      reactContext.stopService(intent)
+      val audioManager = reactContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      @Suppress("DEPRECATION")
+      audioManager.isSpeakerphoneOn = false
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        audioManager.clearCommunicationDevice()
+      } else {
+        @Suppress("DEPRECATION")
+        audioManager.stopBluetoothSco()
+        @Suppress("DEPRECATION")
+        audioManager.isBluetoothScoOn = false
+      }
+      audioManager.mode = AudioManager.MODE_NORMAL
+      promise.resolve(true)
+    } catch (e: Exception) {
+      promise.resolve(false)
+    }
+  }
+
+  @ReactMethod
+  fun getAvailableAudioRoutes(promise: Promise) {
+    try {
+      val audioManager = reactContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val routes = Arguments.createArray()
+      routes.pushString("EARPIECE")
+      routes.pushString("SPEAKER")
+
+      var hasWired = false
+      var hasBluetooth = false
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        val devices = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        for (dev in devices) {
+          when (dev.type) {
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_USB_HEADSET -> hasWired = true
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLE_HEADSET -> hasBluetooth = true
+          }
+        }
+      }
+      if (hasWired) routes.pushString("WIRED_HEADSET")
+      if (hasBluetooth) routes.pushString("BLUETOOTH")
+      promise.resolve(routes)
+    } catch (e: Exception) {
+      promise.resolve(Arguments.createArray().apply {
+        pushString("EARPIECE")
+        pushString("SPEAKER")
+      })
+    }
+  }
+
+  @ReactMethod
+  fun setAudioRoute(route: String, promise: Promise) {
+    try {
+      val audioManager = reactContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val devices = audioManager.availableCommunicationDevices
+        val targetType = when (route.uppercase()) {
+          "SPEAKER" -> AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+          "BLUETOOTH" -> AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+          "WIRED_HEADSET" -> AudioDeviceInfo.TYPE_WIRED_HEADSET
+          else -> AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        }
+        val match = devices.firstOrNull {
+          it.type == targetType ||
+            (route.uppercase() == "WIRED_HEADSET" &&
+              (it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_USB_HEADSET)) ||
+            (route.uppercase() == "BLUETOOTH" && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+        }
+        if (match != null) {
+          audioManager.setCommunicationDevice(match)
+          promise.resolve(route.uppercase())
+          return
+        }
+      }
+
+      @Suppress("DEPRECATION")
+      when (route.uppercase()) {
+        "SPEAKER" -> {
+          audioManager.stopBluetoothSco()
+          audioManager.isBluetoothScoOn = false
+          audioManager.isSpeakerphoneOn = true
+        }
+        "BLUETOOTH" -> {
+          audioManager.isSpeakerphoneOn = false
+          audioManager.startBluetoothSco()
+          audioManager.isBluetoothScoOn = true
+        }
+        else -> {
+          audioManager.stopBluetoothSco()
+          audioManager.isBluetoothScoOn = false
+          audioManager.isSpeakerphoneOn = false
+        }
+      }
+      promise.resolve(route.uppercase())
+    } catch (e: Exception) {
+      promise.reject("AUDIO_ROUTE_ERROR", e.message ?: "Failed to switch audio route", e)
+    }
+  }
+}
+`;
+
+const CALL_AUDIO_BRIDGE_PACKAGE_KT = `package com.zookd.messenger
+
+import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.NativeModule
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.uimanager.ViewManager
+
+class CallAudioBridgePackage : ReactPackage {
+  override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
+    return listOf(CallAudioBridgeModule(reactContext))
+  }
+
+  override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
+    return emptyList()
+  }
+}
+`;
+
 module.exports = function withIncomingCallNotifications(config) {
   config = withAndroidManifest(config, (cfg) => {
     const manifest = cfg.modResults.manifest;
@@ -188,6 +503,8 @@ module.exports = function withIncomingCallNotifications(config) {
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.USE_FULL_SCREEN_INTENT',
       'android.permission.WAKE_LOCK',
+      'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_MICROPHONE',
     ]) {
       if (!permissions.some((item) => item.$?.['android:name'] === permission)) {
         permissions.push({ $: { 'android:name': permission } });
@@ -211,6 +528,15 @@ module.exports = function withIncomingCallNotifications(config) {
           ],
         });
       }
+      if (!services.some((item) => item.$?.['android:name'] === ONGOING_SERVICE_NAME || item.$?.['android:name'] === '.ZookdCallForegroundService')) {
+        services.push({
+          $: {
+            'android:name': ONGOING_SERVICE_NAME,
+            'android:exported': 'false',
+            'android:foregroundServiceType': 'microphone',
+          },
+        });
+      }
       if (!services.some((item) => item.$?.['android:name'] === 'expo.modules.notifications.service.ExpoFirebaseMessagingService')) {
         services.push({
           $: {
@@ -219,6 +545,16 @@ module.exports = function withIncomingCallNotifications(config) {
           },
         });
       }
+    }
+    return cfg;
+  });
+
+  config = withMainApplication(config, (cfg) => {
+    if (!cfg.modResults.contents.includes('CallAudioBridgePackage()')) {
+      cfg.modResults.contents = cfg.modResults.contents.replace(
+        'packages.add(ExpoModulesPackage())',
+        'packages.add(ExpoModulesPackage())\n            packages.add(CallAudioBridgePackage())'
+      );
     }
     return cfg;
   });
@@ -247,6 +583,21 @@ module.exports = function withIncomingCallNotifications(config) {
       fs.writeFileSync(
         path.join(sourceDir, 'ZookdFirebaseMessagingService.kt'),
         INCOMING_CALL_SERVICE_KT,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(sourceDir, 'ZookdCallForegroundService.kt'),
+        ONGOING_CALL_SERVICE_KT,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(sourceDir, 'CallAudioBridgeModule.kt'),
+        CALL_AUDIO_BRIDGE_MODULE_KT,
+        'utf8'
+      );
+      fs.writeFileSync(
+        path.join(sourceDir, 'CallAudioBridgePackage.kt'),
+        CALL_AUDIO_BRIDGE_PACKAGE_KT,
         'utf8'
       );
       return cfg;

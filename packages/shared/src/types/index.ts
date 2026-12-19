@@ -228,10 +228,61 @@ export interface GroupMember {
   };
 }
 
+export type CallAppState =
+  | 'ringing'
+  | 'accepted'
+  | 'active'
+  | 'ended'
+  | 'cancelled'
+  | 'missed'
+  | 'failed';
+
+export type CallMediaState =
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'failed';
+
+export type CallKeyExchangeState = 'pending' | 'exchanging' | 'ready' | 'failed';
+
+export type CallQualityLevel = 'GOOD' | 'DEGRADED' | 'CRITICAL';
+
+export interface CallTelemetryMetrics {
+  rttMs: number;
+  jitterMs: number;
+  packetLossPct: number;
+  bitrateKbps: number;
+  quality: CallQualityLevel;
+  updatedAt: number;
+}
+
+export interface CallKeyEnvelopeItem {
+  id?: string;
+  callSessionId: string;
+  epoch: number;
+  senderUserId: string;
+  senderDeviceId: string;
+  recipientUserId: string;
+  recipientDeviceId: string;
+  ciphertext: string;
+  nonce: string;
+  x3dhHeader?: any;
+  createdAt?: string;
+}
+
+export interface CallSettings {
+  allowCallsFrom: 'FRIENDS_ONLY' | 'NOBODY';
+  allowGroupInvites: boolean;
+  lowDataMode: boolean;
+  updatedAt?: string;
+}
+
 export interface CallParticipantInfo {
   id: string;
   callSessionId: string;
   userId: string;
+  role?: string;
   status: string;
   isMuted: boolean;
   joinedAt?: string | null;
@@ -249,6 +300,8 @@ export interface CallSessionInfo {
   roomName?: string | null;
   initiatorId: string;
   conversationId?: string | null;
+  keyEpoch?: number;
+  expiresAt?: string | null;
   e2eeKeySalt?: string | null;
   startedAt?: string | null;
   endedAt?: string | null;
@@ -261,8 +314,12 @@ export interface CallRecord {
   recipientId: string;
   conversationId?: string | null;
   callSessionId?: string | null;
+  clientRequestId?: string | null;
+  acceptedDeviceId?: string | null;
   mode?: CallMode;
   roomName?: string | null;
+  keyEpoch?: number;
+  expiresAt?: string | null;
   e2eeKeySalt?: string | null;
   status: CallStatus;
   startedAt?: string | null;

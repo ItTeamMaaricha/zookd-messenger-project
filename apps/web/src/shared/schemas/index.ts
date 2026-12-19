@@ -420,6 +420,35 @@ export const updateGroupSchema = z.object({
 export const callInitiateSchema = z.object({
   recipientId: z.string().uuid({ message: 'Valid recipient ID is required' }),
   conversationId: z.string().uuid().optional().nullable(),
+  clientRequestId: z.string().trim().min(1).max(128).optional(),
+});
+
+export const callTokenRequestSchema = z.object({
+  deviceId: z.string().trim().min(1).max(128).optional(),
+});
+
+export const callKeyPublishSchema = z.object({
+  epoch: z.number().int().min(1),
+  senderDeviceId: z.string().trim().min(1).max(128),
+  algorithm: z.string().trim().min(1).max(48).default('AES-256-GCM-X3DH'),
+  reason: z.string().trim().max(64).optional(),
+  envelopes: z
+    .array(
+      z.object({
+        recipientUserId: z.string().uuid(),
+        recipientDeviceId: z.string().trim().min(1).max(128),
+        ciphertext: z.string().min(1),
+        nonce: z.string().min(1).max(64),
+        x3dhHeader: z.any().optional(),
+      })
+    )
+    .min(1),
+});
+
+export const callSettingsUpdateSchema = z.object({
+  allowCallsFrom: z.enum(['FRIENDS_ONLY', 'NOBODY']).optional(),
+  allowGroupInvites: z.boolean().optional(),
+  lowDataMode: z.boolean().optional(),
 });
 
 export const callSignalingSchema = z.object({

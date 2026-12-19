@@ -807,3 +807,147 @@ export function buildSelfRemoteBundle(
     oneTimePreKey: null,
   };
 }
+
+// -----------------------------------------------------------------------------
+// DEDICATED CALL MEDIA KEY E2EE (DOMAIN-SEPARATED FROM MESSAGING KEYS)
+// -----------------------------------------------------------------------------
+
+const CALL_MEDIA_KEY_INFO = textEncoder.encode('ZOOKD_CALL_MEDIA_KEY_V1');
+
+export interface EncryptedCallKeyEnvelopeData {
+  recipientUserId: string;
+  recipientDeviceId: string;
+  ciphertext: string;
+  nonce: string;
+  x3dhHeader: X3dhInitHeader;
+}
+
+/**
+ * Generates a fresh 256-bit random media encryption key specifically for one call epoch.
+ * Never reused from messaging keys.
+ */
+export function generateCallMediaKey(): string {
+  return toBase64(randomBytes(32));
+}
+
+/**
+ * Encrypts a call media key for a single target device using X3DH key agreement
+ * and domain-separated HKDF ("ZOOKD_CALL_MEDIA_KEY_V1") + AES-256-GCM.
+ */
+export function encryptCallKeyForDevice(
+  callKeyB64: string,
+  callId: string,
+  epoch: number,
+  localBundle: LocalDeviceKeyBundle,
+  remoteBundle: RemotePreKeyBundle
+): EncryptedCallKeyEnvelopeData {
+  const validSig = verifySignedPreKey(
+    remoteBundle.identitySigningPublicKeyB64,
+    remoteBundle.signedPreKeyPublicB64,
+    remoteBundle.signedPreKeySignatureB64
+  );
+  if (!validSig) {
+    throw new Error(`Signed prekey verification failed for device ${remoteBundle.deviceId}`);
+  }
+
+  const ikAPriv = fromBase64(localBundle.identityDhPrivateKeyB64);
+  const ikBPub = fromBase64(remoteBundle.identityDhPublicKeyB64);
+  const spkBPub = fromBase64(remoteBundle.signedPreKeyPublicB64);
+
+  const ekAPriv = x25519.utils.randomSecretKey();
+  const ekAPub = x25519.getPublicKey(ekAPriv);
+
+  const dh1 = x25519.getSharedSecret(ikAPriv, spkBPub);
+  const dh2 = x25519.getSharedSecret(ekAPriv, ikBPub);
+  const dh3 = x25519.getSharedSecret(ekAPriv, spkBPub);
+
+  const ikm = remoteBundle.oneTimePreKey
+    ? concatBytes(
+        dh1,
+        dh2,
+        dh3,
+        x25519.getSharedSecret(ekAPriv, fromBase64(remoteBundle.oneTimePreKey.publicKeyB64))
+      )
+    : concatBytes(dh1, dh2, dh3);
+
+  const wrapKey = hkdf(sha256, ikm, ZERO_SALT, CALL_MEDIA_KEY_INFO, 32);
+  const nonce = randomBytes(12);
+  const aad = textEncoder.encode(`${callId}|${epoch}|${remoteBundle.deviceId}`);
+  const plaintextPayload = textEncoder.encode(
+    JSON.stringify({ v: 1, callId, epoch, callKeyB64 })
+  );
+  const ciphertextBytes = gcm(wrapKey, nonce, aad).encrypt(plaintextPayload);
+
+  return {
+    recipientUserId: remoteBundle.userId,
+    recipientDeviceId: remoteBundle.deviceId,
+    ciphertext: toBase64(ciphertextBytes),
+    nonce: toBase64(nonce),
+    x3dhHeader: {
+      senderIdentityDhPublicKeyB64: localBundle.identityDhPublicKeyB64,
+      senderIdentitySigningPublicKeyB64: localBundle.identitySigningPublicKeyB64,
+      senderEphemeralPublicKeyB64: toBase64(ekAPub),
+      recipientSignedPreKeyId: remoteBundle.signedPreKeyId,
+      recipientOneTimePreKeyId: remoteBundle.oneTimePreKey?.keyId ?? null,
+    },
+  };
+}
+
+/**
+ * Decrypts a device-specific CallKeyEnvelope using the local device's identity & signed prekey.
+ */
+export function decryptCallKeyFromEnvelope(
+  envelope: {
+    callId?: string;
+    callSessionId?: string;
+    epoch: number;
+    recipientDeviceId: string;
+    ciphertext: string;
+    nonce: string;
+    x3dhHeader?: X3dhInitHeader | null;
+  },
+  callId: string,
+  localBundle: LocalDeviceKeyBundle
+): { callKeyB64: string; epoch: number } {
+  const header = envelope.x3dhHeader;
+  if (!header?.senderIdentityDhPublicKeyB64 || !header?.senderEphemeralPublicKeyB64) {
+    throw new Error('Missing X3DH header on call key envelope');
+  }
+  if (envelope.recipientDeviceId !== localBundle.deviceId) {
+    throw new Error('Call key envelope belongs to a different device');
+  }
+
+  const ikBPriv = fromBase64(localBundle.identityDhPrivateKeyB64);
+  const spkBPriv = fromBase64(localBundle.signedPreKeyPrivateB64);
+  const ikAPub = fromBase64(header.senderIdentityDhPublicKeyB64);
+  const ekAPub = fromBase64(header.senderEphemeralPublicKeyB64);
+
+  const dh1 = x25519.getSharedSecret(spkBPriv, ikAPub);
+  const dh2 = x25519.getSharedSecret(ikBPriv, ekAPub);
+  const dh3 = x25519.getSharedSecret(spkBPriv, ekAPub);
+
+  let ikm: Uint8Array;
+  if (header.recipientOneTimePreKeyId != null) {
+    const otpk = localBundle.oneTimePreKeys.find((k) => k.keyId === header.recipientOneTimePreKeyId);
+    if (!otpk) {
+      throw new Error(`One-time prekey #${header.recipientOneTimePreKeyId} missing locally`);
+    }
+    ikm = concatBytes(dh1, dh2, dh3, x25519.getSharedSecret(fromBase64(otpk.privateKeyB64), ekAPub));
+  } else {
+    ikm = concatBytes(dh1, dh2, dh3);
+  }
+
+  const wrapKey = hkdf(sha256, ikm, ZERO_SALT, CALL_MEDIA_KEY_INFO, 32);
+  const aad = textEncoder.encode(`${callId}|${envelope.epoch}|${localBundle.deviceId}`);
+  const pt = gcm(wrapKey, fromBase64(envelope.nonce), aad).decrypt(fromBase64(envelope.ciphertext));
+  const parsed = JSON.parse(textDecoder.decode(pt)) as {
+    v: number;
+    callId: string;
+    epoch: number;
+    callKeyB64: string;
+  };
+  if (!parsed?.callKeyB64 || parsed.callId !== callId) {
+    throw new Error('Call key envelope payload verification failed');
+  }
+  return { callKeyB64: parsed.callKeyB64, epoch: parsed.epoch };
+}
