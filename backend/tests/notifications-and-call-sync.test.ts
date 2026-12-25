@@ -220,8 +220,13 @@ describe('Notifications & Authoritative Call Sync Services', () => {
     expect(dismiss.message.notification).toBeUndefined();
     expect(dismiss.message.android.notification).toBeUndefined();
     expect(dismiss.message.android.priority).toBe('HIGH');
-    expect(message.message.notification).toEqual({ title: 'Alice', body: 'New message' });
-    expect(message.message.android.notification?.channelId).toBe('messages');
+    expect((message.message as any).notification).toBeUndefined();
+    expect(message.message.data).toMatchObject({
+      title: 'Alice',
+      body: 'New message',
+      channelId: 'messages',
+    });
+    expect(message.message.android.priority).toBe('HIGH');
   });
 
   it('hides caller identity in incoming call push payloads when lock-screen previews are private', async () => {

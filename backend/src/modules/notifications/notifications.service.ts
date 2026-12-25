@@ -67,28 +67,25 @@ export function buildFcmV1Message(token: string, params: PushDispatchParams) {
     ...(!isSilent ? { title: params.title, body: params.body, channelId: params.channelId } : {}),
   });
   const android: Record<string, any> = {
-    priority: params.priority === 'high' ? 'HIGH' : 'NORMAL',
-    ttl: isIncomingCall ? '60s' : '86400s',
+    priority: params.priority === 'high' || isIncomingCall || isSilent ? 'HIGH' : 'NORMAL',
+    ttl: isIncomingCall || isSilent ? '60s' : '86400s',
   };
 
   if (isIncomingCall) {
     const callId = String(params.data.callId || '');
     android.collapseKey = `zookd-call-${callId}`;
-  } else if (!isSilent) {
-    android.notification = {
-      channelId: params.channelId,
-      sound: params.sound ? 'default' : undefined,
-    };
+  } else if (type === 'CALL_DISMISS') {
+    const callId = String(params.data.callId || '');
+    android.collapseKey = `zookd-call-dismiss-${callId}`;
   }
 
+  // Send data-driven FCM payloads on Android so ZookdFirebaseMessagingService always
+  // renders CallStyle / MessagingStyle / Material cards in foreground, background, and locked states.
   return {
     message: {
       token,
       data,
       android,
-      ...(!isIncomingCall && !isSilent
-        ? { notification: { title: params.title, body: params.body } }
-        : {}),
     },
   };
 }
@@ -495,12 +492,14 @@ export class NotificationsService {
       const isCall =
         input.type === NotificationType.CALL_INCOMING ||
         input.type === NotificationType.CALL_GROUP_INVITE;
-      const fallbackBody =
-        isCall
-          ? 'Incoming voice call'
-          : input.category === NotificationCategory.MESSAGES
-            ? 'New message'
-            : 'Open Zookd to view';
+      const isVideo = input.data?.callType === 'VIDEO';
+      const fallbackBody = isCall
+        ? isVideo
+          ? 'Incoming video call'
+          : 'Incoming voice call'
+        : input.category === NotificationCategory.MESSAGES
+          ? 'New message'
+          : 'Open Zookd to view';
       return {
         title: isCall ? 'Zookd Messenger' : input.title,
         body: fallbackBody,
@@ -937,6 +936,7 @@ export class NotificationsService {
     recipientId: string;
     actorId: string;
     actorName: string;
+    callType?: 'AUDIO' | 'VIDEO';
     type: NotificationType.CALL_MISSED | NotificationType.CALL_REJECTED | NotificationType.CALL_ENDED;
     conversationId?: string | null;
   }) {
@@ -946,13 +946,15 @@ export class NotificationsService {
       params.type === NotificationType.CALL_MISSED
         ? NotificationCategory.MISSED_CALLS
         : NotificationCategory.CALLS;
+    const isVideo = params.callType === 'VIDEO';
+    const label = isVideo ? 'video' : 'voice';
 
     const body =
       params.type === NotificationType.CALL_MISSED
-        ? `Missed voice call from ${params.actorName}`
+        ? `Missed ${label} call from ${params.actorName}`
         : params.type === NotificationType.CALL_REJECTED
-          ? `${params.actorName} declined the call`
-          : `Voice call with ${params.actorName} ended`;
+          ? `${params.actorName} declined the ${label} call`
+          : `${isVideo ? 'Video' : 'Voice'} call with ${params.actorName} ended`;
 
     return this.createAndDispatch({
       recipientId: params.recipientId,
@@ -971,6 +973,7 @@ export class NotificationsService {
         callId: params.callId,
         conversationId: params.conversationId || null,
         peerName: params.actorName,
+        callType: isVideo ? 'VIDEO' : 'AUDIO',
       },
     });
   }

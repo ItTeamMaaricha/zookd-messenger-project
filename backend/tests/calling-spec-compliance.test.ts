@@ -3,6 +3,7 @@ import {
   CallMode,
   CallStatus,
   CallType,
+  NotificationType,
   buildSelfRemoteBundle,
   decryptCallKeyFromEnvelope,
   encryptCallKeyForDevice,
@@ -10,6 +11,8 @@ import {
   generateDeviceKeyBundle,
 } from '@messenger/shared';
 import { CallsService } from '../src/modules/calls/calls.service.js';
+import { buildFcmV1Message, notificationsService } from '../src/modules/notifications/notifications.service.js';
+import { SocketServer } from '../src/sockets/socket.server.js';
 import { prisma } from '../src/database/prisma.js';
 
 describe('VoIP Calling Spec Compliance (Audio-Only, Per-Call E2EE & Atomic Lifecycle)', () => {
@@ -302,5 +305,84 @@ describe('VoIP Calling Spec Compliance (Audio-Only, Per-Call E2EE & Atomic Lifec
     const upgraded = await callsService.upgradeToVideo('user-a', 'call-up-1');
     expect(upgraded.callType).toBe(CallType.VIDEO);
     expect(upgraded.participantIds).toEqual(['user-a', 'user-b']);
+  });
+
+  it('builds data-driven high-priority FCM v1 payloads for calls, messages, and silent dismissals', () => {
+    const incomingVideoMsg = buildFcmV1Message('fcm-tok-1', {
+      notificationId: 'notif-1',
+      recipientId: 'user-b',
+      title: 'Alice',
+      body: 'Incoming video call',
+      data: { type: NotificationType.CALL_INCOMING, callId: 'call-1', callType: 'VIDEO' },
+      channelId: 'calls_incoming',
+      priority: 'high',
+      sound: true,
+      vibrate: true,
+    });
+    expect((incomingVideoMsg.message as any).notification).toBeUndefined();
+    expect(incomingVideoMsg.message.data.callType).toBe('VIDEO');
+    expect(incomingVideoMsg.message.android.priority).toBe('HIGH');
+
+    const chatMsg = buildFcmV1Message('fcm-tok-1', {
+      notificationId: 'notif-2',
+      recipientId: 'user-b',
+      title: 'Alice',
+      body: 'Hey!',
+      data: { type: NotificationType.MESSAGE_DIRECT, conversationId: 'conv-1' },
+      channelId: 'messages',
+      priority: 'high',
+      sound: true,
+      vibrate: true,
+    });
+    expect((chatMsg.message as any).notification).toBeUndefined();
+    expect(chatMsg.message.data.title).toBe('Alice');
+    expect(chatMsg.message.data.body).toBe('Hey!');
+  });
+
+  it('emits CALL_END and silent FCM dismissal to both participants when ending a P2P call', async () => {
+    const emitToUser = vi.fn();
+    vi.spyOn(SocketServer, 'getInstance').mockReturnValue({ emitToUser } as any);
+    const dismissSpy = vi
+      .spyOn(notificationsService, 'notifyCallDismissSilent')
+      .mockResolvedValue(undefined);
+
+    vi.spyOn(prisma.callRecord, 'findUnique').mockResolvedValueOnce({
+      id: 'call-end-1',
+      callerId: 'user-a',
+      recipientId: 'user-b',
+      callSessionId: null,
+      mode: CallMode.P2P,
+      callType: CallType.VIDEO,
+      status: CallStatus.CONNECTED,
+      durationSeconds: 0,
+      startedAt: new Date(Date.now() - 10000),
+    } as any);
+    vi.spyOn(prisma.callRecord, 'update').mockResolvedValueOnce({
+      id: 'call-end-1',
+      callerId: 'user-a',
+      recipientId: 'user-b',
+      conversationId: 'conv-1',
+      callSessionId: null,
+      mode: CallMode.P2P,
+      callType: CallType.VIDEO,
+      roomName: null,
+      status: CallStatus.ENDED,
+      startedAt: new Date(Date.now() - 10000),
+      endedAt: new Date(),
+      durationSeconds: 10,
+      createdAt: new Date(),
+      caller: { id: 'user-a', profile: { displayName: 'Alice' } },
+      recipient: { id: 'user-b', profile: { displayName: 'Bob' } },
+    } as any);
+
+    const res = await callsService.updateCallState('user-a', 'call-end-1', CallStatus.ENDED, 10);
+    expect(res.status).toBe(CallStatus.ENDED);
+    expect(emitToUser).toHaveBeenCalledWith(
+      'user-b',
+      'call:end',
+      expect.objectContaining({ callId: 'call-end-1', userId: 'user-a' })
+    );
+    expect(dismissSpy).toHaveBeenCalledWith('user-b', 'call-end-1', CallStatus.ENDED);
+    expect(dismissSpy).toHaveBeenCalledWith('user-a', 'call-end-1', CallStatus.ENDED);
   });
 });

@@ -103,7 +103,7 @@ export const PushNotificationService = {
     if (Platform.OS === 'android') {
       await Promise.all([
         Notifications.setNotificationChannelAsync('calls_incoming', {
-          name: 'Incoming Voice Calls',
+          name: 'Incoming Voice & Video Calls',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 400, 250, 400],
           lightColor: '#00a884',
@@ -112,22 +112,23 @@ export const PushNotificationService = {
           bypassDnd: true,
         }),
         Notifications.setNotificationChannelAsync('calls_missed', {
-          name: 'Missed Calls',
+          name: 'Missed Voice & Video Calls',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
-          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
         Notifications.setNotificationChannelAsync('messages', {
           name: 'Messages & Replies',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
           vibrationPattern: [0, 180, 120, 180],
-          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
         Notifications.setNotificationChannelAsync('groups_friends', {
           name: 'Groups & Friends',
-          importance: Notifications.AndroidImportance.DEFAULT,
+          importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
         Notifications.setNotificationChannelAsync('security_system', {
           name: 'Security & Account Alerts',

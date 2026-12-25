@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Image, NativeModules, Platform } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Mic, MicOff, PhoneOff, Maximize2, Video } from 'lucide-react-native';
 import { CallMode, CallType } from '@messenger/shared';
@@ -20,28 +20,48 @@ function resolveAvatar(avatarUrl?: string | null): string | null {
   return `${base}${avatarUrl.startsWith('/') ? '' : '/'}${avatarUrl}`;
 }
 
+const getMiniRtcView = () => {
+  if (Platform.OS === 'web') return null;
+  if (!NativeModules?.LKRNWebRTCModule && !NativeModules?.WebRTCModule) return null;
+  try {
+    return require('@livekit/react-native-webrtc').RTCView;
+  } catch {
+    return null;
+  }
+};
+
 export const MiniCallCard: React.FC = () => {
   const insets = useSafeAreaInsets();
   const { palette } = useMobileTheme();
   const {
     activeCall,
     isMinimized,
-    isCallScreenVisible,
     muted,
     callDuration,
     networkStatus,
     callQuality,
+    remoteVideoStreams,
+    localVideoStream,
     restoreCall,
     toggleMute,
     endCall,
   } = useMobileCall();
 
-  if (!activeCall || isCallScreenVisible || !isMinimized) {
+  if (!activeCall || !isMinimized) {
     return null;
   }
 
   const avatarUri = resolveAvatar(activeCall.avatarUrl);
   const isVideo = activeCall.callType === CallType.VIDEO;
+  const peerVideoStream =
+    Object.values(remoteVideoStreams).find((s) => s.getVideoTracks().length > 0) ||
+    localVideoStream;
+  const MiniRtcView = peerVideoStream ? getMiniRtcView() : null;
+  const streamUrl =
+    peerVideoStream && typeof (peerVideoStream as any).toURL === 'function'
+      ? (peerVideoStream as any).toURL()
+      : undefined;
+
   const qualityTag = callQuality
     ? callQuality.quality === 'GOOD'
       ? ' • Good'
@@ -74,26 +94,38 @@ export const MiniCallCard: React.FC = () => {
       ]}
     >
       <View style={styles.leftRow}>
-        <View style={[styles.avatarWrap, { backgroundColor: palette.primaryColor.primary }]}>
-          {isVideo ? (
-            <Video color="#ffffff" size={18} />
-          ) : avatarUri ? (
-            <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
-          ) : (
-            <Text style={styles.avatarInitial}>
-              {activeCall.displayName[0]?.toUpperCase() || 'Z'}
-            </Text>
-          )}
-          <View
-            style={[
-              styles.liveDot,
-              {
-                backgroundColor:
-                  activeCall.status === 'RECONNECTING' ? '#f59e0b' : '#22c55e',
-              },
-            ]}
-          />
-        </View>
+        {isVideo && MiniRtcView && streamUrl ? (
+          <View style={styles.miniVideoThumb}>
+            <MiniRtcView
+              key={streamUrl}
+              streamURL={streamUrl}
+              objectFit="cover"
+              zOrder={1}
+              style={{ width: 42, height: 54 }}
+            />
+          </View>
+        ) : (
+          <View style={[styles.avatarWrap, { backgroundColor: palette.primaryColor.primary }]}>
+            {isVideo ? (
+              <Video color="#ffffff" size={18} />
+            ) : avatarUri ? (
+              <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
+            ) : (
+              <Text style={styles.avatarInitial}>
+                {activeCall.displayName[0]?.toUpperCase() || 'Z'}
+              </Text>
+            )}
+            <View
+              style={[
+                styles.liveDot,
+                {
+                  backgroundColor:
+                    activeCall.status === 'RECONNECTING' ? '#f59e0b' : '#22c55e',
+                },
+              ]}
+            />
+          </View>
+        )}
 
         <View style={styles.meta}>
           <Text style={[styles.name, { color: palette.textPrimary }]} numberOfLines={1}>
@@ -157,7 +189,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
-    borderRadius: 16,
+    borderRadius: 18,
     paddingVertical: 10,
     paddingHorizontal: 12,
     borderWidth: 1.2,
@@ -179,21 +211,30 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   avatarWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     justifyContent: 'center',
     alignItems: 'center',
     position: 'relative',
   },
+  miniVideoThumb: {
+    width: 42,
+    height: 54,
+    borderRadius: 10,
+    overflow: 'hidden',
+    backgroundColor: '#0b141a',
+    borderWidth: 1,
+    borderColor: '#00a884',
+  },
   avatarImg: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
   },
   avatarInitial: {
     color: '#ffffff',
-    fontSize: 16,
+    fontSize: 17,
     fontWeight: '700',
   },
   liveDot: {
@@ -216,7 +257,7 @@ const styles = StyleSheet.create({
   status: {
     fontSize: 12,
     fontWeight: '500',
-    marginTop: 1,
+    marginTop: 2,
   },
   controls: {
     flexDirection: 'row',
@@ -229,6 +270,6 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
+    borderWidth: 0.8,
   },
 });

@@ -10,18 +10,20 @@ import { MobileThemeProvider, useMobileTheme } from '../lib/theme';
 import { SubscriptionGate } from '../components/SubscriptionGate';
 import { AuthContext } from '../lib/app-context';
 import { apiClient, socketManager, getCachedUser, saveCachedUser, RESOLVED_API_URL } from '../lib/app-services';
-import { MobileCallProvider, useMobileCall } from '../lib/call-manager';
+import { MobileCallProvider } from '../lib/call-manager';
 import { MobileNotificationProvider } from '../lib/notification-context';
 import { AppUpdateProvider } from '../lib/app-updater';
 import { PushNotificationService } from '../lib/notifications';
 import { MiniCallCard } from '../components/MiniCallCard';
+import { ActiveCallModal } from '../components/ActiveCallModal';
+import { IncomingCallBanner } from '../components/IncomingCallBanner';
 import { InAppNotificationBanner } from '../components/InAppNotificationBanner';
 import { CustomDialogHost } from '../components/CustomDialog';
 
 export { AuthContext, useAuth } from '../lib/app-context';
 export { apiClient, socketManager } from '../lib/app-services';
 
-function AppStack() {
+const AppStack = React.memo(function AppStack() {
   const { palette } = useMobileTheme();
   return (
     <>
@@ -37,40 +39,13 @@ function AppStack() {
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="chat/[id]" options={{ headerShown: false }} />
-        <Stack.Screen name="call/[id]" options={{ title: 'Audio Call', headerShown: false }} />
+        <Stack.Screen name="call/[id]" options={{ title: 'Call', headerShown: false }} />
         <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
         <Stack.Screen name="group/new" options={{ title: 'New Group' }} />
       </Stack>
     </>
   );
-}
-
-function IncomingCallOverlay() {
-  const { incomingCall, acceptIncomingCall, rejectIncomingCall } = useMobileCall();
-  if (!incomingCall) return null;
-  return (
-    <View style={incomingStyles.banner}>
-      <View style={{ flex: 1 }}>
-        <Text style={incomingStyles.title}>
-          {incomingCall.isGroupInvite ? 'Incoming Group Audio Call' : 'Incoming Audio Call'}
-        </Text>
-        <Text style={incomingStyles.caller}>{incomingCall.callerName}</Text>
-      </View>
-      <TouchableOpacity
-        style={[incomingStyles.btn, { backgroundColor: '#ef4444' }]}
-        onPress={() => void rejectIncomingCall()}
-      >
-        <Text style={incomingStyles.btnText}>Decline</Text>
-      </TouchableOpacity>
-      <TouchableOpacity
-        style={[incomingStyles.btn, { backgroundColor: '#00a884' }]}
-        onPress={() => void acceptIncomingCall()}
-      >
-        <Text style={incomingStyles.btnText}>Answer</Text>
-      </TouchableOpacity>
-    </View>
-  );
-}
+});
 
 class MobileErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -318,7 +293,8 @@ export default function RootLayout() {
                   <AppStack />
                   <MiniCallCard />
                   <InAppNotificationBanner />
-                  <IncomingCallOverlay />
+                  <IncomingCallBanner />
+                  <ActiveCallModal />
                   <CustomDialogHost />
                   {user && !isSubscribed && (
                     <SubscriptionGate
@@ -337,28 +313,6 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
-
-const incomingStyles = StyleSheet.create({
-  banner: {
-    position: 'absolute',
-    top: 44,
-    left: 14,
-    right: 14,
-    backgroundColor: '#1f2c33',
-    borderRadius: 14,
-    padding: 14,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderColor: '#00a884',
-    zIndex: 999,
-  },
-  title: { color: '#00a884', fontSize: 11, fontWeight: '700' },
-  caller: { color: '#ffffff', fontSize: 15, fontWeight: '600' },
-  btn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 8 },
-  btnText: { color: '#ffffff', fontSize: 12, fontWeight: '700' },
-});
 
 const errorStyles = StyleSheet.create({
   container: {

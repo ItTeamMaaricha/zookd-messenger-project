@@ -390,8 +390,14 @@ export class SocketServer {
               callType === 'VIDEO' ? ('VIDEO' as any) : ('AUDIO' as any)
             );
           }
-          console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId} (${call?.callType || 'AUDIO'})`);
-          this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, call);
+          const resolvedType = call?.callType === 'VIDEO' || callType === 'VIDEO' ? 'VIDEO' : 'AUDIO';
+          console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId} (${resolvedType})`);
+          this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, {
+            ...call,
+            callId: call?.id || callId,
+            callType: resolvedType,
+            callerName: call?.caller?.profile?.displayName || 'Zookd Friend',
+          });
           if (typeof callback === 'function') callback({ success: true, data: call });
         } catch (err: any) {
           if (typeof callback === 'function') callback({ success: false, error: err.message });
@@ -451,11 +457,14 @@ export class SocketServer {
       });
 
       socket.on(SOCKET_EVENTS.CALL_CANCEL, async ({ callId, targetUserId }) => {
-        await callsService.cancelCall(userId, callId).catch(async () => {
-          await callsService.updateCallState(userId, callId, CallStatus.CANCELED).catch(() => {});
+        const updated = await callsService.cancelCall(userId, callId).catch(async () => {
+          return callsService.updateCallState(userId, callId, CallStatus.CANCELED).catch(() => null);
         });
-        if (targetUserId) {
-          this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_CANCEL, { callId, userId });
+        const peerId =
+          targetUserId ||
+          (updated && (updated.callerId === userId ? updated.recipientId : updated.callerId));
+        if (peerId) {
+          this.io.to(`user:${peerId}`).emit(SOCKET_EVENTS.CALL_CANCEL, { callId, userId });
         }
       });
 
@@ -517,9 +526,14 @@ export class SocketServer {
 
       socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {
         console.log(`📞 [CALL] Call ${callId} ended by ${userLabel} (duration: ${durationSeconds || 0}s)`);
-        await callsService.updateCallState(userId, callId, CallStatus.ENDED, durationSeconds).catch(() => {});
-        if (targetUserId) {
-          this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_END, { callId, userId });
+        const updated = await callsService
+          .updateCallState(userId, callId, CallStatus.ENDED, durationSeconds)
+          .catch(() => null);
+        const peerId =
+          targetUserId ||
+          (updated && (updated.callerId === userId ? updated.recipientId : updated.callerId));
+        if (peerId) {
+          this.io.to(`user:${peerId}`).emit(SOCKET_EVENTS.CALL_END, { callId, userId, durationSeconds });
         }
       });
 

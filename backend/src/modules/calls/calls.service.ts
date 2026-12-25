@@ -807,13 +807,8 @@ export class CallsService {
       throw new Error('Only the caller can cancel this call');
     }
     const updated = await this.updateCallState(userId, callId, CallStatus.CANCELED);
-    if (updated.status === CallStatus.CANCELED) {
-      SocketServer.getInstance()?.emitToUser(call.recipientId, SOCKET_EVENTS.CALL_CANCEL, {
-        callId,
-        userId,
-      });
-      void notificationsService.notifyCallDismissSilent(call.recipientId, callId, CallStatus.CANCELED);
-    }
+    void notificationsService.notifyCallDismissSilent(call.recipientId, callId, CallStatus.CANCELED);
+    void notificationsService.notifyCallDismissSilent(call.callerId, callId, CallStatus.CANCELED);
     return updated;
   }
 
@@ -1301,33 +1296,58 @@ export class CallsService {
     const actorName = actorIsCaller
       ? updated.caller.profile?.displayName || 'Zookd Friend'
       : updated.recipient.profile?.displayName || 'Zookd Friend';
+    const resolvedCallType = updated.callType === CallType.VIDEO ? 'VIDEO' : 'AUDIO';
+    const socketServer = SocketServer.getInstance();
 
     if (status === CallStatus.CONNECTED) {
       void notificationsService.notifyCallDismissSilent(updated.recipientId, updated.id, 'CONNECTED');
       void notificationsService.notifyCallDismissSilent(updated.callerId, updated.id, 'CONNECTED');
     } else if (status === CallStatus.MISSED || (status === CallStatus.CANCELED && actorIsCaller)) {
+      if (socketServer) {
+        const evt = status === CallStatus.CANCELED ? SOCKET_EVENTS.CALL_CANCEL : SOCKET_EVENTS.CALL_MISSED;
+        socketServer.emitToUser(peerId, evt, { callId: updated.id, userId });
+        socketServer.emitToUser(userId, evt, { callId: updated.id, userId });
+      }
       void notificationsService
         .notifyCallTerminal({
           callId: updated.id,
           recipientId: updated.recipientId,
           actorId: updated.callerId,
           actorName: updated.caller.profile?.displayName || 'Zookd Friend',
+          callType: resolvedCallType,
           type: NotificationType.CALL_MISSED,
           conversationId: updated.conversationId,
         })
         .catch(() => {});
     } else if (status === CallStatus.REJECTED) {
+      if (socketServer) {
+        socketServer.emitToUser(peerId, SOCKET_EVENTS.CALL_REJECT, { callId: updated.id, userId });
+        socketServer.emitToUser(userId, SOCKET_EVENTS.CALL_REJECT, { callId: updated.id, userId });
+      }
       void notificationsService
         .notifyCallTerminal({
           callId: updated.id,
           recipientId: peerId,
           actorId: userId,
           actorName,
+          callType: resolvedCallType,
           type: NotificationType.CALL_REJECTED,
           conversationId: updated.conversationId,
         })
         .catch(() => {});
     } else if (status === CallStatus.ENDED || status === CallStatus.FAILED) {
+      if (socketServer) {
+        socketServer.emitToUser(peerId, SOCKET_EVENTS.CALL_END, {
+          callId: updated.id,
+          userId,
+          durationSeconds: updated.durationSeconds,
+        });
+        socketServer.emitToUser(userId, SOCKET_EVENTS.CALL_END, {
+          callId: updated.id,
+          userId,
+          durationSeconds: updated.durationSeconds,
+        });
+      }
       void notificationsService.notifyCallDismissSilent(updated.recipientId, updated.id, status);
       void notificationsService.notifyCallDismissSilent(updated.callerId, updated.id, status);
     }

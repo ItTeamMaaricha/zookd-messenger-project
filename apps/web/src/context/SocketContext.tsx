@@ -1026,6 +1026,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               callId: serverCall.id,
               callSessionId: serverCall.callSessionId || undefined,
               roomName: serverCall.roomName || undefined,
+              callType: serverCall.callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO,
               e2eeKeySalt: serverCall.e2eeKeySalt || undefined,
               inviterId: serverCall.callerId,
               conversationId: serverCall.conversationId || undefined,
@@ -1784,23 +1785,32 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   };
 
   const endCall = () => {
-    if (!activeCall || !socketRef.current) {
+    const cur = activeCallRef.current || activeCall;
+    if (!cur) {
       cleanupCall();
       return;
     }
     const durationSeconds = callStartedAtRef.current
       ? Math.max(0, Math.round((Date.now() - callStartedAtRef.current) / 1000))
       : 0;
-    const targetUserId = activeCall.callerId === user?.id ? activeCall.recipientId : activeCall.callerId;
+    const targetUserId = cur.callerId === user?.id ? cur.recipientId : cur.callerId;
     if (callMode === CallMode.P2P && targetUserId) {
-      if (activeCall.status === CallStatus.INITIATING || activeCall.status === CallStatus.RINGING) {
-        socketRef.current.cancelCall(activeCall.id, targetUserId);
+      if (cur.status === CallStatus.INITIATING || cur.status === CallStatus.RINGING) {
+        socketRef.current?.cancelCall(cur.id, targetUserId);
+        api.cancelCall(cur.id).catch(() => {
+          api.updateCallState(cur.id, CallStatus.CANCELED).catch(() => {});
+        });
       } else {
-        socketRef.current.endCall(activeCall.id, targetUserId, durationSeconds);
+        socketRef.current?.endCall(cur.id, targetUserId, durationSeconds);
+        api.endCall(cur.id, durationSeconds).catch(() => {
+          api.updateCallState(cur.id, CallStatus.ENDED, durationSeconds).catch(() => {});
+        });
       }
     } else if (callMode === CallMode.SFU_GROUP) {
-      api.updateCallState(activeCall.id, CallStatus.ENDED, durationSeconds).catch((err: any) => {
-        setCallNotice(err?.message || 'Unable to end the group call');
+      api.endCall(cur.id, durationSeconds).catch(() => {
+        api.updateCallState(cur.id, CallStatus.ENDED, durationSeconds).catch((err: any) => {
+          setCallNotice(err?.message || 'Unable to end the group call');
+        });
       });
     }
     cleanupCall();
