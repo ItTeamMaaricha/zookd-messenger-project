@@ -5,7 +5,8 @@ import { CallStatus, CallType, SOCKET_EVENTS } from '@messenger/shared';
 
 export class CallsController {
   async getIceServers(_req: Request, res: Response): Promise<void> {
-    res.status(200).json({ success: true, data: callsService.getIceServers() });
+    const data = await callsService.resolveIceServers();
+    res.status(200).json({ success: true, data });
   }
 
   async getSettings(req: Request, res: Response): Promise<void> {

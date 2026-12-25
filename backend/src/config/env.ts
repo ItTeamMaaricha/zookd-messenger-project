@@ -82,10 +82,17 @@ const envSchema = z.object({
   MESSAGE_DELETE_EVERYONE_WINDOW_HOURS: z.coerce.number().default(24),
 
   // WebRTC & TURN
-  STUN_SERVERS: z.string().default('stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302'),
+  STUN_SERVERS: z
+    .string()
+    .default(
+      'stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302,stun:stun2.l.google.com:19302,stun:stun.cloudflare.com:3478'
+    ),
   TURN_SERVER_URL: z.string().optional(),
   TURN_SERVER_USERNAME: z.string().optional(),
   TURN_SERVER_CREDENTIAL: z.string().optional(),
+  METERED_TURN_DOMAIN: z.string().optional(),
+  METERED_TURN_API_KEY: z.string().optional(),
+  ICE_SERVERS_JSON: z.string().optional(),
 
   // LiveKit SFU & Call Lifecycle
   LIVEKIT_URL: z.string().optional(),

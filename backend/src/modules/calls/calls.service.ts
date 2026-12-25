@@ -137,12 +137,25 @@ export class CallsService {
     };
   }
 
+  private meteredTurnCache: { expiresAt: number; iceServers: any[] } | null = null;
+
   getIceServers() {
     const stunUrls = env.STUN_SERVERS.split(',')
       .map((s) => s.trim())
       .filter(Boolean);
 
     const iceServers: any[] = stunUrls.length > 0 ? [{ urls: stunUrls }] : [];
+
+    if (env.ICE_SERVERS_JSON) {
+      try {
+        const parsed = JSON.parse(env.ICE_SERVERS_JSON);
+        if (Array.isArray(parsed)) {
+          for (const entry of parsed) {
+            if (entry && entry.urls) iceServers.push(entry);
+          }
+        }
+      } catch {}
+    }
 
     if (env.TURN_SERVER_URL) {
       const turnUrls = env.TURN_SERVER_URL.split(',')
@@ -158,6 +171,40 @@ export class CallsService {
     }
 
     return { iceServers };
+  }
+
+  async resolveIceServers() {
+    const base = this.getIceServers();
+    const domain = env.METERED_TURN_DOMAIN?.trim();
+    const apiKey = env.METERED_TURN_API_KEY?.trim();
+    if (!domain || !apiKey) {
+      return base;
+    }
+
+    const now = Date.now();
+    if (this.meteredTurnCache && this.meteredTurnCache.expiresAt > now) {
+      return { iceServers: [...base.iceServers, ...this.meteredTurnCache.iceServers] };
+    }
+
+    try {
+      const url = `https://${domain.replace(/^https?:\/\//i, '')}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const response = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+      if (response.ok) {
+        const list = (await response.json()) as any[];
+        if (Array.isArray(list) && list.length > 0) {
+          const valid = list.filter((item) => item && item.urls);
+          this.meteredTurnCache = {
+            expiresAt: now + 5 * 60 * 1000,
+            iceServers: valid,
+          };
+          return { iceServers: [...base.iceServers, ...valid] };
+        }
+      }
+    } catch {}
+
+    return base;
   }
 
   async initiateCall(

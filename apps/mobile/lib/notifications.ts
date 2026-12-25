@@ -102,44 +102,45 @@ export const PushNotificationService = {
 
     if (Platform.OS === 'android') {
       await Promise.all([
-        Notifications.setNotificationChannelAsync('calls_incoming', {
+        Notifications.setNotificationChannelAsync('zookd_calls_incoming_v2', {
           name: 'Incoming Voice & Video Calls',
           importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 400, 250, 400],
+          vibrationPattern: [0, 900, 450, 900],
           lightColor: '#00a884',
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
           sound: 'default',
-          bypassDnd: true,
         }),
-        Notifications.setNotificationChannelAsync('calls_missed', {
+        Notifications.setNotificationChannelAsync('zookd_calls_missed_v2', {
           name: 'Missed Voice & Video Calls',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
-        Notifications.setNotificationChannelAsync('messages', {
+        Notifications.setNotificationChannelAsync('zookd_messages_v2', {
           name: 'Messages & Replies',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
           vibrationPattern: [0, 180, 120, 180],
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
-        Notifications.setNotificationChannelAsync('groups_friends', {
+        Notifications.setNotificationChannelAsync('zookd_groups_friends_v2', {
           name: 'Groups & Friends',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
           lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
-        Notifications.setNotificationChannelAsync('security_system', {
+        Notifications.setNotificationChannelAsync('zookd_security_system_v2', {
           name: 'Security & Account Alerts',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
-        Notifications.setNotificationChannelAsync('app_updates', {
+        Notifications.setNotificationChannelAsync('zookd_app_updates_v2', {
           name: 'App Updates',
           importance: Notifications.AndroidImportance.HIGH,
           sound: 'default',
           lightColor: '#00a884',
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
         }),
       ]).catch(() => {});
     }

@@ -387,6 +387,53 @@ export const ActiveCallModal: React.FC = () => {
   const peerUserId = activeCall.recipientId || '';
   const peerRemoteStream = peerUserId ? remoteVideoStreams[peerUserId] : undefined;
 
+  // High-contrast call control tokens across Dark mode, Light mode, and dark Video stage
+  const accent = palette.primaryColor.primary;
+  const ctrl = isVideoExperience
+    ? {
+        canvasBg: '#0b141a',
+        pillBg: 'rgba(32, 44, 51, 0.90)',
+        pillBorder: 'rgba(255, 255, 255, 0.18)',
+        btnBg: 'rgba(32, 44, 51, 0.92)',
+        btnBorder: 'rgba(255, 255, 255, 0.18)',
+        btnActiveBg: accent,
+        btnActiveBorder: accent,
+        icon: '#ffffff',
+        iconActive: '#ffffff',
+        label: '#e9edef',
+        labelActive: '#ffffff',
+        pillText: '#e9edef',
+      }
+    : palette.isDark
+      ? {
+          canvasBg: palette.bgPanel,
+          pillBg: '#202c33',
+          pillBorder: 'rgba(255, 255, 255, 0.14)',
+          btnBg: '#202c33',
+          btnBorder: 'rgba(255, 255, 255, 0.14)',
+          btnActiveBg: accent,
+          btnActiveBorder: accent,
+          icon: '#e9edef',
+          iconActive: '#ffffff',
+          label: '#aebac1',
+          labelActive: '#ffffff',
+          pillText: '#e9edef',
+        }
+      : {
+          canvasBg: '#f4f6f8',
+          pillBg: '#ffffff',
+          pillBorder: 'rgba(17, 27, 33, 0.12)',
+          btnBg: '#ffffff',
+          btnBorder: 'rgba(17, 27, 33, 0.12)',
+          btnActiveBg: accent,
+          btnActiveBorder: accent,
+          icon: '#111b21',
+          iconActive: '#ffffff',
+          label: '#54656f',
+          labelActive: '#ffffff',
+          pillText: '#111b21',
+        };
+
   return (
     <Modal
       visible={visible}
@@ -409,7 +456,8 @@ export const ActiveCallModal: React.FC = () => {
         <View
           style={[
             styles.container,
-            isVideoExperience && { backgroundColor: '#0b141a', paddingHorizontal: 10 },
+            { backgroundColor: ctrl.canvasBg },
+            isVideoExperience && { paddingHorizontal: 10 },
             {
               paddingTop: Math.max(insets.top + 12, 48),
               paddingBottom: Math.max(insets.bottom + 20, 40),
@@ -419,37 +467,42 @@ export const ActiveCallModal: React.FC = () => {
           <View style={[styles.headerBar, { zIndex: 10 }]}>
             <TouchableOpacity
               onPress={minimizeCall}
-              style={styles.minimizeBtn}
+              style={[
+                styles.minimizeBtn,
+                { backgroundColor: ctrl.pillBg, borderColor: ctrl.pillBorder },
+              ]}
               accessibilityLabel="Minimize call"
             >
-              <ChevronDown color={isVideoExperience ? '#e9edef' : palette.textPrimary} size={22} />
-              <Text
-                style={[
-                  styles.minimizeText,
-                  isVideoExperience && { color: '#e9edef' },
-                ]}
-              >
+              <ChevronDown color={ctrl.pillText} size={20} />
+              <Text style={[styles.minimizeText, { color: ctrl.pillText }]}>
                 Minimize
               </Text>
             </TouchableOpacity>
 
-            <View style={styles.modePill}>
+            <View
+              style={[
+                styles.modePill,
+                { backgroundColor: ctrl.pillBg, borderColor: ctrl.pillBorder },
+              ]}
+            >
               <ShieldCheck
-                color={keyState === 'failed' ? '#ef4444' : palette.primaryColor.primary}
+                color={keyState === 'failed' ? '#f59e0b' : accent}
                 size={14}
               />
-              <Text style={styles.modePillText}>
-                {keyState === 'failed'
-                  ? 'Key Error'
-                  : callMode === CallMode.SFU_GROUP
-                    ? isVideoExperience
-                      ? 'SFU Video'
-                      : 'SFU E2EE'
-                    : isVideoExperience
+              <Text style={[styles.modePillText, { color: ctrl.pillText }]}>
+                {callMode === CallMode.SFU_GROUP
+                  ? isVideoExperience
+                    ? 'SFU Video'
+                    : 'SFU E2EE'
+                  : isVideoExperience
+                    ? keyState === 'ready'
                       ? 'E2EE Video'
-                      : keyState === 'ready'
-                        ? 'E2EE Verified'
-                        : 'Securing Audio...'}
+                      : 'Video'
+                    : keyState === 'ready'
+                      ? 'E2EE Verified'
+                      : keyState === 'exchanging'
+                        ? 'Securing...'
+                        : 'SRTP Active'}
               </Text>
             </View>
 
@@ -458,6 +511,7 @@ export const ActiveCallModal: React.FC = () => {
                 style={[
                   styles.modePill,
                   {
+                    backgroundColor: ctrl.pillBg,
                     borderColor:
                       callQuality.quality === 'GOOD'
                         ? '#22c55e'
@@ -467,7 +521,7 @@ export const ActiveCallModal: React.FC = () => {
                   },
                 ]}
               >
-                <Text style={styles.modePillText}>
+                <Text style={[styles.modePillText, { color: ctrl.pillText }]}>
                   {callQuality.quality === 'GOOD'
                     ? `Good • ${callQuality.rttMs}ms`
                     : callQuality.quality === 'DEGRADED'
@@ -692,38 +746,67 @@ export const ActiveCallModal: React.FC = () => {
 
           <View style={[styles.actions, { flexWrap: 'wrap', gap: 10 }]}>
             <TouchableOpacity
-              style={[styles.actionBtn, muted && styles.actionBtnActive]}
+              style={[
+                styles.actionBtn,
+                { backgroundColor: muted ? ctrl.btnActiveBg : ctrl.btnBg, borderColor: muted ? ctrl.btnActiveBorder : ctrl.btnBorder },
+              ]}
               onPress={() => void toggleMute()}
             >
               {muted ? (
-                <MicOff color={palette.textPrimary} size={22} />
+                <MicOff color={ctrl.iconActive} size={22} />
               ) : (
-                <Mic color={palette.textPrimary} size={22} />
+                <Mic color={ctrl.icon} size={22} />
               )}
-              <Text style={styles.actionLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
+              <Text style={[styles.actionLabel, { color: muted ? ctrl.labelActive : ctrl.label }]}>
+                {muted ? 'Unmute' : 'Mute'}
+              </Text>
             </TouchableOpacity>
 
             <TouchableOpacity
-              style={[styles.actionBtn, isVideoEnabled && styles.actionBtnActive]}
+              style={[
+                styles.actionBtn,
+                {
+                  backgroundColor: isVideoEnabled ? ctrl.btnActiveBg : ctrl.btnBg,
+                  borderColor: isVideoEnabled ? ctrl.btnActiveBorder : ctrl.btnBorder,
+                },
+              ]}
               onPress={() => void toggleVideo()}
             >
               {isVideoEnabled ? (
-                <Video color={palette.primaryColor.primary} size={22} />
+                <Video color={ctrl.iconActive} size={22} />
               ) : (
-                <VideoOff color={palette.textPrimary} size={22} />
+                <VideoOff color={ctrl.icon} size={22} />
               )}
-              <Text style={styles.actionLabel}>{isVideoEnabled ? 'Cam On' : 'Video'}</Text>
+              <Text
+                style={[
+                  styles.actionLabel,
+                  { color: isVideoEnabled ? ctrl.labelActive : ctrl.label },
+                ]}
+              >
+                {isVideoEnabled ? 'Cam On' : 'Video'}
+              </Text>
             </TouchableOpacity>
 
             {isVideoEnabled && (
-              <TouchableOpacity style={styles.actionBtn} onPress={() => void flipCamera()}>
-                <RefreshCw color={palette.textPrimary} size={21} />
-                <Text style={styles.actionLabel}>Flip</Text>
+              <TouchableOpacity
+                style={[styles.actionBtn, { backgroundColor: ctrl.btnBg, borderColor: ctrl.btnBorder }]}
+                onPress={() => void flipCamera()}
+              >
+                <RefreshCw color={ctrl.icon} size={21} />
+                <Text style={[styles.actionLabel, { color: ctrl.label }]}>Flip</Text>
               </TouchableOpacity>
             )}
 
             <TouchableOpacity
-              style={[styles.actionBtn, (speaker || audioRoute !== 'EARPIECE') && styles.actionBtnActive]}
+              style={[
+                styles.actionBtn,
+                {
+                  backgroundColor:
+                    speaker || audioRoute !== 'EARPIECE' ? ctrl.btnActiveBg : ctrl.btnBg,
+                  borderColor:
+                    speaker || audioRoute !== 'EARPIECE' ? ctrl.btnActiveBorder : ctrl.btnBorder,
+                },
+              ]}
               onPress={() => {
                 if (availableAudioRoutes.length > 2) {
                   const idx = availableAudioRoutes.indexOf(audioRoute);
@@ -734,8 +817,16 @@ export const ActiveCallModal: React.FC = () => {
                 }
               }}
             >
-              <Volume2 color={palette.textPrimary} size={22} />
-              <Text style={styles.actionLabel}>
+              <Volume2
+                color={speaker || audioRoute !== 'EARPIECE' ? ctrl.iconActive : ctrl.icon}
+                size={22}
+              />
+              <Text
+                style={[
+                  styles.actionLabel,
+                  { color: speaker || audioRoute !== 'EARPIECE' ? ctrl.labelActive : ctrl.label },
+                ]}
+              >
                 {audioRoute === 'BLUETOOTH'
                   ? 'Bluetooth'
                   : audioRoute === 'WIRED_HEADSET'
@@ -746,9 +837,12 @@ export const ActiveCallModal: React.FC = () => {
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity style={styles.actionBtn} onPress={openAddPersonModal}>
-              <UserPlus color={palette.textPrimary} size={22} />
-              <Text style={styles.actionLabel}>Add</Text>
+            <TouchableOpacity
+              style={[styles.actionBtn, { backgroundColor: ctrl.btnBg, borderColor: ctrl.btnBorder }]}
+              onPress={openAddPersonModal}
+            >
+              <UserPlus color={ctrl.icon} size={22} />
+              <Text style={[styles.actionLabel, { color: ctrl.label }]}>Add</Text>
             </TouchableOpacity>
 
             <TouchableOpacity style={styles.endBtn} onPress={endCall}>

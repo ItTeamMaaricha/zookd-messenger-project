@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, NativeModules, Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useRouter } from 'expo-router';
 import {
@@ -272,6 +272,23 @@ export const MobileNotificationProvider: React.FC<{
       }
       if (AppState.currentState === 'active') {
         showInAppBanner(item);
+      }
+      if (
+        Platform.OS === 'android' &&
+        NativeModules?.CallAudioBridge?.showAppNotification &&
+        item.type !== NotificationType.CALL_INCOMING &&
+        item.type !== NotificationType.CALL_GROUP_INVITE
+      ) {
+        void NativeModules.CallAudioBridge.showAppNotification(
+          item.id,
+          item.type,
+          item.category,
+          item.title,
+          item.body,
+          item.sender?.profile?.displayName || item.title,
+          item.sender?.profile?.avatarUrl || '',
+          String(item.data?.conversationId || '')
+        ).catch(() => {});
       }
       apiClient.ackNotificationDelivery(item.id, 'DELIVERED').catch(() => {});
     });

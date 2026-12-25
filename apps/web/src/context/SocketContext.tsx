@@ -441,7 +441,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setKeyState('ready');
         return published.callKeyB64;
       }
-      for (let attempt = 0; attempt < 3; attempt++) {
+      for (let attempt = 0; attempt < 5; attempt++) {
         const res = await webE2ee.retrieveCallMediaKey(api, myId, callId, epoch).catch(() => null);
         if (res?.callKeyB64) {
           currentCallKeyRef.current = res.callKeyB64;
@@ -449,8 +449,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           setKeyState('ready');
           return res.callKeyB64;
         }
-        if (attempt < 2) {
-          await new Promise((r) => setTimeout(r, 400));
+        if (attempt < 4) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
         }
       }
       setKeyState('failed');
@@ -476,8 +476,25 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     } catch {}
 
-    const pc = new RTCPeerConnection({ iceServers });
+    const pc = new RTCPeerConnection({
+      iceServers,
+      iceCandidatePoolSize: 4,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
     peerConnectionRef.current = pc;
+    let lastIceRestartAt = 0;
+    const triggerIceRestart = async () => {
+      const now = Date.now();
+      if (now - lastIceRestartAt < 5000) return;
+      if (activeCallRef.current?.callerId !== userRef.current?.id) return;
+      lastIceRestartAt = now;
+      try {
+        const offer = await pc.createOffer({ iceRestart: true });
+        await pc.setLocalDescription(offer);
+        socketRef.current?.sendCallOffer(callId, targetUserId, offer);
+      } catch {}
+    };
 
     const wantVideo = callTypeRef.current === CallType.VIDEO || isVideoEnabledRef.current;
     try {
@@ -520,16 +537,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }));
       }
       if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+      setCallNotice(null);
       setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
     };
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
         setNetworkQuality('GOOD');
+        setCallNotice(null);
         if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
         setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
       } else if (pc.connectionState === 'failed') {
         setNetworkQuality('POOR');
+        void triggerIceRestart();
       }
     };
 
@@ -537,18 +557,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const state = pc.iceConnectionState;
       if (state === 'connected' || state === 'completed') {
         setNetworkQuality('GOOD');
+        setCallNotice(null);
         if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
         setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
-      } else if (state === 'disconnected') {
+      } else if (state === 'disconnected' || state === 'failed') {
         setNetworkQuality('POOR');
-        // Attempt ICE restart
-        try {
-          const offer = await pc.createOffer({ iceRestart: true });
-          await pc.setLocalDescription(offer);
-          socketRef.current?.sendCallOffer(callId, targetUserId, offer);
-        } catch {}
-      } else if (state === 'failed') {
-        setNetworkQuality('POOR');
+        await triggerIceRestart();
       }
     };
 
@@ -587,7 +601,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     } catch {}
 
-    const pc = new RTCPeerConnection({ iceServers });
+    const pc = new RTCPeerConnection({
+      iceServers,
+      iceCandidatePoolSize: 4,
+      bundlePolicy: 'max-bundle',
+      rtcpMuxPolicy: 'require',
+    });
     meshPeersRef.current.set(peerUserId, pc);
 
     const wantVideo = callTypeRef.current === CallType.VIDEO || isVideoEnabledRef.current;
@@ -1520,13 +1539,31 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           pc.iceConnectionState === 'completed')
       ) {
         if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setCallNotice(null);
         setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
         return;
       }
 
-      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 20000) {
+      if (
+        cur.callerId === user.id &&
+        cur.status === CallStatus.CONNECTING &&
+        pc?.remoteDescription &&
+        Date.now() - startedAt > 10000 &&
+        Date.now() - startedAt < 13000 &&
+        cur.recipientId
+      ) {
+        void (async () => {
+          try {
+            const offer = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(offer);
+            socketRef.current?.sendCallOffer(cur.id, cur.recipientId, offer);
+          } catch {}
+        })();
+      }
+
+      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 28000) {
         setCallNotice(
-          'Unable to connect audio over current network (symmetric NAT). Configure TURN relay on Render or switch to same Wi-Fi.'
+          'Network NAT/hotspot relay is taking longer than expected. Add a TURN relay on Render or switch Wi-Fi.'
         );
       }
     }, 2000);

@@ -545,8 +545,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setKeyState('ready');
           return published.callKeyB64;
         }
-        // Retry briefly in case initiator is still committing epoch envelopes
-        for (let attempt = 0; attempt < 3; attempt++) {
+        // Retry with exponential backoff in case initiator is still committing epoch envelopes
+        for (let attempt = 0; attempt < 5; attempt++) {
           const res = await mobileE2ee
             .retrieveCallMediaKey(apiClient, myId, callId, epoch)
             .catch(() => null);
@@ -555,8 +555,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             setKeyState('ready');
             return res.callKeyB64;
           }
-          if (attempt < 2) {
-            await new Promise((resolve) => setTimeout(resolve, 400));
+          if (attempt < 4) {
+            await new Promise((resolve) => setTimeout(resolve, 350 * (attempt + 1)));
           }
         }
         setKeyState('failed');
@@ -621,6 +621,16 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     }
     setNetworkStatus('online');
     setMediaState('connected');
+    setCallNotice((prev) =>
+      prev &&
+      (prev.includes('NAT') ||
+        prev.includes('hotspot') ||
+        prev.includes('TURN') ||
+        prev.includes('retrying') ||
+        prev.includes('blocked'))
+        ? null
+        : prev
+    );
     setActiveCall((prev) => {
       if (!prev) return prev;
       const updated: ActiveManagedCall = {
@@ -668,8 +678,27 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         if (res.success && res.data?.iceServers?.length) iceServers = res.data.iceServers;
       } catch {}
 
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({
+        iceServers,
+        iceCandidatePoolSize: 4,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require',
+      } as any);
       pcRef.current = pc;
+      let lastIceRestartAt = 0;
+      const attemptCallerIceRestart = () => {
+        const now = Date.now();
+        if (now - lastIceRestartAt < 5000) return;
+        if (activeCallRef.current?.direction !== 'outgoing' || !targetUserId) return;
+        lastIceRestartAt = now;
+        void (async () => {
+          try {
+            const offer = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(offer);
+            socketManager.sendCallOffer(callId, targetUserId, offer);
+          } catch {}
+        })();
+      };
 
       try {
         const stream = await acquireMobileMedia(wantVideo);
@@ -754,6 +783,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setMediaState('reconnecting');
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
+          attemptCallerIceRestart();
           void reconcileWithServerRef.current();
         } else if (state === 'closed') {
           void reconcileWithServerRef.current();
@@ -761,16 +791,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setMediaState('reconnecting');
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
-          setCallNotice('Audio connection failed — retrying network path...');
-          if (activeCallRef.current?.direction === 'outgoing' && targetUserId) {
-            void (async () => {
-              try {
-                const offer = await pc.createOffer({ iceRestart: true });
-                await pc.setLocalDescription(offer);
-                socketManager.sendCallOffer(callId, targetUserId, offer);
-              } catch {}
-            })();
-          }
+          setCallNotice('Retrying media connection path...');
+          attemptCallerIceRestart();
         }
       };
 
@@ -778,9 +800,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         const iceState = (pc as any).iceConnectionState || 'unknown';
         if (iceState === 'connected' || iceState === 'completed') {
           markConnected();
-        } else if (iceState === 'failed') {
+        } else if (iceState === 'failed' || iceState === 'disconnected') {
           setNetworkStatus('reconnecting');
-          setCallNotice('NAT/Firewall blocked direct audio — retrying...');
+          attemptCallerIceRestart();
         }
       };
 
@@ -811,7 +833,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         if (res.success && res.data?.iceServers?.length) iceServers = res.data.iceServers;
       } catch {}
 
-      const pc = new RTCPeerConnection({ iceServers });
+      const pc = new RTCPeerConnection({
+        iceServers,
+        iceCandidatePoolSize: 4,
+        bundlePolicy: 'max-bundle',
+        rtcpMuxPolicy: 'require',
+      } as any);
       meshPeersRef.current.set(peerUserId, pc);
 
       if (!localStreamRef.current) {
@@ -1322,7 +1349,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
       if (!cur && serverCall && (serverCall.status === CallStatus.RINGING || serverCall.status === CallStatus.INITIATING) && serverCall.recipientId === curUser.id) {
         if (!endedCallsRef.current.has(serverCall.id)) {
-          setIncomingCall({
+          const recoveredInvite: IncomingCallInvite = {
             callId: serverCall.id,
             callSessionId: serverCall.callSessionId || undefined,
             callerId: serverCall.callerId,
@@ -1332,11 +1359,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             isGroupInvite: serverCall.mode === CallMode.SFU_GROUP,
             callType: serverCall.callType === CallType.VIDEO ? 'VIDEO' : 'AUDIO',
             e2eeKeySalt: serverCall.e2eeKeySalt || undefined,
-          });
+          };
+          if (incomingCallRef.current?.callId !== serverCall.id) {
+            setIncomingCall(recoveredInvite);
+            void presentIncomingOsAlert(recoveredInvite);
+          }
         }
       }
     } catch {}
-  }, [dismissIncomingOsAlert, startOfferAsCaller, terminateCallState]);
+  }, [dismissIncomingOsAlert, presentIncomingOsAlert, startOfferAsCaller, terminateCallState]);
 
   reconcileWithServerRef.current = reconcileWithServer;
 
@@ -1482,9 +1513,27 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         markConnected();
         return;
       }
-      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 20000) {
+      if (
+        cur.direction === 'outgoing' &&
+        cur.status === 'CONNECTING' &&
+        pcRef.current?.remoteDescription &&
+        Date.now() - startedAt > 10000 &&
+        Date.now() - startedAt < 13000 &&
+        cur.recipientId
+      ) {
+        void (async () => {
+          try {
+            const pc = pcRef.current;
+            if (!pc) return;
+            const offer = await pc.createOffer({ iceRestart: true });
+            await pc.setLocalDescription(offer);
+            socketManager.sendCallOffer(cur.callId, cur.recipientId, offer);
+          } catch {}
+        })();
+      }
+      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 28000) {
         setCallNotice(
-          'Unable to connect audio over current network (symmetric NAT). Configure TURN relay on Render or switch to same Wi-Fi.'
+          'Network NAT/hotspot relay is taking longer than expected. Add a TURN relay on Render or switch Wi-Fi.'
         );
       }
     }, 2000);
@@ -1532,11 +1581,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         conversationId: call.conversationId || null,
         callType: call.callType === CallType.VIDEO ? 'VIDEO' : 'AUDIO',
       };
-      setIncomingCall((prev) => {
-        if (prev?.callId === callId) return prev;
+      if (incomingCallRef.current?.callId !== callId) {
+        setIncomingCall(nextInvite);
         void presentIncomingOsAlert(nextInvite);
-        return nextInvite;
-      });
+      }
       socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
         callId,
         targetUserId: call.callerId,
@@ -1559,11 +1607,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           callType: incomingType,
           e2eeKeySalt: payload.e2eeKeySalt,
         };
-        setIncomingCall((prev) => {
-          if (prev?.callId === payload.callId) return prev;
+        if (incomingCallRef.current?.callId !== payload.callId) {
+          setIncomingCall(nextInvite);
           void presentIncomingOsAlert(nextInvite);
-          return nextInvite;
-        });
+        }
       }
     );
 
