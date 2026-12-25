@@ -13,6 +13,7 @@ export default function CallsPage() {
   const { hasPermission } = useAdminAuth();
   const [calls, setCalls] = useState<any[]>([]);
   const [mode, setMode] = useState('ALL');
+  const [callType, setCallType] = useState('ALL');
   const [status, setStatus] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +22,7 @@ export default function CallsPage() {
     setLoading(true);
     setError(null);
     try {
-      const q = new URLSearchParams({ mode, status, limit: '50' }).toString();
+      const q = new URLSearchParams({ mode, callType, status, limit: '50' }).toString();
       const data = await adminFetch<{ calls: any[] }>(`/calls?${q}`);
       setCalls(data.calls);
     } catch (err: any) {
@@ -33,7 +34,7 @@ export default function CallsPage() {
 
   useEffect(() => {
     load();
-  }, [mode, status]);
+  }, [mode, callType, status]);
 
   const forceEnd = async (id: string) => {
     await adminFetch(`/calls/${id}/force-end`, { method: 'POST' });
@@ -54,11 +55,16 @@ export default function CallsPage() {
     },
     {
       key: 'mode',
-      header: 'Mode',
+      header: 'Mode & Type',
       render: (c) => (
-        <Badge variant="outline" size="sm" className="font-mono">
-          {c.mode}
-        </Badge>
+        <div className="flex items-center gap-1.5">
+          <Badge variant="outline" size="sm" className="font-mono">
+            {c.mode}
+          </Badge>
+          <Badge variant={c.callType === 'VIDEO' ? 'default' : 'secondary'} size="sm">
+            {c.callType || 'AUDIO'}
+          </Badge>
+        </div>
       ),
     },
     {
@@ -94,8 +100,8 @@ export default function CallsPage() {
 
   return (
     <AdminShell
-      title="Voice Calls & SFU Monitor"
-      subtitle="WebRTC P2P & LiveKit SFU group audio sessions"
+      title="Voice & Video Calls Monitor"
+      subtitle="WebRTC P2P & LiveKit SFU voice/video conferencing sessions"
       actions={
         <Button variant="secondary" size="sm" onClick={load} loading={loading}>
           {!loading && <RefreshCw className="h-3.5 w-3.5" />}
@@ -108,6 +114,11 @@ export default function CallsPage() {
           <option value="ALL">All Modes</option>
           <option value="P2P">WebRTC P2P</option>
           <option value="SFU_GROUP">LiveKit SFU Group</option>
+        </Select>
+        <Select value={callType} onChange={(e) => setCallType(e.target.value)} aria-label="Filter by media type">
+          <option value="ALL">All Media Types</option>
+          <option value="AUDIO">Audio Only</option>
+          <option value="VIDEO">Video Conference</option>
         </Select>
         <Select value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Filter by call status">
           <option value="ALL">All Statuses</option>

@@ -9,8 +9,8 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed, Users } from 'lucide-react-native';
-import { CallMode, CallRecord, CallStatus, ThemePalette } from '@messenger/shared';
+import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed, Users, Video } from 'lucide-react-native';
+import { CallMode, CallRecord, CallStatus, CallType, ThemePalette } from '@messenger/shared';
 import { useAuth } from '../../lib/app-context';
 import { useMobileCall } from '../../lib/call-manager';
 import { apiClient } from '../../lib/app-services';
@@ -64,7 +64,7 @@ export default function CallsScreen() {
     }, [loadCalls])
   );
 
-  const callBack = async (item: CallRecord) => {
+  const callBack = async (item: CallRecord, requestedType: CallType = CallType.AUDIO) => {
     const peer = item.callerId === user?.id ? item.recipient : item.caller;
     const peerId = item.callerId === user?.id ? item.recipientId : item.callerId;
     if (!peerId) return;
@@ -74,6 +74,7 @@ export default function CallsScreen() {
         conversationId: item.conversationId || undefined,
         displayName: peer?.profile?.displayName || 'Friend',
         avatarUrl: peer?.profile?.avatarUrl || null,
+        callType: requestedType,
       });
     } catch (err: any) {
       setError(err?.message || 'Unable to call this contact');
@@ -83,19 +84,22 @@ export default function CallsScreen() {
   const renderCall = ({ item }: { item: CallRecord }) => {
     const isOutgoing = item.callerId === user?.id;
     const peer = isOutgoing ? item.recipient : item.caller;
+    const isVideoCall = item.callType === CallType.VIDEO;
     const peerName =
       item.mode === CallMode.SFU_GROUP
-        ? 'Group audio call'
+        ? `Group ${isVideoCall ? 'video' : 'audio'} call`
         : peer?.profile?.displayName || 'Unknown contact';
     const missed = item.status === CallStatus.MISSED || item.status === CallStatus.REJECTED;
     const Icon =
       item.mode === CallMode.SFU_GROUP
         ? Users
-        : missed
-          ? PhoneMissed
-          : isOutgoing
-            ? ArrowUpRight
-            : ArrowDownLeft;
+        : isVideoCall && !missed
+          ? Video
+          : missed
+            ? PhoneMissed
+            : isOutgoing
+              ? ArrowUpRight
+              : ArrowDownLeft;
 
     return (
       <View style={styles.row}>
@@ -109,7 +113,7 @@ export default function CallsScreen() {
         </View>
         <View style={styles.details}>
           <Text style={styles.name} numberOfLines={1}>
-            {peerName}
+            {peerName} {isVideoCall ? '• Video' : ''}
           </Text>
           <Text style={styles.metadata} numberOfLines={1}>
             {isOutgoing ? 'Outgoing' : 'Incoming'} · {item.status.toLowerCase()} ·{' '}
@@ -118,14 +122,24 @@ export default function CallsScreen() {
           <Text style={styles.duration}>{formatDuration(item.durationSeconds)}</Text>
         </View>
         {item.mode !== CallMode.SFU_GROUP && (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={`Call ${peerName}`}
-            onPress={() => void callBack(item)}
-            style={styles.callBack}
-          >
-            <Phone color={palette.primaryColor.primary} size={19} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Video call ${peerName}`}
+              onPress={() => void callBack(item, CallType.VIDEO)}
+              style={styles.callBack}
+            >
+              <Video color={palette.primaryColor.primary} size={18} />
+            </TouchableOpacity>
+            <TouchableOpacity
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${peerName}`}
+              onPress={() => void callBack(item, CallType.AUDIO)}
+              style={styles.callBack}
+            >
+              <Phone color={palette.primaryColor.primary} size={18} />
+            </TouchableOpacity>
+          </View>
         )}
       </View>
     );

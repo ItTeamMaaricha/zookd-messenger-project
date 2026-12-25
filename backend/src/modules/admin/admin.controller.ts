@@ -133,6 +133,7 @@ export class AdminController {
     try {
       const data = await adminService.listCalls({
         mode: req.query.mode as string,
+        callType: req.query.callType as string,
         status: req.query.status as string,
         page: Number(req.query.page) || 1,
         limit: Number(req.query.limit) || 25,

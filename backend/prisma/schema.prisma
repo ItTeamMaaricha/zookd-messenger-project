@@ -445,6 +445,7 @@ model CallRecord {
   clientRequestId  String?   @db.VarChar(128)
   acceptedDeviceId String?   @db.VarChar(128)
   mode             String    @default("P2P") // P2P, SFU_GROUP, SFU_DIRECT
+  callType         String    @default("AUDIO") @db.VarChar(16) // AUDIO, VIDEO
   roomName         String?   @db.VarChar(128)
   status           String    @default("INITIATING") // INITIATING, RINGING, CONNECTING, CONNECTED, ENDED, REJECTED, CANCELED, BUSY, MISSED, FAILED
   startedAt        DateTime?
@@ -469,6 +470,7 @@ model CallRecord {
 model CallSession {
   id              String    @id @default(uuid()) @db.Uuid
   mode            String    @default("P2P") // P2P, SFU_GROUP, SFU_DIRECT
+  callType        String    @default("AUDIO") @db.VarChar(16) // AUDIO, VIDEO
   status          String    @default("INITIATING")
   roomName        String?   @unique @db.VarChar(128)
   clientRequestId String?   @db.VarChar(128)
@@ -501,9 +503,10 @@ model CallParticipant {
   callSessionId String    @db.Uuid
   userId        String    @db.Uuid
   role          String    @default("PARTICIPANT") // HOST, MODERATOR, PARTICIPANT
-  status        String    @default("INVITED") // INVITED, JOINED, LEFT, REJECTED, REMOVED
-  isMuted       Boolean   @default(false)
-  joinedAt      DateTime?
+  status         String    @default("INVITED") // INVITED, JOINED, LEFT, REJECTED, REMOVED
+  isMuted        Boolean   @default(false)
+  isVideoEnabled Boolean   @default(false)
+  joinedAt       DateTime?
   leftAt        DateTime?
   createdAt     DateTime  @default(now())
 

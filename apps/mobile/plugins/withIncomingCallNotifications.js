@@ -68,8 +68,14 @@ class ZookdFirebaseMessagingService : ExpoFirebaseMessagingService() {
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     )
     val person = Person.Builder().setName(callerName).setImportant(true).build()
+    val callType = if (data["callType"] == "VIDEO") "VIDEO" else "AUDIO"
+    val isVideo = callType == "VIDEO"
     val title = data["title"] ?: callerName
-    val body = data["body"] ?: if (isGroup) "Incoming group voice call" else "Incoming voice call"
+    val body = data["body"] ?: if (isGroup) {
+      if (isVideo) "Incoming group video call" else "Incoming group voice call"
+    } else {
+      if (isVideo) "Incoming video call" else "Incoming voice call"
+    }
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       Notification.Builder(this, INCOMING_CALL_CHANNEL)
     } else {
@@ -132,6 +138,7 @@ class ZookdFirebaseMessagingService : ExpoFirebaseMessagingService() {
       .appendQueryParameter("recipientId", callerId)
       .appendQueryParameter("name", callerName)
       .appendQueryParameter("isGroup", (data["type"] == "CALL_GROUP_INVITE").toString())
+      .appendQueryParameter("callType", if (data["callType"] == "VIDEO") "VIDEO" else "AUDIO")
       .appendQueryParameter("callSessionId", callSessionId)
       .apply {
         data["callerAvatarUrl"]?.let { appendQueryParameter("avatarUrl", it) }
@@ -500,6 +507,7 @@ module.exports = function withIncomingCallNotifications(config) {
     manifest.$['xmlns:tools'] = 'http://schemas.android.com/tools';
     const permissions = (manifest['uses-permission'] = manifest['uses-permission'] || []);
     for (const permission of [
+      'android.permission.CAMERA',
       'android.permission.POST_NOTIFICATIONS',
       'android.permission.USE_FULL_SCREEN_INTENT',
       'android.permission.WAKE_LOCK',

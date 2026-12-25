@@ -842,14 +842,16 @@ export class NotificationsService {
     callerName: string;
     callerAvatarUrl?: string | null;
     conversationId?: string | null;
+    callType?: 'AUDIO' | 'VIDEO';
   }) {
+    const callType = params.callType === 'VIDEO' ? 'VIDEO' : 'AUDIO';
     return this.createAndDispatch({
       recipientId: params.recipientId,
       senderId: params.callerId,
       type: NotificationType.CALL_INCOMING,
       category: NotificationCategory.CALLS,
       title: params.callerName || 'Zookd Friend',
-      body: 'Incoming voice call',
+      body: callType === 'VIDEO' ? 'Incoming video call' : 'Incoming voice call',
       referenceId: params.callId,
       conversationId: params.conversationId || null,
       dedupeKey: `call-incoming-${params.callId}-${params.recipientId}`,
@@ -863,6 +865,7 @@ export class NotificationsService {
         callerAvatarUrl: params.callerAvatarUrl || null,
         conversationId: params.conversationId || null,
         callMode: 'P2P',
+        callType,
       },
     });
   }
@@ -875,8 +878,10 @@ export class NotificationsService {
     recipientIds: string[];
     conversationId?: string | null;
     roomName: string;
+    callType?: 'AUDIO' | 'VIDEO';
     e2eeKeySalt?: string | null;
   }) {
+    const callType = params.callType === 'VIDEO' ? 'VIDEO' : 'AUDIO';
     await Promise.all(
       params.recipientIds.map((recipientId) =>
         this.createAndDispatch({
@@ -884,8 +889,9 @@ export class NotificationsService {
           senderId: params.inviterId,
           type: NotificationType.CALL_GROUP_INVITE,
           category: NotificationCategory.CALLS,
-          title: params.inviterName || 'Group Voice Call',
-          body: 'Incoming group voice call',
+          title:
+            params.inviterName || (callType === 'VIDEO' ? 'Group Video Call' : 'Group Voice Call'),
+          body: callType === 'VIDEO' ? 'Incoming group video call' : 'Incoming group voice call',
           referenceId: params.callId,
           conversationId: params.conversationId || null,
           dedupeKey: `call-group-${params.callSessionId}-${recipientId}`,
@@ -900,6 +906,7 @@ export class NotificationsService {
             conversationId: params.conversationId || null,
             roomName: params.roomName,
             callMode: 'SFU_GROUP',
+            callType,
           },
         }).catch(() => {})
       )

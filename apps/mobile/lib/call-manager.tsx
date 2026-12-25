@@ -11,6 +11,7 @@ import {
   CallQualityLevel,
   CallStatus,
   CallTelemetryMetrics,
+  CallType,
   DEFAULT_CALL_RING_TIMEOUT_SECONDS,
   SOCKET_EVENTS,
   User,
@@ -25,6 +26,7 @@ export interface SfuParticipantItem {
   name: string;
   isMuted: boolean;
   isSpeaking: boolean;
+  isVideoEnabled?: boolean;
 }
 
 export interface IncomingCallInvite {
@@ -35,6 +37,7 @@ export interface IncomingCallInvite {
   callerAvatarUrl?: string | null;
   conversationId?: string | null;
   isGroupInvite?: boolean;
+  callType?: 'AUDIO' | 'VIDEO';
   e2eeKeySalt?: string;
 }
 
@@ -60,6 +63,7 @@ export interface ActiveManagedCall {
   avatarUrl?: string | null;
   direction: 'incoming' | 'outgoing';
   callMode: CallMode;
+  callType: CallType;
   status: ManagedCallStateStatus;
   startTimestamp: number;
   connectedTimestamp: number | null;
@@ -74,6 +78,7 @@ export interface EnsureCallParams {
   avatarUrl?: string | null;
   conversationId?: string | null;
   isGroup?: boolean;
+  callType?: CallType;
   direction?: 'incoming' | 'outgoing';
   e2eeKeySalt?: string | null;
 }
@@ -86,6 +91,13 @@ interface MobileCallContextValue {
   muted: boolean;
   peerMuted: boolean;
   speaker: boolean;
+  isVideoEnabled: boolean;
+  isCameraFront: boolean;
+  localVideoStream: MediaStream | null;
+  remoteVideoStreams: Record<string, MediaStream>;
+  sfuVideoTracks: Record<string, any>;
+  localSfuVideoTrack: any;
+  remoteMediaState: Record<string, { isMuted?: boolean; isVideoEnabled?: boolean }>;
   audioRoute: AudioRoute;
   availableAudioRoutes: AudioRoute[];
   mediaState: CallMediaState;
@@ -99,12 +111,13 @@ interface MobileCallContextValue {
   callNotice: string | null;
   clearCallNotice: () => void;
   setCallScreenVisible: (visible: boolean) => void;
-  startGroupCall: (conversationId: string, displayName: string) => Promise<void>;
+  startGroupCall: (conversationId: string, displayName: string, callType?: CallType) => Promise<void>;
   startOutgoingCall: (params: {
     recipientId: string;
     conversationId?: string;
     displayName: string;
     avatarUrl?: string | null;
+    callType?: CallType;
   }) => Promise<void>;
   ensureCallFromScreen: (params: EnsureCallParams) => Promise<void>;
   acceptIncomingCall: (inviteOverride?: IncomingCallInvite | null) => Promise<void>;
@@ -113,6 +126,8 @@ interface MobileCallContextValue {
   restoreCall: () => void;
   endCall: () => void;
   toggleMute: () => Promise<void>;
+  toggleVideo: () => Promise<void>;
+  flipCamera: () => Promise<void>;
   toggleSpeaker: () => Promise<void>;
   selectAudioRoute: (route: AudioRoute) => Promise<void>;
   escalateToGroup: (friendUserIds: string[]) => Promise<void>;
@@ -151,6 +166,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const [muted, setMuted] = useState(false);
   const [peerMuted, setPeerMuted] = useState(false);
   const [speaker, setSpeaker] = useState(false);
+  const [isVideoEnabled, setIsVideoEnabled] = useState(false);
+  const [isCameraFront, setIsCameraFront] = useState(true);
+  const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
+  const [remoteVideoStreams, setRemoteVideoStreams] = useState<Record<string, MediaStream>>({});
+  const [sfuVideoTracks, setSfuVideoTracks] = useState<Record<string, any>>({});
+  const [localSfuVideoTrack, setLocalSfuVideoTrack] = useState<any>(null);
+  const [remoteMediaState, setRemoteMediaState] = useState<
+    Record<string, { isMuted?: boolean; isVideoEnabled?: boolean }>
+  >({});
   const [audioRoute, setAudioRoute] = useState<AudioRoute>('EARPIECE');
   const [availableAudioRoutes, setAvailableAudioRoutes] = useState<AudioRoute[]>([
     'EARPIECE',
@@ -178,6 +202,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   callDurationRef.current = callDuration;
   const speakerRef = useRef(false);
   speakerRef.current = speaker;
+  const isVideoEnabledRef = useRef(false);
+  isVideoEnabledRef.current = isVideoEnabled;
+  const isCameraFrontRef = useRef(true);
+  isCameraFrontRef.current = isCameraFront;
+  const wasVideoBeforeBackgroundRef = useRef(false);
+  const audioRouteRef = useRef<AudioRoute>('EARPIECE');
+  audioRouteRef.current = audioRoute;
   const lowDataModeRef = useRef(false);
   lowDataModeRef.current = lowDataMode;
   const pcRef = useRef<RTCPeerConnection | null>(null);
@@ -301,10 +332,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     mutedRef.current = muted;
   }, [muted]);
 
-  const ensureNativeGlobalsAndPermission = useCallback(async (): Promise<boolean> => {
+  const ensureNativeGlobalsAndPermission = useCallback(async (wantVideo = false): Promise<boolean> => {
     if (!hasNativeWebRtc()) {
       setCallNotice(
-        'Native WebRTC audio calling is unavailable in Expo Go. Open the Zookd Messenger Android/iOS build for live voice calls.'
+        'Native WebRTC audio/video calling is unavailable in Expo Go. Open the Zookd Messenger Android/iOS build for live calls.'
       );
       return false;
     }
@@ -327,7 +358,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
             {
               title: 'Microphone Permission',
-              message: 'Zookd Messenger needs access to your microphone for audio calls.',
+              message: 'Zookd Messenger needs access to your microphone for calls.',
               buttonPositive: 'Allow',
               buttonNegative: 'Deny',
             }
@@ -335,6 +366,17 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
             setCallNotice('Microphone permission denied. Enable it in Settings to speak.');
             return false;
+          }
+        }
+        if (wantVideo) {
+          const camOk = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.CAMERA);
+          if (!camOk) {
+            await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA, {
+              title: 'Camera Permission',
+              message: 'Zookd Messenger needs camera access for video calls.',
+              buttonPositive: 'Allow',
+              buttonNegative: 'Deny',
+            });
           }
         }
       } catch {}
@@ -348,7 +390,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             audioTypeOptions: lkNative.AndroidAudioTypePresets.communication,
           },
           ios: {
-            defaultOutput: 'earpiece',
+            defaultOutput: wantVideo ? 'speaker' : 'earpiece',
           },
         });
         await lkNative.AudioSession.startAudioSession();
@@ -430,6 +472,14 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       setMuted(false);
       setPeerMuted(false);
       setSpeaker(false);
+      setIsVideoEnabled(false);
+      setIsCameraFront(true);
+      setLocalVideoStream(null);
+      setRemoteVideoStreams({});
+      setSfuVideoTracks({});
+      setLocalSfuVideoTrack(null);
+      setRemoteMediaState({});
+      wasVideoBeforeBackgroundRef.current = false;
       setAudioRoute('EARPIECE');
       setMediaState('disconnected');
       setKeyState('pending');
@@ -490,6 +540,51 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     []
   );
 
+  const acquireMobileMedia = useCallback(async (wantVideo: boolean): Promise<MediaStream | null> => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      return null;
+    }
+    const audioCfg = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    } as any;
+    const videoCfg = wantVideo
+      ? ({
+          facingMode: isCameraFrontRef.current ? 'user' : 'environment',
+          width: { ideal: lowDataModeRef.current ? 480 : 1280 },
+          height: { ideal: lowDataModeRef.current ? 360 : 720 },
+          frameRate: { ideal: lowDataModeRef.current ? 15 : 30 },
+        } as any)
+      : false;
+
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audioCfg, video: videoCfg });
+    } catch {
+      if (wantVideo) {
+        stream = await navigator.mediaDevices.getUserMedia({ audio: audioCfg, video: false });
+        setCallNotice('Camera unavailable — joined call with audio only.');
+      }
+    }
+
+    if (stream) {
+      localStreamRef.current = stream;
+      stream.getAudioTracks().forEach((t) => {
+        t.enabled = !mutedRef.current;
+      });
+      const vidTracks = stream.getVideoTracks();
+      if (vidTracks.length > 0 && typeof MediaStream !== 'undefined') {
+        setIsVideoEnabled(true);
+        setLocalVideoStream(new MediaStream([vidTracks[0]]));
+      } else {
+        setIsVideoEnabled(false);
+        setLocalVideoStream(null);
+      }
+    }
+    return stream;
+  }, []);
+
   const markConnected = useCallback(() => {
     if (missedTimerRef.current) {
       clearTimeout(missedTimerRef.current);
@@ -505,13 +600,30 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         connectedTimestamp: prev.connectedTimestamp ?? Date.now(),
       };
       void syncForegroundService(updated);
+      if (
+        updated.callType === CallType.VIDEO &&
+        audioRouteRef.current === 'EARPIECE'
+      ) {
+        speakerRef.current = true;
+        setSpeaker(true);
+        setAudioRoute('SPEAKER');
+        if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.setAudioRoute) {
+          void NativeModules.CallAudioBridge.setAudioRoute('SPEAKER').catch(() => {});
+        }
+        const lkNative = getLiveKitNative();
+        if (lkNative) {
+          void lkNative.AudioSession.selectAudioOutput('speaker').catch(() => {});
+        }
+      }
       return updated;
     });
   }, [syncForegroundService]);
 
   const createPeerConnection = useCallback(
     async (callId: string, targetUserId: string): Promise<RTCPeerConnection | null> => {
-      await ensureNativeGlobalsAndPermission();
+      const wantVideo =
+        activeCallRef.current?.callType === CallType.VIDEO || isVideoEnabledRef.current;
+      await ensureNativeGlobalsAndPermission(wantVideo);
       if (typeof RTCPeerConnection === 'undefined') {
         throw new Error('WebRTC is unavailable on this runtime.');
       }
@@ -530,21 +642,17 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       const pc = new RTCPeerConnection({ iceServers });
       pcRef.current = pc;
 
-      if (typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({
-            audio: {
-              echoCancellation: true,
-              noiseSuppression: true,
-              autoGainControl: true,
-            } as any,
-            video: false,
-          });
-          localStreamRef.current = stream;
+      try {
+        const stream = await acquireMobileMedia(wantVideo);
+        if (stream) {
           stream.getTracks().forEach((track) => {
-            track.enabled = !mutedRef.current;
             const sender = pc.addTrack(track, stream);
-            if (lowDataModeRef.current && sender && typeof (sender as any).getParameters === 'function') {
+            if (
+              track.kind === 'audio' &&
+              lowDataModeRef.current &&
+              sender &&
+              typeof (sender as any).getParameters === 'function'
+            ) {
               try {
                 const p = (sender as any).getParameters();
                 if (p?.encodings?.[0]) {
@@ -554,16 +662,17 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
               } catch {}
             }
           });
-        } catch (err: any) {
-          setCallNotice(err?.message || 'Microphone access unavailable; listen-only mode enabled.');
+        } else {
           try {
             (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
+            if (wantVideo) (pc as any).addTransceiver?.('video', { direction: 'recvonly' });
           } catch {}
         }
-      } else {
-        setCallNotice('Microphone audio is unavailable; listen-only mode enabled.');
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Microphone access unavailable; listen-only mode enabled.');
         try {
           (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
+          if (wantVideo) (pc as any).addTransceiver?.('video', { direction: 'recvonly' });
         } catch {}
       }
 
@@ -588,6 +697,19 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           audio.srcObject = remoteStream;
           remoteAudioRef.current = audio;
           audio.play().catch(() => {});
+        }
+        if (
+          remoteStream &&
+          (evt.track?.kind === 'video' || remoteStream.getVideoTracks().length > 0)
+        ) {
+          setRemoteVideoStreams((prev) => ({
+            ...prev,
+            [targetUserId]: remoteStream,
+          }));
+          setRemoteMediaState((prev) => ({
+            ...prev,
+            [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
+          }));
         }
         markConnected();
       };
@@ -632,7 +754,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       return pc;
     },
-    [ensureNativeGlobalsAndPermission, markConnected]
+    [acquireMobileMedia, ensureNativeGlobalsAndPermission, markConnected]
   );
 
   const createMeshPeerConnection = useCallback(
@@ -642,7 +764,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         return existing;
       }
 
-      const ready = await ensureNativeGlobalsAndPermission();
+      const wantVideo =
+        activeCallRef.current?.callType === CallType.VIDEO || isVideoEnabledRef.current;
+      const ready = await ensureNativeGlobalsAndPermission(wantVideo);
       if (!ready || typeof RTCPeerConnection === 'undefined') {
         return null;
       }
@@ -658,20 +782,21 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       const pc = new RTCPeerConnection({ iceServers });
       meshPeersRef.current.set(peerUserId, pc);
 
-      if (!localStreamRef.current && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      if (!localStreamRef.current) {
         try {
-          localStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+          await acquireMobileMedia(wantVideo);
         } catch {}
       }
 
       if (localStreamRef.current) {
         localStreamRef.current.getTracks().forEach((track) => {
-          track.enabled = !mutedRef.current;
+          if (track.kind === 'audio') track.enabled = !mutedRef.current;
           pc.addTrack(track, localStreamRef.current!);
         });
       } else {
         try {
           (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
+          if (wantVideo) (pc as any).addTransceiver?.('video', { direction: 'recvonly' });
         } catch {}
       }
 
@@ -698,6 +823,19 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           sfuWebAudioMapRef.current.set(peerUserId, audio);
           audio.play().catch(() => {});
         }
+        if (
+          remoteStream &&
+          (evt.track?.kind === 'video' || remoteStream.getVideoTracks().length > 0)
+        ) {
+          setRemoteVideoStreams((prev) => ({
+            ...prev,
+            [peerUserId]: remoteStream,
+          }));
+          setRemoteMediaState((prev) => ({
+            ...prev,
+            [peerUserId]: { ...prev[peerUserId], isVideoEnabled: true },
+          }));
+        }
         markConnected();
       };
 
@@ -709,13 +847,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       return pc;
     },
-    [ensureNativeGlobalsAndPermission, markConnected]
+    [acquireMobileMedia, ensureNativeGlobalsAndPermission, markConnected]
   );
 
   const connectToLiveKitRoom = useCallback(
     async (callId: string) => {
       if (livekitRoomRef.current) return;
-      const ready = await ensureNativeGlobalsAndPermission();
+      const initialWantVideo =
+        activeCallRef.current?.callType === CallType.VIDEO || isVideoEnabledRef.current;
+      const ready = await ensureNativeGlobalsAndPermission(initialWantVideo);
       if (!ready) {
         throw new Error('Native WebRTC is unavailable on this runtime.');
       }
@@ -728,6 +868,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
 
       const tokenData: any = tokenRes.data;
+      const resolvedCallType =
+        tokenData.callType === CallType.VIDEO
+          ? CallType.VIDEO
+          : activeCallRef.current?.callType || CallType.AUDIO;
+      const wantVideo = resolvedCallType === CallType.VIDEO || isVideoEnabledRef.current;
       const epoch: number = tokenData.keyEpoch || 1;
       const participantsList = Array.isArray(tokenData.participants) ? tokenData.participants : [];
       const participantIds = participantsList.map((p: any) => p.userId).filter(Boolean);
@@ -758,13 +903,16 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
           isMuted: false,
           isSpeaking: false,
+          isVideoEnabled: Boolean(p.isVideoEnabled),
         }));
         if (mappedParticipants.length > 0) {
           setSfuParticipants(mappedParticipants);
         }
 
         setActiveCall((prev) =>
-          prev ? { ...prev, callMode: CallMode.SFU_GROUP, keyEpoch: epoch } : prev
+          prev
+            ? { ...prev, callMode: CallMode.SFU_GROUP, callType: resolvedCallType, keyEpoch: epoch }
+            : prev
         );
 
         for (const p of participantsList) {
@@ -789,7 +937,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
 
       const { token, livekitUrl } = tokenData;
-      const { Room: LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider } =
+      const { Room: LiveKitRoom, RoomEvent, Track, ExternalE2EEKeyProvider, VideoPresets } =
         require('livekit-client') as typeof import('livekit-client');
 
       let e2eeConfig: any = undefined;
@@ -813,27 +961,42 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
 
       const room = new LiveKitRoom({
-        adaptiveStream: false,
+        adaptiveStream: true,
         dynacast: true,
+        videoCaptureDefaults: {
+          facingMode: isCameraFrontRef.current ? 'user' : 'environment',
+          resolution: lowDataModeRef.current ? VideoPresets.h360.resolution : VideoPresets.h720.resolution,
+        },
+        publishDefaults: {
+          simulcast: true,
+          videoEncoding: {
+            maxBitrate: lowDataModeRef.current ? 450_000 : 1_500_000,
+            maxFramerate: lowDataModeRef.current ? 15 : 30,
+          },
+        },
         ...(e2eeConfig ? { e2ee: e2eeConfig } : {}),
       });
       livekitRoomRef.current = room;
 
+      const normalizeIdentity = (identity: string) => identity.split(':')[0] || identity;
+
       const syncParticipants = () => {
         const list: SfuParticipantItem[] = [
           {
-            userId: room.localParticipant.identity,
+            userId: normalizeIdentity(room.localParticipant.identity),
             name: room.localParticipant.name || 'You',
             isMuted: !room.localParticipant.isMicrophoneEnabled,
             isSpeaking: room.localParticipant.isSpeaking,
+            isVideoEnabled: room.localParticipant.isCameraEnabled,
           },
         ];
         room.remoteParticipants.forEach((p) => {
           list.push({
-            userId: p.identity,
+            userId: normalizeIdentity(p.identity),
             name: p.name || 'Participant',
             isMuted: !p.isMicrophoneEnabled,
             isSpeaking: p.isSpeaking,
+            isVideoEnabled: p.isCameraEnabled,
           });
         });
         setSfuParticipants(list);
@@ -841,10 +1004,36 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       room
         .on(RoomEvent.ParticipantConnected, syncParticipants)
-        .on(RoomEvent.ParticipantDisconnected, syncParticipants)
+        .on(RoomEvent.ParticipantDisconnected, (p) => {
+          const uid = normalizeIdentity(p.identity);
+          setSfuVideoTracks((prev) => {
+            const next = { ...prev };
+            delete next[uid];
+            return next;
+          });
+          syncParticipants();
+        })
         .on(RoomEvent.ActiveSpeakersChanged, syncParticipants)
         .on(RoomEvent.TrackMuted, syncParticipants)
         .on(RoomEvent.TrackUnmuted, syncParticipants)
+        .on(RoomEvent.LocalTrackPublished, (pub) => {
+          if (pub.kind === Track.Kind.Video && pub.track) {
+            setIsVideoEnabled(true);
+            setLocalSfuVideoTrack(pub.track);
+            if ((pub.track as any).mediaStreamTrack && typeof MediaStream !== 'undefined') {
+              setLocalVideoStream(new MediaStream([(pub.track as any).mediaStreamTrack]));
+            }
+          }
+          syncParticipants();
+        })
+        .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+          if (pub.kind === Track.Kind.Video) {
+            setIsVideoEnabled(false);
+            setLocalSfuVideoTrack(null);
+            setLocalVideoStream(null);
+          }
+          syncParticipants();
+        })
         .on(RoomEvent.Reconnecting, () => {
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
@@ -854,6 +1043,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           markConnected();
         })
         .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+          const uid = normalizeIdentity(participant.identity);
           if (
             Platform.OS === 'web' &&
             track.kind === Track.Kind.Audio &&
@@ -861,19 +1051,42 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           ) {
             const el = track.attach();
             el.autoplay = true;
-            sfuWebAudioMapRef.current.set(participant.identity, el);
+            sfuWebAudioMapRef.current.set(uid, el);
             document.body.appendChild(el);
-          }
-        })
-        .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
-          if (Platform.OS === 'web') {
-            track.detach();
-            const el = sfuWebAudioMapRef.current.get(participant.identity);
-            if (el) {
-              el.remove();
-              sfuWebAudioMapRef.current.delete(participant.identity);
+          } else if (track.kind === Track.Kind.Video) {
+            setSfuVideoTracks((prev) => ({ ...prev, [uid]: track }));
+            if ((track as any).mediaStreamTrack && typeof MediaStream !== 'undefined') {
+              setRemoteVideoStreams((prev) => ({
+                ...prev,
+                [uid]: new MediaStream([(track as any).mediaStreamTrack]),
+              }));
             }
           }
+          syncParticipants();
+        })
+        .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
+          const uid = normalizeIdentity(participant.identity);
+          if (Platform.OS === 'web') {
+            track.detach();
+            const el = sfuWebAudioMapRef.current.get(uid);
+            if (el) {
+              el.remove();
+              sfuWebAudioMapRef.current.delete(uid);
+            }
+          }
+          if (track.kind === Track.Kind.Video) {
+            setSfuVideoTracks((prev) => {
+              const next = { ...prev };
+              delete next[uid];
+              return next;
+            });
+            setRemoteVideoStreams((prev) => {
+              const next = { ...prev };
+              delete next[uid];
+              return next;
+            });
+          }
+          syncParticipants();
         })
         .on(RoomEvent.Disconnected, () => {
           terminateCallState(callId);
@@ -881,14 +1094,24 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
       await room.connect(livekitUrl, token);
       await room.localParticipant.setMicrophoneEnabled(!mutedRef.current);
+      if (wantVideo) {
+        try {
+          await room.localParticipant.setCameraEnabled(true);
+          setIsVideoEnabled(true);
+        } catch {
+          setCallNotice('Camera unavailable — joined group call with audio only.');
+        }
+      }
       setActiveCall((prev) =>
-        prev ? { ...prev, callMode: CallMode.SFU_GROUP, keyEpoch: epoch } : prev
+        prev
+          ? { ...prev, callMode: CallMode.SFU_GROUP, callType: resolvedCallType, keyEpoch: epoch }
+          : prev
       );
       markConnected();
       syncParticipants();
       cleanupP2POnly();
     },
-    [cleanupP2POnly, ensureNativeGlobalsAndPermission, markConnected, prepareCallMediaKey, terminateCallState]
+    [cleanupP2POnly, createMeshPeerConnection, ensureNativeGlobalsAndPermission, markConnected, prepareCallMediaKey, terminateCallState]
   );
 
   // Adaptive audio telemetry & quality scoring (rolling 2.5s window over WebRTC getStats)
@@ -1069,6 +1292,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             callerAvatarUrl: serverCall.caller?.profile?.avatarUrl || null,
             conversationId: serverCall.conversationId,
             isGroupInvite: serverCall.mode === CallMode.SFU_GROUP,
+            callType: serverCall.callType === CallType.VIDEO ? 'VIDEO' : 'AUDIO',
             e2eeKeySalt: serverCall.e2eeKeySalt || undefined,
           });
         }
@@ -1076,13 +1300,32 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     } catch {}
   }, [startOfferAsCaller, terminateCallState]);
 
-  // AppState listener to reconcile active call state & network status
+  // AppState listener to reconcile active call state & safely pause/resume camera on background
   useEffect(() => {
     if (!user?.id) return;
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         socketManager.connect().catch(() => {});
         void reconcileWithServer();
+        if (wasVideoBeforeBackgroundRef.current && activeCallRef.current) {
+          wasVideoBeforeBackgroundRef.current = false;
+          if (livekitRoomRef.current) {
+            void livekitRoomRef.current.localParticipant.setCameraEnabled(true).catch(() => {});
+          }
+          localStreamRef.current?.getVideoTracks().forEach((t) => {
+            t.enabled = true;
+          });
+          setIsVideoEnabled(true);
+        }
+      } else if (state === 'background' && activeCallRef.current && isVideoEnabledRef.current) {
+        wasVideoBeforeBackgroundRef.current = true;
+        if (livekitRoomRef.current) {
+          void livekitRoomRef.current.localParticipant.setCameraEnabled(false).catch(() => {});
+        }
+        localStreamRef.current?.getVideoTracks().forEach((t) => {
+          t.enabled = false;
+        });
+        setIsVideoEnabled(false);
       }
     });
     return () => sub.remove();
@@ -1187,6 +1430,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         callerName: call.caller?.profile?.displayName || call.callerName || 'Friend',
         callerAvatarUrl: call.caller?.profile?.avatarUrl || null,
         conversationId: call.conversationId || null,
+        callType: call.callType === CallType.VIDEO ? 'VIDEO' : 'AUDIO',
       };
       setIncomingCall((prev) => {
         if (prev?.callId === callId) return prev;
@@ -1204,13 +1448,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       (payload: any) => {
         if (!payload?.callId || endedCallsRef.current.has(payload.callId)) return;
         if (activeCallRef.current?.callId === payload.callId) return;
+        const incomingType = payload.callType === CallType.VIDEO ? 'VIDEO' : 'AUDIO';
         const nextInvite: IncomingCallInvite = {
           callId: payload.callId,
           callSessionId: payload.callSessionId,
           callerId: payload.inviterId,
-          callerName: 'Group Audio Call',
+          callerName: incomingType === 'VIDEO' ? 'Group Video Call' : 'Group Audio Call',
           conversationId: payload.conversationId || null,
           isGroupInvite: true,
+          callType: incomingType,
           e2eeKeySalt: payload.e2eeKeySalt,
         };
         setIncomingCall((prev) => {
@@ -1461,6 +1707,51 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
     );
 
+    const unMediaState = socketManager.on(
+      SOCKET_EVENTS.CALL_MEDIA_STATE,
+      (payload: any) => {
+        const cur = activeCallRef.current;
+        if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
+        if (!payload?.userId) return;
+        setRemoteMediaState((prev) => ({
+          ...prev,
+          [payload.userId]: {
+            ...prev[payload.userId],
+            ...(typeof payload.isMuted === 'boolean' ? { isMuted: payload.isMuted } : {}),
+            ...(typeof payload.isVideoEnabled === 'boolean'
+              ? { isVideoEnabled: payload.isVideoEnabled }
+              : {}),
+          },
+        }));
+        if (payload.callType === CallType.VIDEO) {
+          setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : prev));
+        }
+        setSfuParticipants((prev) =>
+          prev.map((p) =>
+            p.userId === payload.userId
+              ? {
+                  ...p,
+                  ...(typeof payload.isMuted === 'boolean' ? { isMuted: payload.isMuted } : {}),
+                  ...(typeof payload.isVideoEnabled === 'boolean'
+                    ? { isVideoEnabled: payload.isVideoEnabled }
+                    : {}),
+                }
+              : p
+          )
+        );
+      }
+    );
+
+    const unUpgradeVideo = socketManager.on(
+      SOCKET_EVENTS.CALL_UPGRADE_VIDEO,
+      (payload: any) => {
+        const cur = activeCallRef.current;
+        if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
+        setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : prev));
+        setCallNotice('Peer switched to video calling');
+      }
+    );
+
     return () => {
       unConnect();
       unDisconnect();
@@ -1481,6 +1772,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       unEnd();
       unParticipantRemoved();
       unKeyRotated();
+      unMediaState();
+      unUpgradeVideo();
     };
   }, [
     user?.id,
@@ -1551,6 +1844,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         } catch {}
       }
 
+      const resolvedCallType =
+        params.callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
       const direction = params.direction === 'incoming' ? 'incoming' : 'outgoing';
       const nextCall: ActiveManagedCall = {
         callId,
@@ -1561,6 +1856,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         avatarUrl: resolvedAvatarUrl,
         direction,
         callMode: params.isGroup ? CallMode.SFU_GROUP : CallMode.P2P,
+        callType: resolvedCallType,
         status: direction === 'incoming' ? 'CONNECTING' : 'OUTGOING',
         startTimestamp: Date.now(),
         connectedTimestamp: null,
@@ -1574,7 +1870,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       setMediaState('connecting');
       void syncForegroundService(nextCall);
 
-      await ensureNativeGlobalsAndPermission();
+      await ensureNativeGlobalsAndPermission(resolvedCallType === CallType.VIDEO);
       await socketManager.connect().catch(() => {});
 
       if (params.isGroup) {
@@ -1659,17 +1955,21 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       conversationId?: string;
       displayName: string;
       avatarUrl?: string | null;
+      callType?: CallType;
     }) => {
       if (activeCallRef.current || initiatingCallRef.current) {
         throw new Error('You are already in a call');
       }
       initiatingCallRef.current = true;
+      const requestedType =
+        params.callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
       try {
         const clientRequestId = `mob_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
         const response = await apiClient.initiateCall(
           params.recipientId,
           params.conversationId,
-          clientRequestId
+          clientRequestId,
+          requestedType
         );
         if (!response.success || !response.data) {
           throw new Error(response.message || 'Unable to start the call');
@@ -1685,6 +1985,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           avatarUrl: params.avatarUrl || null,
           direction: 'outgoing',
           callMode: CallMode.P2P,
+          callType: requestedType,
           status: 'OUTGOING',
           startTimestamp: Date.now(),
           connectedTimestamp: null,
@@ -1695,6 +1996,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         setIsMinimized(false);
         setMediaState('connecting');
         void prepareCallMediaKey(call.id, 1, [params.recipientId], true, 'P2P_INITIATE');
+        if (requestedType === CallType.VIDEO) {
+          void createPeerConnection(call.id, params.recipientId).catch(() => {});
+        }
         await socketManager.connect().catch(() => {});
         routerRef.current.push({
           pathname: '/call/[id]',
@@ -1704,6 +2008,66 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             name: params.displayName,
             avatarUrl: params.avatarUrl || '',
             conversationId: params.conversationId || '',
+            callType: requestedType,
+            direction: 'outgoing',
+          },
+        });
+      } finally {
+        initiatingCallRef.current = false;
+      }
+    },
+    [createPeerConnection, prepareCallMediaKey]
+  );
+
+  const startGroupCall = useCallback(
+    async (
+      conversationId: string,
+      displayName: string,
+      callType: CallType = CallType.AUDIO
+    ) => {
+      if (activeCallRef.current || initiatingCallRef.current) {
+        throw new Error('You are already in a call');
+      }
+      initiatingCallRef.current = true;
+      const requestedType = callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
+      try {
+        const response = await apiClient.initiateGroupCall(conversationId, requestedType);
+        if (!response.success || !response.data?.callSession?.id) {
+          throw new Error(response.message || 'Unable to start the group call');
+        }
+
+        const callId = response.data.callSession.id;
+        const participants = response.data.callSession?.participants || [];
+        const participantIds = participants.map((p: any) => p.userId).filter(Boolean);
+        const nextCall: ActiveManagedCall = {
+          callId,
+          callerId: userRef.current?.id || '',
+          recipientId: '',
+          conversationId,
+          displayName:
+            displayName ||
+            (requestedType === CallType.VIDEO ? 'Group Video Call' : 'Group Audio Call'),
+          avatarUrl: null,
+          direction: 'outgoing',
+          callMode: CallMode.SFU_GROUP,
+          callType: requestedType,
+          status: 'CONNECTING',
+          startTimestamp: Date.now(),
+          connectedTimestamp: null,
+          keyEpoch: 1,
+        };
+        activeCallRef.current = nextCall;
+        setActiveCall(nextCall);
+        setIsMinimized(false);
+        setMediaState('connecting');
+        await prepareCallMediaKey(callId, 1, participantIds, true, 'GROUP_CALL_INITIATE');
+        routerRef.current.push({
+          pathname: '/call/[id]',
+          params: {
+            id: callId,
+            name: nextCall.displayName,
+            isGroup: 'true',
+            callType: requestedType,
             direction: 'outgoing',
           },
         });
@@ -1714,58 +2078,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     [prepareCallMediaKey]
   );
 
-  const startGroupCall = useCallback(async (conversationId: string, displayName: string) => {
-    if (activeCallRef.current || initiatingCallRef.current) {
-      throw new Error('You are already in a call');
-    }
-    initiatingCallRef.current = true;
-    try {
-      const response = await apiClient.initiateGroupCall(conversationId);
-      if (!response.success || !response.data?.callSession?.id) {
-        throw new Error(response.message || 'Unable to start the group call');
-      }
-
-      const callId = response.data.callSession.id;
-      const participants = response.data.callSession?.participants || [];
-      const participantIds = participants.map((p: any) => p.userId).filter(Boolean);
-      const nextCall: ActiveManagedCall = {
-        callId,
-        callerId: userRef.current?.id || '',
-        recipientId: '',
-        conversationId,
-        displayName: displayName || 'Group Audio Call',
-        avatarUrl: null,
-        direction: 'outgoing',
-        callMode: CallMode.SFU_GROUP,
-        status: 'CONNECTING',
-        startTimestamp: Date.now(),
-        connectedTimestamp: null,
-        keyEpoch: 1,
-      };
-      activeCallRef.current = nextCall;
-      setActiveCall(nextCall);
-      setIsMinimized(false);
-      setMediaState('connecting');
-      await prepareCallMediaKey(callId, 1, participantIds, true, 'GROUP_CALL_INITIATE');
-      routerRef.current.push({
-        pathname: '/call/[id]',
-        params: {
-          id: callId,
-          name: displayName || 'Group Audio Call',
-          isGroup: 'true',
-          direction: 'outgoing',
-        },
-      });
-    } finally {
-      initiatingCallRef.current = false;
-    }
-  }, [prepareCallMediaKey]);
-
   const acceptIncomingCall = useCallback(
     async (inviteOverride?: IncomingCallInvite | null) => {
       const invite = inviteOverride ?? incomingCallRef.current;
       if (!invite) return;
 
+      const resolvedCallType =
+        invite.callType === 'VIDEO' ? CallType.VIDEO : CallType.AUDIO;
       const myId = userRef.current?.id;
       const deviceId = myId ? await mobileE2ee.getLocalDeviceId(myId) : undefined;
       const response = invite.isGroupInvite
@@ -1793,6 +2112,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         avatarUrl: invite.callerAvatarUrl || null,
         direction: 'incoming',
         callMode: invite.isGroupInvite ? CallMode.SFU_GROUP : CallMode.P2P,
+        callType: resolvedCallType,
         status: 'CONNECTING',
         startTimestamp: Date.now(),
         connectedTimestamp: null,
@@ -1818,6 +2138,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           avatarUrl: invite.callerAvatarUrl || '',
           conversationId: invite.conversationId || '',
           isGroup: invite.isGroupInvite ? 'true' : 'false',
+          callType: resolvedCallType,
           direction: 'incoming',
         },
       });
@@ -1859,6 +2180,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         avatarUrl: cur.avatarUrl || '',
         conversationId: cur.conversationId || '',
         isGroup: cur.callMode === CallMode.SFU_GROUP ? 'true' : 'false',
+        callType: cur.callType,
         direction: cur.direction,
       },
     });
@@ -1902,10 +2224,171 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       });
     }
     const cur = activeCallRef.current;
-    if (cur && cur.recipientId && cur.callMode === CallMode.P2P) {
-      socketManager.toggleMute(cur.callId, cur.recipientId, next);
+    if (cur) {
+      if (cur.recipientId && cur.callMode === CallMode.P2P) {
+        socketManager.toggleMute(cur.callId, cur.recipientId, next);
+      }
+      socketManager.sendCallMediaState(cur.callId, {
+        ...(cur.callMode === CallMode.P2P && cur.recipientId ? { targetUserId: cur.recipientId } : {}),
+        callSessionId: cur.callId,
+        isMuted: next,
+      });
     }
   }, []);
+
+  const replaceMobileVideoTrack = useCallback(async (nextTrack: MediaStreamTrack | null) => {
+    const cur = activeCallRef.current;
+    const pcs: Array<{ peerId: string; pc: RTCPeerConnection }> = [];
+    if (pcRef.current && cur?.recipientId) {
+      pcs.push({ peerId: cur.recipientId, pc: pcRef.current });
+    }
+    meshPeersRef.current.forEach((pc, peerId) => pcs.push({ peerId, pc }));
+
+    for (const { peerId, pc } of pcs) {
+      const sender = pc
+        .getSenders()
+        .find((s) => s.track?.kind === 'video');
+      if (sender) {
+        await (sender as any).replaceTrack(nextTrack).catch(() => {});
+      } else if (nextTrack) {
+        const stream = localStreamRef.current || new MediaStream([nextTrack]);
+        pc.addTrack(nextTrack, stream);
+        try {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          if (cur) socketManager.sendCallOffer(cur.callId, peerId, offer);
+        } catch {}
+      }
+    }
+  }, []);
+
+  const toggleVideo = useCallback(async () => {
+    const cur = activeCallRef.current;
+    if (!cur) return;
+    const next = !isVideoEnabledRef.current;
+
+    if (livekitRoomRef.current) {
+      try {
+        if (next) await ensureNativeGlobalsAndPermission(true);
+        await livekitRoomRef.current.localParticipant.setCameraEnabled(next);
+        setIsVideoEnabled(next);
+        if (next && cur.callType !== CallType.VIDEO) {
+          setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : prev));
+          void apiClient.upgradeCallToVideo(cur.callId).catch(() => {});
+        }
+        socketManager.sendCallMediaState(cur.callId, {
+          callSessionId: cur.callId,
+          isVideoEnabled: next,
+          ...(next ? { callType: CallType.VIDEO } : {}),
+        });
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Camera access unavailable');
+      }
+      return;
+    }
+
+    if (!next) {
+      localStreamRef.current?.getVideoTracks().forEach((t) => {
+        t.stop();
+        localStreamRef.current?.removeTrack(t);
+      });
+      await replaceMobileVideoTrack(null);
+      setIsVideoEnabled(false);
+      setLocalVideoStream(null);
+      socketManager.sendCallMediaState(cur.callId, {
+        ...(cur.callMode === CallMode.P2P && cur.recipientId ? { targetUserId: cur.recipientId } : {}),
+        callSessionId: cur.callId,
+        isVideoEnabled: false,
+      });
+      return;
+    }
+
+    try {
+      await ensureNativeGlobalsAndPermission(true);
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: isCameraFrontRef.current ? 'user' : 'environment',
+          width: { ideal: lowDataModeRef.current ? 480 : 1280 },
+          height: { ideal: lowDataModeRef.current ? 360 : 720 },
+        } as any,
+        audio: false,
+      });
+      const vidTrack = camStream.getVideoTracks()[0];
+      if (!vidTrack) throw new Error('Unable to capture camera video');
+      if (!localStreamRef.current) {
+        localStreamRef.current = new MediaStream([vidTrack]);
+      } else {
+        localStreamRef.current.getVideoTracks().forEach((t) => t.stop());
+        localStreamRef.current.addTrack(vidTrack);
+      }
+      if (typeof MediaStream !== 'undefined') {
+        setLocalVideoStream(new MediaStream([vidTrack]));
+      }
+      setIsVideoEnabled(true);
+      if (cur.callType !== CallType.VIDEO) {
+        setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : prev));
+        void apiClient.upgradeCallToVideo(cur.callId).catch(() => {});
+      }
+      await replaceMobileVideoTrack(vidTrack);
+      socketManager.sendCallMediaState(cur.callId, {
+        ...(cur.callMode === CallMode.P2P && cur.recipientId ? { targetUserId: cur.recipientId } : {}),
+        callSessionId: cur.callId,
+        isVideoEnabled: true,
+        callType: CallType.VIDEO,
+      });
+    } catch (err: any) {
+      setCallNotice(err?.message || 'Camera access unavailable');
+    }
+  }, [ensureNativeGlobalsAndPermission, replaceMobileVideoTrack]);
+
+  const flipCamera = useCallback(async () => {
+    const nextFront = !isCameraFrontRef.current;
+    isCameraFrontRef.current = nextFront;
+    setIsCameraFront(nextFront);
+
+    const localTrack = localStreamRef.current?.getVideoTracks()[0] as any;
+    if (localTrack && typeof localTrack._switchCamera === 'function') {
+      try {
+        localTrack._switchCamera();
+        return;
+      } catch {}
+    }
+
+    if (livekitRoomRef.current) {
+      const pub = livekitRoomRef.current.localParticipant.getTrackPublication('camera' as any);
+      const lkTrack = (pub?.track as any)?.mediaStreamTrack;
+      if (lkTrack && typeof lkTrack._switchCamera === 'function') {
+        try {
+          lkTrack._switchCamera();
+          return;
+        } catch {}
+      }
+      try {
+        await (livekitRoomRef.current.localParticipant as any).setCameraEnabled(false);
+        await (livekitRoomRef.current.localParticipant as any).setCameraEnabled(true, {
+          facingMode: nextFront ? 'user' : 'environment',
+        });
+      } catch {}
+      return;
+    }
+
+    if (isVideoEnabledRef.current && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+      try {
+        const camStream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: nextFront ? 'user' : 'environment' } as any,
+          audio: false,
+        });
+        const vidTrack = camStream.getVideoTracks()[0];
+        if (!vidTrack) return;
+        localStreamRef.current?.getVideoTracks().forEach((t) => t.stop());
+        localStreamRef.current?.addTrack(vidTrack);
+        if (typeof MediaStream !== 'undefined') {
+          setLocalVideoStream(new MediaStream([vidTrack]));
+        }
+        await replaceMobileVideoTrack(vidTrack);
+      } catch {}
+    }
+  }, [replaceMobileVideoTrack]);
 
   const selectAudioRoute = useCallback(async (route: AudioRoute) => {
     setAudioRoute(route);
@@ -2005,6 +2488,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       muted,
       peerMuted,
       speaker,
+      isVideoEnabled,
+      isCameraFront,
+      localVideoStream,
+      remoteVideoStreams,
+      sfuVideoTracks,
+      localSfuVideoTrack,
+      remoteMediaState,
       audioRoute,
       availableAudioRoutes,
       mediaState,
@@ -2027,6 +2517,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       restoreCall,
       endCall,
       toggleMute,
+      toggleVideo,
+      flipCamera,
       toggleSpeaker,
       selectAudioRoute,
       escalateToGroup,
@@ -2042,6 +2534,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       muted,
       peerMuted,
       speaker,
+      isVideoEnabled,
+      isCameraFront,
+      localVideoStream,
+      remoteVideoStreams,
+      sfuVideoTracks,
+      localSfuVideoTrack,
+      remoteMediaState,
       audioRoute,
       availableAudioRoutes,
       mediaState,
@@ -2063,6 +2562,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       restoreCall,
       endCall,
       toggleMute,
+      toggleVideo,
+      flipCamera,
       toggleSpeaker,
       selectAudioRoute,
       escalateToGroup,

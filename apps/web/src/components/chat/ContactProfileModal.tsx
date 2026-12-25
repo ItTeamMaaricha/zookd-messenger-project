@@ -31,6 +31,7 @@ import {
   Trash2,
   UserMinus,
   UserCheck,
+  Video,
   X,
 } from 'lucide-react';
 
@@ -68,6 +69,7 @@ interface ContactProfileModalProps {
   messages: Message[];
   decryptedMap: Map<string, E2eeEnvelopePayload>;
   onStartCall: () => void;
+  onStartVideoCall?: () => void;
   onSearchInChat: () => void;
   onArchiveToggle: () => void;
   onConversationDeleted: (conversationId: string) => void;
@@ -200,6 +202,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
   messages,
   decryptedMap,
   onStartCall,
+  onStartVideoCall,
   onSearchInChat,
   onArchiveToggle,
   onConversationDeleted,
@@ -505,7 +508,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
             )}
 
             {/* Quick Action Buttons */}
-            <div className="grid grid-cols-2 gap-3 w-full max-w-xs mt-4">
+            <div className="grid grid-cols-3 gap-2.5 w-full max-w-sm mt-4">
               <button
                 type="button"
                 onClick={() => {
@@ -514,21 +517,36 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                 }}
                 disabled={!profileData?.isFriend || !!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
                 title={!profileData?.isFriend ? 'Accept friend request to enable audio calls' : 'Audio Call'}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
               >
                 <Phone className="w-4 h-4 text-wa-green" />
-                <span className="text-xs font-medium">Audio Call</span>
+                <span className="text-xs font-medium">Audio</span>
               </button>
+              {onStartVideoCall && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onStartVideoCall();
+                  }}
+                  disabled={!profileData?.isFriend || !!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
+                  title={!profileData?.isFriend ? 'Accept friend request to enable video calls' : 'Video Call'}
+                  className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                >
+                  <Video className="w-4 h-4 text-wa-green" />
+                  <span className="text-xs font-medium">Video</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
                   onClose();
                   onSearchInChat();
                 }}
-                className="flex flex-col items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary transition-colors"
+                className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-wa-bg-header border border-wa-border hover:border-wa-green/60 text-wa-text-primary transition-colors"
               >
                 <Search className="w-4 h-4 text-wa-green" />
-                <span className="text-xs font-medium">Search Chat</span>
+                <span className="text-xs font-medium">Search</span>
               </button>
             </div>
           </div>

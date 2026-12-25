@@ -369,7 +369,7 @@ export class SocketServer {
 
       // --- WEBRTC AUDIO CALL SIGNALING ---
 
-      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId, callId, clientRequestId }, callback) => {
+      socket.on(SOCKET_EVENTS.CALL_INITIATE, async ({ recipientId, conversationId, callId, clientRequestId, callType }, callback) => {
         try {
           let call: any = null;
           if (callId) {
@@ -382,9 +382,15 @@ export class SocketServer {
             });
           }
           if (!call) {
-            call = await callsService.initiateCall(userId, recipientId, conversationId, clientRequestId);
+            call = await callsService.initiateCall(
+              userId,
+              recipientId,
+              conversationId,
+              clientRequestId,
+              callType === 'VIDEO' ? ('VIDEO' as any) : ('AUDIO' as any)
+            );
           }
-          console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId}`);
+          console.log(`📞 [CALL] Call initiated by ${userLabel} to recipient ${recipientId} (${call?.callType || 'AUDIO'})`);
           this.io.to(`user:${recipientId}`).emit(SOCKET_EVENTS.CALL_INCOMING, call);
           if (typeof callback === 'function') callback({ success: true, data: call });
         } catch (err: any) {
@@ -460,6 +466,53 @@ export class SocketServer {
 
       socket.on(SOCKET_EVENTS.CALL_MUTE, ({ callId, targetUserId, isMuted }) => {
         this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_MUTE, { callId, userId, isMuted });
+      });
+
+      socket.on(
+        SOCKET_EVENTS.CALL_MEDIA_STATE,
+        async ({ callId, targetUserId, callSessionId, isMuted, isVideoEnabled, isScreenSharing, callType }) => {
+          const payload = {
+            callId,
+            callSessionId,
+            userId,
+            ...(typeof isMuted === 'boolean' ? { isMuted } : {}),
+            ...(typeof isVideoEnabled === 'boolean' ? { isVideoEnabled } : {}),
+            ...(typeof isScreenSharing === 'boolean' ? { isScreenSharing } : {}),
+            ...(callType ? { callType } : {}),
+          };
+          if (targetUserId) {
+            this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_MEDIA_STATE, payload);
+            return;
+          }
+          const sessionLookupId = callSessionId || callId;
+          if (sessionLookupId) {
+            const participants = await prisma.callParticipant
+              .findMany({
+                where: {
+                  callSessionId: sessionLookupId,
+                  userId: { not: userId },
+                  status: { in: ['JOINED', 'INVITED'] },
+                },
+                select: { userId: true },
+              })
+              .catch(() => []);
+            for (const p of participants) {
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.CALL_MEDIA_STATE, payload);
+            }
+          }
+        }
+      );
+
+      socket.on(SOCKET_EVENTS.CALL_UPGRADE_VIDEO, async ({ callId, targetUserId }) => {
+        await callsService.upgradeToVideo(userId, callId).catch(() => {
+          if (targetUserId) {
+            this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_UPGRADE_VIDEO, {
+              callId,
+              userId,
+              callType: 'VIDEO',
+            });
+          }
+        });
       });
 
       socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {

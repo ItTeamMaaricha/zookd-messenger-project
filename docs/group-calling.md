@@ -1,11 +1,11 @@
-# Group Voice Calling & Live Active-Call Escalation (LiveKit SFU)
+# Group Voice & Video Conferencing & Live Escalation (LiveKit SFU)
 
 ## SFU Choice: LiveKit
-Zookd Messenger uses **LiveKit** (`livekit-server-sdk` on backend + `livekit-client` on Web) rather than Mesh WebRTC so multi-party audio scales cleanly without $N(N-1)/2$ client uploads.
+Zookd Messenger uses **LiveKit** (`livekit-server-sdk` on backend + `livekit-client` / `@livekit/react-native` on Web & Mobile with simulcast & `ExternalE2EEKeyProvider`) rather than Mesh WebRTC so multi-party audio and video conferencing scales cleanly without $N(N-1)/2$ client uploads, with automatic `WEBRTC_MESH` multi-party fallback when LiveKit is unconfigured.
 
-## Group Call Creation
-1. From any group chat header, clicking the group call button calls `POST /api/v1/calls/group`.
-2. Backend verifies conversation membership & `CallSetting.allowGroupInvites`, creates a `CallSession` (`mode = SFU_GROUP`, unique `roomName`, `keyEpoch = 1`, `maxParticipants`), invites group members via `call:participant:invited` + wake-up push notifications (without plaintext key salts), and mints scoped short-lived LiveKit JWTs via `POST /api/v1/calls/:id/join-token` (or `WEBRTC_MESH` fallback when LiveKit is unconfigured).
+## Group Conference Creation
+1. From any group chat header, clicking Voice or Video Call calls `POST /api/v1/calls/group` with `callType: 'AUDIO' | 'VIDEO'`.
+2. Backend verifies conversation membership & `CallSetting.allowGroupInvites`, creates a `CallSession` (`mode = SFU_GROUP`, `callType`, unique `roomName`, `keyEpoch = 1`, `maxParticipants`), invites group members via `call:participant:invited` + wake-up push notifications (without plaintext key salts), and mints scoped short-lived LiveKit JWTs via `POST /api/v1/calls/:id/join-token` (or `WEBRTC_MESH` fallback when LiveKit is unconfigured). Clients support camera toggles, front/back switching, screen sharing (`getDisplayMedia` on Web), speaking indicators (`call:media-state`), and responsive multi-tile speaker grids.
 3. Initiators publish per-device X3DH-encrypted `CallKeyEnvelope`s (`POST /api/v1/calls/:id/keys`) and SFU clients install the key into LiveKit `ExternalE2EEKeyProvider`, failing closed if the epoch key cannot be decrypted. Invitees can accept or decline via `POST /api/v1/calls/:id/invitation/respond`, and hosts can remove participants via `POST /api/v1/calls/:id/participants/:userId/remove` (evicting from LiveKit, bumping `keyEpoch`, broadcasting `call:key:rotated`, and blocking removed users from fetching future keys).
 
 ## Mandatory Active-Call Participant Addition (P2P → SFU Transition)

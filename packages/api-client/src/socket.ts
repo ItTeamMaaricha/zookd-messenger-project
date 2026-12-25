@@ -184,6 +184,24 @@ export class MessengerSocketManager {
     this.emit(SOCKET_EVENTS.CALL_MUTE, { callId, targetUserId, isMuted });
   }
 
+  sendCallMediaState(
+    callId: string,
+    state: {
+      targetUserId?: string;
+      callSessionId?: string;
+      isMuted?: boolean;
+      isVideoEnabled?: boolean;
+      isScreenSharing?: boolean;
+      callType?: 'AUDIO' | 'VIDEO';
+    }
+  ): void {
+    this.emit(SOCKET_EVENTS.CALL_MEDIA_STATE, { callId, ...state });
+  }
+
+  sendCallUpgradeVideo(callId: string, targetUserId?: string): void {
+    this.emit(SOCKET_EVENTS.CALL_UPGRADE_VIDEO, { callId, targetUserId });
+  }
+
   endCall(callId: string, targetUserId: string, durationSeconds?: number): void {
     this.emit(SOCKET_EVENTS.CALL_END, { callId, targetUserId, durationSeconds });
   }

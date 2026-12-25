@@ -1,8 +1,8 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Mic, MicOff, PhoneOff, Maximize2 } from 'lucide-react-native';
-import { CallMode } from '@messenger/shared';
+import { Mic, MicOff, PhoneOff, Maximize2, Video } from 'lucide-react-native';
+import { CallMode, CallType } from '@messenger/shared';
 import { useMobileCall } from '../lib/call-manager';
 import { useMobileTheme } from '../lib/theme';
 import { RESOLVED_API_URL } from '../lib/app-services';
@@ -41,6 +41,7 @@ export const MiniCallCard: React.FC = () => {
   }
 
   const avatarUri = resolveAvatar(activeCall.avatarUrl);
+  const isVideo = activeCall.callType === CallType.VIDEO;
   const qualityTag = callQuality
     ? callQuality.quality === 'GOOD'
       ? ' • Good'
@@ -52,7 +53,7 @@ export const MiniCallCard: React.FC = () => {
     networkStatus === 'reconnecting' || activeCall.status === 'RECONNECTING'
       ? 'Reconnecting...'
       : activeCall.status === 'CONNECTED'
-        ? `Connected • ${formatTimer(callDuration)}${qualityTag}`
+        ? `${isVideo ? 'Video' : 'Connected'} • ${formatTimer(callDuration)}${qualityTag}`
         : activeCall.status === 'RINGING'
           ? 'Ringing...'
           : activeCall.status === 'CONNECTING'
@@ -74,7 +75,9 @@ export const MiniCallCard: React.FC = () => {
     >
       <View style={styles.leftRow}>
         <View style={[styles.avatarWrap, { backgroundColor: palette.primaryColor.primary }]}>
-          {avatarUri ? (
+          {isVideo ? (
+            <Video color="#ffffff" size={18} />
+          ) : avatarUri ? (
             <Image source={{ uri: avatarUri }} style={styles.avatarImg} />
           ) : (
             <Text style={styles.avatarInitial}>

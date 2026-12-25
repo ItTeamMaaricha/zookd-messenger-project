@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   CallMode,
   CallStatus,
+  CallType,
   buildSelfRemoteBundle,
   decryptCallKeyFromEnvelope,
   encryptCallKeyForDevice,
@@ -198,5 +199,108 @@ describe('VoIP Calling Spec Compliance (Audio-Only, Per-Call E2EE & Atomic Lifec
 
     const swept = await callsService.expireStaleRingingCalls();
     expect(swept).toBe(1);
+  });
+
+  it('initiates 1-on-1 and group VIDEO calls with CallType.VIDEO persisted', async () => {
+    vi.spyOn(prisma.callRecord, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.friendship, 'findFirst').mockResolvedValueOnce({ id: 'f-1' } as any);
+    vi.spyOn(prisma.blockedUser, 'findFirst').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.callSetting, 'findUnique').mockResolvedValueOnce(null);
+    vi.spyOn(prisma.callRecord, 'updateMany').mockResolvedValueOnce({ count: 0 } as any);
+    vi.spyOn(prisma, '$transaction').mockImplementationOnce(async (cb: any) => {
+      const tx = {
+        callSession: {
+          create: vi.fn().mockResolvedValue({ id: 'sess-vid-1', callType: CallType.VIDEO }),
+        },
+        callRecord: {
+          create: vi.fn().mockResolvedValue({
+            id: 'call-vid-1',
+            callerId: 'user-a',
+            recipientId: 'user-b',
+            conversationId: 'conv-1',
+            callSessionId: 'sess-vid-1',
+            mode: CallMode.P2P,
+            callType: CallType.VIDEO,
+            roomName: null,
+            status: CallStatus.INITIATING,
+            startedAt: null,
+            endedAt: null,
+            expiresAt: new Date(Date.now() + 45000),
+            durationSeconds: 0,
+            createdAt: new Date(),
+            caller: { id: 'user-a', profile: { displayName: 'Alice' } },
+            recipient: { id: 'user-b', profile: { displayName: 'Bob' } },
+          }),
+        },
+      };
+      return cb(tx);
+    });
+
+    const directVideo = await callsService.initiateCall(
+      'user-a',
+      'user-b',
+      'conv-1',
+      'req-vid-1',
+      CallType.VIDEO
+    );
+    expect(directVideo.id).toBe('call-vid-1');
+    expect(directVideo.callType).toBe(CallType.VIDEO);
+
+    // Group video call
+    vi.spyOn(prisma.conversationParticipant, 'findUnique').mockResolvedValueOnce({
+      conversationId: 'group-1',
+      userId: 'user-a',
+      user: { profile: { displayName: 'Alice' } },
+      conversation: {
+        id: 'group-1',
+        name: 'Team Video',
+        participants: [{ userId: 'user-a' }, { userId: 'user-b' }, { userId: 'user-c' }],
+      },
+    } as any);
+    vi.spyOn(prisma.callSetting, 'findMany').mockResolvedValueOnce([]);
+    vi.spyOn(prisma, '$transaction').mockImplementationOnce(async (cb: any) => {
+      const tx = {
+        callSession: {
+          create: vi.fn().mockResolvedValue({
+            id: 'sess-grp-vid-1',
+            mode: CallMode.SFU_GROUP,
+            callType: CallType.VIDEO,
+            roomName: 'zookd_group_vid1',
+            participants: [{ userId: 'user-a' }, { userId: 'user-b' }, { userId: 'user-c' }],
+          }),
+        },
+      };
+      return cb(tx);
+    });
+
+    const groupVideo = await callsService.initiateGroupCall('user-a', 'group-1', CallType.VIDEO);
+    expect(groupVideo.callType).toBe(CallType.VIDEO);
+    expect(groupVideo.callSession.callType).toBe(CallType.VIDEO);
+  });
+
+  it('upgrades an active audio call to VIDEO mid-call via upgradeToVideo', async () => {
+    vi.spyOn(prisma.callRecord, 'findUnique').mockResolvedValueOnce({
+      id: 'call-up-1',
+      callSessionId: 'sess-up-1',
+      callerId: 'user-a',
+      recipientId: 'user-b',
+    } as any);
+    vi.spyOn(prisma.callSession, 'findUnique').mockResolvedValueOnce({
+      id: 'sess-up-1',
+      callType: CallType.AUDIO,
+      participants: [
+        { userId: 'user-a', status: 'JOINED' },
+        { userId: 'user-b', status: 'JOINED' },
+      ],
+    } as any);
+    vi.spyOn(prisma.callSession, 'update').mockResolvedValueOnce({} as any);
+    vi.spyOn(prisma.callRecord, 'updateMany').mockResolvedValueOnce({ count: 1 } as any);
+    vi.spyOn(prisma.callParticipant, 'updateMany').mockResolvedValueOnce({ count: 1 } as any);
+    vi.spyOn(prisma.callEvent, 'create').mockResolvedValueOnce({ id: 'evt-up-1' } as any);
+    vi.spyOn(prisma, '$transaction').mockResolvedValueOnce([{}, { count: 1 }, { count: 1 }, {}] as any);
+
+    const upgraded = await callsService.upgradeToVideo('user-a', 'call-up-1');
+    expect(upgraded.callType).toBe(CallType.VIDEO);
+    expect(upgraded.participantIds).toEqual(['user-a', 'user-b']);
   });
 });

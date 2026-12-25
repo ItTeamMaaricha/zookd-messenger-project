@@ -1,10 +1,11 @@
-# Individual Peer-to-Peer Voice Calling
+# Individual Peer-to-Peer Voice & Video Calling
 
 ## Architecture (`SocketContext.tsx`, `CallsService`, `SocketServer`)
-1-on-1 audio calls use **WebRTC** (`DTLS-SRTP`, Opus codec, `echoCancellation`, `noiseSuppression`, `autoGainControl`) with Socket.IO signaling and `GET /api/v1/calls/ice-servers` (Google STUN + optional Coturn TURN).
+1-on-1 voice and video calls use **WebRTC** (`DTLS-SRTP`, Opus audio with `echoCancellation`/`noiseSuppression`/`autoGainControl`, and adaptive VP8/H.264 video) with Socket.IO signaling, mid-call renegotiation, and `GET /api/v1/calls/ice-servers` (Google STUN + optional Coturn TURN).
 
 ## Call Lifecycle & State Machine
-- **Initiate**: Caller calls `POST /api/v1/calls` with a unique `clientRequestId` (validates mutual friendship, block list, and recipient `CallSetting.allowCallsFrom`, creates `CallSession` (`mode=P2P`, `expiresAt`) + `CallRecord`, and emits `call:incoming` directly to the recipient from `CallsController.initiate()` without plaintext key salts). Clients deduplicate `call:incoming` by `callId`.
+- **Initiate (`AUDIO` | `VIDEO`)**: Caller calls `POST /api/v1/calls` with `callType` and a unique `clientRequestId` (validates mutual friendship, block list, and recipient `CallSetting.allowCallsFrom`, creates `CallSession` (`mode=P2P`, `expiresAt`) + `CallRecord`, and emits `call:incoming` directly to the recipient from `CallsController.initiate()` without plaintext key salts). Clients deduplicate `call:incoming` by `callId`.
+- **Mid-Call Upgrade to Video**: Either participant can toggle their camera on during an active voice call, invoking `POST /api/v1/calls/:id/upgrade-video` (`call:upgrade-video`) and smoothly adding/replacing the outbound video track + SDP renegotiation (`call:offer` / `call:answer`).
 - **Ringing & Busy**: Recipient responds with `call:ringing`, or `call:busy` if already in an active call.
 - **Answer / Decline**: `POST /api/v1/calls/:id/accept` (or `/respond`) performs an atomic `acceptedDeviceId` compare-and-set transition so only the answering device wins multi-device accept races.
 - **Per-Call E2EE Media Keys**: Initiators publish per-device X3DH-encrypted `CallKeyEnvelope` records (`POST /api/v1/calls/:id/keys`, domain-separated via `ZOOKD_CALL_MEDIA_KEY_V1`) rather than reusing messaging keys or sending salts in push/deep links.

@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import { prisma } from '../../database/prisma.js';
 import { env } from '../../config/env.js';
-import { CallSettings, CallStatus, CallMode, NotificationType, SOCKET_EVENTS } from '@messenger/shared';
+import { CallSettings, CallStatus, CallMode, CallType, NotificationType, SOCKET_EVENTS } from '@messenger/shared';
 import { callsInitiatedTotal, callsEscalatedTotal } from '../../services/metrics.service.js';
 import { notificationsService } from '../notifications/notifications.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
@@ -35,6 +35,7 @@ export class CallsService {
       clientRequestId: call.clientRequestId || null,
       acceptedDeviceId: call.acceptedDeviceId || null,
       mode: (call.mode || CallMode.P2P) as CallMode,
+      callType: (call.callType || CallType.AUDIO) as CallType,
       roomName: call.roomName,
       status: status as CallStatus,
       startedAt: call.startedAt?.toISOString() || null,
@@ -120,6 +121,7 @@ export class CallsService {
       conversationId: session.conversationId,
       callSessionId: session.id,
       mode: CallMode.SFU_GROUP,
+      callType: (session.callType || CallType.AUDIO) as CallType,
       roomName: session.roomName,
       e2eeKeySalt: session.e2eeKeySalt,
       status: callStatus,
@@ -162,7 +164,8 @@ export class CallsService {
     callerId: string,
     recipientId: string,
     conversationId?: string,
-    clientRequestId?: string
+    clientRequestId?: string,
+    callType: CallType = CallType.AUDIO
   ) {
     if (callerId === recipientId) {
       throw new Error('Cannot start a call with yourself');
@@ -238,6 +241,7 @@ export class CallsService {
       const session = await tx.callSession.create({
         data: {
           mode: CallMode.P2P,
+          callType,
           status: CallStatus.INITIATING,
           initiatorId: callerId,
           conversationId: conversationId || null,
@@ -255,7 +259,7 @@ export class CallsService {
             create: {
               actorUserId: callerId,
               eventType: 'CALL_INITIATED',
-              metadata: { mode: CallMode.P2P, recipientId },
+              metadata: { mode: CallMode.P2P, callType, recipientId },
             },
           },
         },
@@ -270,6 +274,7 @@ export class CallsService {
           clientRequestId: clientRequestId || null,
           expiresAt,
           mode: CallMode.P2P,
+          callType,
           status: CallStatus.INITIATING,
         },
         include: {
@@ -294,6 +299,7 @@ export class CallsService {
         callerName,
         callerAvatarUrl: call.caller.profile?.avatarUrl || null,
         conversationId: conversationId || null,
+        callType,
       })
       .catch(() => {});
 
@@ -303,7 +309,11 @@ export class CallsService {
     };
   }
 
-  async initiateGroupCall(initiatorId: string, conversationId: string) {
+  async initiateGroupCall(
+    initiatorId: string,
+    conversationId: string,
+    callType: CallType = CallType.AUDIO
+  ) {
     const participant = await prisma.conversationParticipant.findUnique({
       where: { conversationId_userId: { conversationId, userId: initiatorId } },
       include: {
@@ -340,6 +350,7 @@ export class CallsService {
       const created = await tx.callSession.create({
         data: {
           mode: CallMode.SFU_GROUP,
+          callType,
           status: CallStatus.CONNECTED,
           roomName,
           initiatorId,
@@ -368,7 +379,7 @@ export class CallsService {
             create: {
               actorUserId: initiatorId,
               eventType: 'GROUP_CALL_CREATED',
-              metadata: { roomName, inviteeCount: otherUserIds.length },
+              metadata: { roomName, callType, inviteeCount: otherUserIds.length },
             },
           },
         },
@@ -395,6 +406,7 @@ export class CallsService {
           recipientIds: otherUserIds,
           conversationId,
           roomName,
+          callType,
         })
         .catch(() => {});
     }
@@ -402,6 +414,7 @@ export class CallsService {
     return {
       callSession: session,
       roomName,
+      callType,
       keyEpoch: 1,
       invitedUserIds: otherUserIds,
     };
@@ -529,6 +542,7 @@ export class CallsService {
           recipientIds: distinctInvitees,
           conversationId: session.conversationId || null,
           roomName,
+          callType: (session.callType || CallType.AUDIO) as CallType,
         })
         .catch(() => {});
     }
@@ -537,9 +551,94 @@ export class CallsService {
       callId: callRecord?.id || session.id,
       callSession: updatedSession,
       roomName,
+      callType: (session.callType || CallType.AUDIO) as CallType,
       keyEpoch: nextEpoch,
       existingParticipantIds: session.participants.map((p) => p.userId),
       invitedUserIds: distinctInvitees,
+    };
+  }
+
+  async upgradeToVideo(userId: string, callIdOrSessionId: string) {
+    const callRecord = await prisma.callRecord.findUnique({
+      where: { id: callIdOrSessionId },
+    });
+    const sessionId = callRecord?.callSessionId || callIdOrSessionId;
+    const session = await prisma.callSession.findUnique({
+      where: { id: sessionId },
+      include: { participants: true },
+    });
+
+    if (!session) {
+      if (!callRecord || (callRecord.callerId !== userId && callRecord.recipientId !== userId)) {
+        throw new Error('Call not found or access denied');
+      }
+      await prisma.callRecord.update({
+        where: { id: callRecord.id },
+        data: { callType: CallType.VIDEO },
+      });
+      const peerId = callRecord.callerId === userId ? callRecord.recipientId : callRecord.callerId;
+      SocketServer.getInstance()?.emitToUser(peerId, SOCKET_EVENTS.CALL_UPGRADE_VIDEO, {
+        callId: callRecord.id,
+        userId,
+        callType: CallType.VIDEO,
+      });
+      return {
+        callId: callRecord.id,
+        callSessionId: callRecord.id,
+        callType: CallType.VIDEO,
+        participantIds: [callRecord.callerId, callRecord.recipientId],
+      };
+    }
+
+    const isMember = session.participants.some((p) => p.userId === userId && p.status !== 'REMOVED');
+    if (!isMember) {
+      throw new Error('Call not found or access denied');
+    }
+
+    await prisma.$transaction([
+      prisma.callSession.update({
+        where: { id: session.id },
+        data: { callType: CallType.VIDEO },
+      }),
+      prisma.callRecord.updateMany({
+        where: { callSessionId: session.id },
+        data: { callType: CallType.VIDEO },
+      }),
+      prisma.callParticipant.updateMany({
+        where: { callSessionId: session.id, userId },
+        data: { isVideoEnabled: true },
+      }),
+      prisma.callEvent.create({
+        data: {
+          callSessionId: session.id,
+          actorUserId: userId,
+          eventType: 'CALL_UPGRADED_TO_VIDEO',
+        },
+      }),
+    ]);
+
+    const activeIds = session.participants
+      .filter((p) => p.status !== 'REMOVED' && p.status !== 'LEFT' && p.status !== 'REJECTED')
+      .map((p) => p.userId);
+    const socketServer = SocketServer.getInstance();
+    if (socketServer) {
+      for (const pid of activeIds) {
+        if (pid !== userId) {
+          socketServer.emitToUser(pid, SOCKET_EVENTS.CALL_UPGRADE_VIDEO, {
+            callId: callRecord?.id || session.id,
+            callSessionId: session.id,
+            userId,
+            callType: CallType.VIDEO,
+          });
+        }
+      }
+    }
+
+    return {
+      callId: callRecord?.id || session.id,
+      callSessionId: session.id,
+      callType: CallType.VIDEO,
+      participantIds: activeIds,
     };
   }
 
@@ -610,6 +709,7 @@ export class CallsService {
         token: null,
         livekitUrl: null,
         roomName: session.roomName,
+        callType: (session.callType || CallType.AUDIO) as CallType,
         keyEpoch: session.keyEpoch || 1,
         expiresAt: null,
         callId: callRecord?.id || session.id,
@@ -645,6 +745,7 @@ export class CallsService {
       token: await at.toJwt(),
       livekitUrl: env.LIVEKIT_URL!,
       roomName: session.roomName,
+      callType: (session.callType || CallType.AUDIO) as CallType,
       keyEpoch: session.keyEpoch || 1,
       expiresAt,
       callId: callRecord?.id || session.id,
@@ -1238,6 +1339,7 @@ export class CallsService {
       conversationId: updated.conversationId,
       callSessionId: updated.callSessionId,
       mode: updated.mode as CallMode,
+      callType: (updated.callType || CallType.AUDIO) as CallType,
       roomName: updated.roomName,
       status: updated.status as CallStatus,
       startedAt: updated.startedAt?.toISOString() || null,
@@ -1289,6 +1391,7 @@ export class CallsService {
       conversationId: c.conversationId,
       callSessionId: c.callSessionId,
       mode: (c.mode || CallMode.P2P) as CallMode,
+      callType: (c.callType || CallType.AUDIO) as CallType,
       roomName: c.roomName,
       status: c.status as CallStatus,
       startedAt: c.startedAt?.toISOString() || null,
@@ -1350,6 +1453,7 @@ export class CallsService {
         conversationId: activeRecord.conversationId,
         callSessionId: activeRecord.callSessionId,
         mode: (activeRecord.mode || CallMode.P2P) as CallMode,
+        callType: (activeRecord.callType || CallType.AUDIO) as CallType,
         roomName: activeRecord.roomName,
         status: activeRecord.status as CallStatus,
         startedAt: activeRecord.startedAt?.toISOString() || null,

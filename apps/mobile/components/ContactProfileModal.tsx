@@ -41,6 +41,7 @@ import {
   Trash2,
   UserCheck,
   UserMinus,
+  Video,
   X,
 } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -84,6 +85,7 @@ interface ContactProfileModalProps {
   messages: Message[];
   decryptedMap: Record<string, E2eeEnvelopePayload>;
   onStartCall: () => void;
+  onStartVideoCall?: () => void;
   onSearchInChat: () => void;
   onArchiveToggle: () => void;
   onConversationDeleted: (conversationId: string) => void;
@@ -205,6 +207,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
   messages,
   decryptedMap,
   onStartCall,
+  onStartVideoCall,
   onSearchInChat,
   onArchiveToggle,
   onConversationDeleted,
@@ -539,8 +542,25 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                   }}
                 >
                   <Phone color={palette.primaryColor.primary} size={18} />
-                  <Text style={styles.quickBtnText}>Audio Call</Text>
+                  <Text style={styles.quickBtnText}>Audio</Text>
                 </TouchableOpacity>
+
+                {onStartVideoCall ? (
+                  <TouchableOpacity
+                    style={[
+                      styles.quickBtn,
+                      (!profileData?.isFriend || profileData?.isBlockedByMe || profileData?.hasBlockedMe) && { opacity: 0.45 },
+                    ]}
+                    disabled={!profileData?.isFriend || !!profileData?.isBlockedByMe || !!profileData?.hasBlockedMe}
+                    onPress={() => {
+                      onClose();
+                      onStartVideoCall();
+                    }}
+                  >
+                    <Video color={palette.primaryColor.primary} size={18} />
+                    <Text style={styles.quickBtnText}>Video</Text>
+                  </TouchableOpacity>
+                ) : null}
 
                 <TouchableOpacity
                   style={styles.quickBtn}
@@ -550,7 +570,7 @@ export const ContactProfileModal: React.FC<ContactProfileModalProps> = ({
                   }}
                 >
                   <Search color={palette.primaryColor.primary} size={18} />
-                  <Text style={styles.quickBtnText}>Search Chat</Text>
+                  <Text style={styles.quickBtnText}>Search</Text>
                 </TouchableOpacity>
               </View>
             </View>

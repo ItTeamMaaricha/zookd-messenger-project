@@ -421,6 +421,12 @@ export const callInitiateSchema = z.object({
   recipientId: z.string().uuid({ message: 'Valid recipient ID is required' }),
   conversationId: z.string().uuid().optional().nullable(),
   clientRequestId: z.string().trim().min(1).max(128).optional(),
+  callType: z.enum(['AUDIO', 'VIDEO']).optional().default('AUDIO'),
+});
+
+export const callGroupInitiateSchema = z.object({
+  conversationId: z.string().uuid({ message: 'Valid conversation ID is required' }),
+  callType: z.enum(['AUDIO', 'VIDEO']).optional().default('AUDIO'),
 });
 
 export const callTokenRequestSchema = z.object({

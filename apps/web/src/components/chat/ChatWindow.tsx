@@ -26,6 +26,7 @@ const MediaViewerModal = lazy(() =>
 );
 import {
   Phone,
+  Video,
   Archive,
   Paperclip,
   Send,
@@ -749,7 +750,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
   onRelationshipChanged,
 }) => {
   const { user, api } = useAuth();
-  const { initiateAudioCall, initiateGroupAudioCall, socket } = useSocket();
+  const { initiateAudioCall, initiateVideoCall, initiateGroupAudioCall, initiateGroupVideoCall, socket } = useSocket();
   const [inputText, setInputText] = useState('');
   const [replyingTo, setReplyingTo] = useState<{ msg: Message; text: string } | null>(null);
   const [editingMessage, setEditingMessage] = useState<Message | null>(null);
@@ -1451,23 +1452,42 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
 
         <div className="flex items-center gap-2 text-wa-text-secondary">
           {!isGroup && otherParticipant ? (
-            <button
-              onClick={() => isAcceptedFriend && initiateAudioCall(otherParticipant.userId, conversation.id)}
-              disabled={!isAcceptedFriend}
-              title={isAcceptedFriend ? 'Voice call' : 'Accept friend request to enable audio calls'}
-              className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
-            >
-              <Phone className="w-5 h-5" />
-            </button>
+            <>
+              <button
+                onClick={() => isAcceptedFriend && initiateVideoCall(otherParticipant.userId, conversation.id)}
+                disabled={!isAcceptedFriend}
+                title={isAcceptedFriend ? 'Video call' : 'Accept friend request to enable video calls'}
+                className="p-2 hover:bg-wa-bg-active hover:text-wa-green rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <Video className="w-5 h-5" />
+              </button>
+              <button
+                onClick={() => isAcceptedFriend && initiateAudioCall(otherParticipant.userId, conversation.id)}
+                disabled={!isAcceptedFriend}
+                title={isAcceptedFriend ? 'Voice call' : 'Accept friend request to enable audio calls'}
+                className="p-2 hover:bg-wa-bg-active hover:text-wa-text-primary rounded-full transition-colors disabled:opacity-35 disabled:cursor-not-allowed"
+              >
+                <Phone className="w-5 h-5" />
+              </button>
+            </>
           ) : isGroup ? (
-            <button
-              onClick={() => initiateGroupAudioCall(conversation.id)}
-              title="Start group SFU voice call"
-              className="p-2 hover:bg-wa-bg-active hover:text-wa-green rounded-full transition-colors flex items-center gap-1"
-            >
-              <Users className="w-4 h-4" />
-              <Phone className="w-4 h-4" />
-            </button>
+            <>
+              <button
+                onClick={() => initiateGroupVideoCall(conversation.id)}
+                title="Start group video conference"
+                className="p-2 hover:bg-wa-bg-active hover:text-wa-green rounded-full transition-colors"
+              >
+                <Video className="w-5 h-5" />
+              </button>
+              <button
+                onClick={() => initiateGroupAudioCall(conversation.id)}
+                title="Start group voice call"
+                className="p-2 hover:bg-wa-bg-active hover:text-wa-green rounded-full transition-colors flex items-center gap-1"
+              >
+                <Users className="w-4 h-4" />
+                <Phone className="w-4 h-4" />
+              </button>
+            </>
           ) : null}
 
           <button
@@ -2318,6 +2338,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({
             messages={messages}
             decryptedMap={decryptedMap}
             onStartCall={() => initiateAudioCall(otherParticipant.userId, conversation.id)}
+            onStartVideoCall={() => initiateVideoCall(otherParticipant.userId, conversation.id)}
             onSearchInChat={() => {
               setShowSearch(true);
               setSearchQuery('');

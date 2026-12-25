@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useEffect, useState, useRef, useMemo } from 'react';
-import { Room, RoomEvent, Track, ExternalE2EEKeyProvider } from 'livekit-client';
+import { Room, RoomEvent, Track, ExternalE2EEKeyProvider, VideoPresets } from 'livekit-client';
 import { MessengerSocketManager } from '@messenger/api-client';
 import {
   CALL_QUALITY_THRESHOLDS,
@@ -9,6 +9,7 @@ import {
   CallRecord,
   CallStatus,
   CallTelemetryMetrics,
+  CallType,
   DEFAULT_CALL_RING_TIMEOUT_SECONDS,
   SOCKET_EVENTS,
 } from '@messenger/shared';
@@ -20,6 +21,8 @@ export interface ActiveCallParticipant {
   name: string;
   isMuted: boolean;
   isSpeaking: boolean;
+  isVideoEnabled?: boolean;
+  isScreenSharing?: boolean;
 }
 
 export interface IncomingInvitePayload {
@@ -27,6 +30,7 @@ export interface IncomingInvitePayload {
   callSessionId?: string;
   roomName?: string;
   e2eeKeySalt?: string;
+  callType?: 'AUDIO' | 'VIDEO';
   inviterId: string;
   conversationId?: string;
   isGroupInvite: boolean;
@@ -39,17 +43,31 @@ interface SocketContextType {
   activeCall: CallRecord | null;
   incomingCall: IncomingInvitePayload | null;
   callMode: CallMode;
+  callType: CallType;
   isMuted: boolean;
+  isVideoEnabled: boolean;
+  isScreenSharing: boolean;
+  localVideoStream: MediaStream | null;
+  remoteStreams: Record<string, MediaStream>;
+  remoteScreenStreams: Record<string, MediaStream>;
+  remoteMediaState: Record<
+    string,
+    { isMuted?: boolean; isVideoEnabled?: boolean; isScreenSharing?: boolean }
+  >;
   networkQuality: 'GOOD' | 'FAIR' | 'POOR';
   callTelemetry: CallTelemetryMetrics | null;
   keyState: CallKeyExchangeState;
   sfuParticipants: ActiveCallParticipant[];
   audioDevices: MediaDeviceInfo[];
+  videoDevices: MediaDeviceInfo[];
   selectedSinkId: string;
+  selectedVideoDeviceId: string;
   callNotice: string | null;
   isCallMinimized: boolean;
   initiateAudioCall: (recipientId: string, conversationId?: string) => Promise<void>;
+  initiateVideoCall: (recipientId: string, conversationId?: string) => Promise<void>;
   initiateGroupAudioCall: (conversationId: string) => Promise<void>;
+  initiateGroupVideoCall: (conversationId: string) => Promise<void>;
   escalateCallToGroup: (inviteeUserIds: string[]) => Promise<void>;
   removeCallParticipant: (targetUserId: string) => Promise<void>;
   acceptCall: () => Promise<void>;
@@ -58,7 +76,10 @@ interface SocketContextType {
   minimizeCall: () => void;
   restoreCall: () => void;
   toggleMute: () => void;
+  toggleVideo: () => Promise<void>;
+  toggleScreenShare: () => Promise<void>;
   selectAudioOutput: (deviceId: string) => Promise<void>;
+  selectVideoInput: (deviceId: string) => Promise<void>;
   clearCallNotice: () => void;
 }
 
@@ -73,20 +94,40 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [activeCall, setActiveCall] = useState<CallRecord | null>(null);
   const [incomingCall, setIncomingCall] = useState<IncomingInvitePayload | null>(null);
   const [callMode, setCallMode] = useState<CallMode>(CallMode.P2P);
+  const [callType, setCallType] = useState<CallType>(CallType.AUDIO);
   const [isMuted, setIsMuted] = useState(false);
+  const [isVideoEnabled, setIsVideoEnabled] = useState(false);
+  const [isScreenSharing, setIsScreenSharing] = useState(false);
+  const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
+  const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
+  const [remoteScreenStreams, setRemoteScreenStreams] = useState<Record<string, MediaStream>>({});
+  const [remoteMediaState, setRemoteMediaState] = useState<
+    Record<string, { isMuted?: boolean; isVideoEnabled?: boolean; isScreenSharing?: boolean }>
+  >({});
   const [networkQuality, setNetworkQuality] = useState<'GOOD' | 'FAIR' | 'POOR'>('GOOD');
   const [callTelemetry, setCallTelemetry] = useState<CallTelemetryMetrics | null>(null);
   const [keyState, setKeyState] = useState<CallKeyExchangeState>('pending');
   const [lowDataMode, setLowDataMode] = useState(false);
   const [sfuParticipants, setSfuParticipants] = useState<ActiveCallParticipant[]>([]);
   const [audioDevices, setAudioDevices] = useState<MediaDeviceInfo[]>([]);
+  const [videoDevices, setVideoDevices] = useState<MediaDeviceInfo[]>([]);
   const [selectedSinkId, setSelectedSinkId] = useState<string>('default');
+  const [selectedVideoDeviceId, setSelectedVideoDeviceId] = useState<string>('');
   const [callNotice, setCallNotice] = useState<string | null>(null);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
 
   const socketRef = useRef<MessengerSocketManager | null>(null);
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
+  const screenStreamRef = useRef<MediaStream | null>(null);
+  const callTypeRef = useRef<CallType>(CallType.AUDIO);
+  callTypeRef.current = callType;
+  const isVideoEnabledRef = useRef(false);
+  isVideoEnabledRef.current = isVideoEnabled;
+  const isScreenSharingRef = useRef(false);
+  isScreenSharingRef.current = isScreenSharing;
+  const isMutedRef = useRef(false);
+  isMutedRef.current = isMuted;
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const meshPeersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
@@ -133,13 +174,15 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const showIncomingOsCallNotification = async (
     callId: string,
     callerName: string,
-    isGroupInvite = false
+    isGroupInvite = false,
+    incomingCallType: 'AUDIO' | 'VIDEO' = 'AUDIO'
   ) => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (window.Notification.permission !== 'granted') return;
+    const isVid = incomingCallType === 'VIDEO';
     const title = isGroupInvite
-      ? `Incoming Group Call • ${callerName}`
-      : `Incoming Voice Call • ${callerName}`;
+      ? `Incoming Group ${isVid ? 'Video' : 'Voice'} Call • ${callerName}`
+      : `Incoming ${isVid ? 'Video' : 'Voice'} Call • ${callerName}`;
     const body = 'Accept or Hang up directly from this notification';
     const tag = `call-${callId}`;
 
@@ -228,6 +271,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     try {
       const devs = await navigator.mediaDevices.enumerateDevices();
       setAudioDevices(devs.filter((d) => d.kind === 'audiooutput'));
+      const vids = devs.filter((d) => d.kind === 'videoinput');
+      setVideoDevices(vids);
+      if (!selectedVideoDeviceId && vids[0]?.deviceId) {
+        setSelectedVideoDeviceId(vids[0].deviceId);
+      }
     } catch {}
   };
 
@@ -244,6 +292,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localStreamRef.current.getTracks().forEach((t) => t.stop());
       localStreamRef.current = null;
     }
+    if (screenStreamRef.current) {
+      screenStreamRef.current.getTracks().forEach((t) => t.stop());
+      screenStreamRef.current = null;
+    }
+    setLocalVideoStream(null);
     if (remoteAudioRef.current) {
       remoteAudioRef.current.srcObject = null;
     }
@@ -275,11 +328,18 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     sfuAudioElementsRef.current.clear();
     setSfuParticipants([]);
+    setRemoteStreams({});
+    setRemoteScreenStreams({});
+    setRemoteMediaState({});
     setActiveCall(null);
     setIncomingCall(null);
     void closeIncomingOsCallNotification();
     setCallMode(CallMode.P2P);
+    setCallType(CallType.AUDIO);
     setIsMuted(false);
+    setIsVideoEnabled(false);
+    setIsScreenSharing(false);
+    setLocalVideoStream(null);
     setIsCallMinimized(false);
     setNetworkQuality('GOOD');
     setCallTelemetry(null);
@@ -289,6 +349,59 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     livekitKeyProviderRef.current = null;
     statsHistoryRef.current = [];
     callStartedAtRef.current = null;
+  };
+
+  const acquireLocalMedia = async (wantVideo: boolean, preferredCameraId?: string) => {
+    const audioConstraints = {
+      echoCancellation: true,
+      noiseSuppression: true,
+      autoGainControl: true,
+    };
+    const videoConstraints = wantVideo
+      ? {
+          ...(preferredCameraId ? { deviceId: { exact: preferredCameraId } } : { facingMode: 'user' }),
+          width: { ideal: lowDataModeRef.current ? 480 : 1280 },
+          height: { ideal: lowDataModeRef.current ? 360 : 720 },
+          frameRate: { ideal: lowDataModeRef.current ? 15 : 30 },
+        }
+      : false;
+
+    let stream: MediaStream | null = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: audioConstraints,
+        video: videoConstraints,
+      });
+    } catch (err) {
+      if (wantVideo) {
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: false,
+          });
+          setCallNotice('Camera unavailable or permission denied — joined with audio only.');
+        } catch (audioErr) {
+          throw audioErr;
+        }
+      } else {
+        throw err;
+      }
+    }
+
+    localStreamRef.current = stream;
+    stream.getAudioTracks().forEach((t) => {
+      t.enabled = !isMutedRef.current;
+    });
+    const vidTrack = stream.getVideoTracks()[0] || null;
+    if (vidTrack) {
+      setIsVideoEnabled(true);
+      setLocalVideoStream(new MediaStream([vidTrack]));
+    } else {
+      setIsVideoEnabled(false);
+      setLocalVideoStream(null);
+    }
+    void refreshAudioDevices();
+    return stream;
   };
 
   useEffect(() => {
@@ -366,22 +479,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const pc = new RTCPeerConnection({ iceServers });
     peerConnectionRef.current = pc;
 
+    const wantVideo = callTypeRef.current === CallType.VIDEO || isVideoEnabledRef.current;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-        video: false,
-      });
-      localStreamRef.current = stream;
+      const stream = await acquireLocalMedia(wantVideo, selectedVideoDeviceId || undefined);
       stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-      refreshAudioDevices();
     } catch (mediaErr: any) {
       setCallNotice('Microphone access unavailable; listen-only audio mode enabled.');
       try {
         pc.addTransceiver('audio', { direction: 'recvonly' });
+        if (wantVideo) {
+          pc.addTransceiver('video', { direction: 'recvonly' });
+        }
       } catch {}
       console.warn('Microphone capture warning:', mediaErr);
     }
@@ -400,6 +508,16 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (remoteAudioRef.current) {
         remoteAudioRef.current.srcObject = remoteStream;
         remoteAudioRef.current.play().catch(() => {});
+      }
+      if (event.track.kind === 'video' || remoteStream.getVideoTracks().length > 0) {
+        setRemoteStreams((prev) => ({
+          ...prev,
+          [targetUserId]: new MediaStream(remoteStream.getTracks()),
+        }));
+        setRemoteMediaState((prev) => ({
+          ...prev,
+          [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
+        }));
       }
       if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
       setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
@@ -472,20 +590,26 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const pc = new RTCPeerConnection({ iceServers });
     meshPeersRef.current.set(peerUserId, pc);
 
-    if (!localStreamRef.current && typeof navigator !== 'undefined' && navigator.mediaDevices?.getUserMedia) {
+    const wantVideo = callTypeRef.current === CallType.VIDEO || isVideoEnabledRef.current;
+    if (
+      !localStreamRef.current &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.mediaDevices?.getUserMedia === 'function'
+    ) {
       try {
-        localStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+        await acquireLocalMedia(wantVideo, selectedVideoDeviceId || undefined);
       } catch {}
     }
 
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => {
-        track.enabled = !isMuted;
+        if (track.kind === 'audio') track.enabled = !isMutedRef.current;
         pc.addTrack(track, localStreamRef.current!);
       });
     } else {
       try {
         pc.addTransceiver('audio', { direction: 'recvonly' });
+        if (wantVideo) pc.addTransceiver('video', { direction: 'recvonly' });
       } catch {}
     }
 
@@ -507,6 +631,16 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         document.body.appendChild(audio);
       }
       audio.play().catch(() => {});
+      if (event.track.kind === 'video' || remoteStream.getVideoTracks().length > 0) {
+        setRemoteStreams((prev) => ({
+          ...prev,
+          [peerUserId]: new MediaStream(remoteStream.getTracks()),
+        }));
+        setRemoteMediaState((prev) => ({
+          ...prev,
+          [peerUserId]: { ...prev[peerUserId], isVideoEnabled: true },
+        }));
+      }
       if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
       setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
     };
@@ -531,6 +665,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const tokenData: any = tokenRes.data;
+    if (tokenData.callType === CallType.VIDEO) {
+      setCallType(CallType.VIDEO);
+    }
+    const wantVideo =
+      tokenData.callType === CallType.VIDEO ||
+      callTypeRef.current === CallType.VIDEO ||
+      isVideoEnabledRef.current;
     const epoch: number = tokenData.keyEpoch || 1;
     const participantsList = Array.isArray(tokenData.participants) ? tokenData.participants : [];
     const participantIds = participantsList.map((p: any) => p.userId).filter(Boolean);
@@ -564,6 +705,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             name: p.user?.profile?.displayName || (p.userId === myId ? 'You' : 'Participant'),
             isMuted: false,
             isSpeaking: false,
+            isVideoEnabled: Boolean(p.isVideoEnabled),
           }))
         );
       }
@@ -594,8 +736,18 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const { token, livekitUrl, roomName } = tokenData;
 
     const roomOptions: any = {
-      adaptiveStream: false,
+      adaptiveStream: true,
       dynacast: true,
+      videoCaptureDefaults: {
+        resolution: lowDataModeRef.current ? VideoPresets.h360.resolution : VideoPresets.h720.resolution,
+      },
+      publishDefaults: {
+        simulcast: true,
+        videoEncoding: {
+          maxBitrate: lowDataModeRef.current ? 450_000 : 1_500_000,
+          maxFramerate: lowDataModeRef.current ? 15 : 30,
+        },
+      },
     };
 
     // Enable client-side SFU E2EE via WebRTC Encoded Transforms when supported by browser
@@ -617,21 +769,27 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const room = new Room(roomOptions);
     livekitRoomRef.current = room;
 
+    const normalizeIdentity = (identity: string) => identity.split(':')[0] || identity;
+
     const syncParticipants = () => {
       const list: ActiveCallParticipant[] = [
         {
-          userId: room.localParticipant.identity,
+          userId: normalizeIdentity(room.localParticipant.identity),
           name: room.localParticipant.name || 'You',
           isMuted: !room.localParticipant.isMicrophoneEnabled,
           isSpeaking: room.localParticipant.isSpeaking,
+          isVideoEnabled: room.localParticipant.isCameraEnabled,
+          isScreenSharing: room.localParticipant.isScreenShareEnabled,
         },
       ];
       room.remoteParticipants.forEach((p) => {
         list.push({
-          userId: p.identity,
+          userId: normalizeIdentity(p.identity),
           name: p.name || 'Participant',
           isMuted: !p.isMicrophoneEnabled,
           isSpeaking: p.isSpeaking,
+          isVideoEnabled: p.isCameraEnabled,
+          isScreenSharing: p.isScreenShareEnabled,
         });
       });
       setSfuParticipants(list);
@@ -639,32 +797,98 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     room
       .on(RoomEvent.ParticipantConnected, syncParticipants)
-      .on(RoomEvent.ParticipantDisconnected, syncParticipants)
+      .on(RoomEvent.ParticipantDisconnected, (p) => {
+        const uid = normalizeIdentity(p.identity);
+        setRemoteStreams((prev) => {
+          const next = { ...prev };
+          delete next[uid];
+          return next;
+        });
+        setRemoteScreenStreams((prev) => {
+          const next = { ...prev };
+          delete next[uid];
+          return next;
+        });
+        syncParticipants();
+      })
       .on(RoomEvent.ActiveSpeakersChanged, syncParticipants)
       .on(RoomEvent.TrackMuted, syncParticipants)
       .on(RoomEvent.TrackUnmuted, syncParticipants)
-      .on(RoomEvent.TrackSubscribed, (track, _pub, participant) => {
+      .on(RoomEvent.LocalTrackPublished, (pub) => {
+        if (pub.kind === Track.Kind.Video && pub.source === Track.Source.Camera && pub.track?.mediaStreamTrack) {
+          setIsVideoEnabled(true);
+          setLocalVideoStream(new MediaStream([pub.track.mediaStreamTrack]));
+        } else if (pub.source === Track.Source.ScreenShare) {
+          setIsScreenSharing(true);
+        }
+        syncParticipants();
+      })
+      .on(RoomEvent.LocalTrackUnpublished, (pub) => {
+        if (pub.kind === Track.Kind.Video && pub.source === Track.Source.Camera) {
+          setIsVideoEnabled(false);
+          setLocalVideoStream(null);
+        } else if (pub.source === Track.Source.ScreenShare) {
+          setIsScreenSharing(false);
+        }
+        syncParticipants();
+      })
+      .on(RoomEvent.TrackSubscribed, (track, pub, participant) => {
+        const uid = normalizeIdentity(participant.identity);
         if (track.kind === Track.Kind.Audio) {
           const el = track.attach();
           el.autoplay = true;
-          sfuAudioElementsRef.current.set(participant.identity, el);
+          sfuAudioElementsRef.current.set(uid, el);
           document.body.appendChild(el);
+        } else if (track.kind === Track.Kind.Video && track.mediaStreamTrack) {
+          const ms = new MediaStream([track.mediaStreamTrack]);
+          if (pub.source === Track.Source.ScreenShare) {
+            setRemoteScreenStreams((prev) => ({ ...prev, [uid]: ms }));
+          } else {
+            setRemoteStreams((prev) => ({ ...prev, [uid]: ms }));
+          }
         }
+        syncParticipants();
       })
-      .on(RoomEvent.TrackUnsubscribed, (track, _pub, participant) => {
+      .on(RoomEvent.TrackUnsubscribed, (track, pub, participant) => {
+        const uid = normalizeIdentity(participant.identity);
         track.detach();
-        const el = sfuAudioElementsRef.current.get(participant.identity);
-        if (el) {
-          el.remove();
-          sfuAudioElementsRef.current.delete(participant.identity);
+        if (track.kind === Track.Kind.Audio) {
+          const el = sfuAudioElementsRef.current.get(uid);
+          if (el) {
+            el.remove();
+            sfuAudioElementsRef.current.delete(uid);
+          }
+        } else if (track.kind === Track.Kind.Video) {
+          if (pub.source === Track.Source.ScreenShare) {
+            setRemoteScreenStreams((prev) => {
+              const next = { ...prev };
+              delete next[uid];
+              return next;
+            });
+          } else {
+            setRemoteStreams((prev) => {
+              const next = { ...prev };
+              delete next[uid];
+              return next;
+            });
+          }
         }
+        syncParticipants();
       })
       .on(RoomEvent.Disconnected, () => {
         cleanupCall();
       });
 
     await room.connect(livekitUrl, token);
-    await room.localParticipant.setMicrophoneEnabled(true);
+    await room.localParticipant.setMicrophoneEnabled(!isMutedRef.current);
+    if (wantVideo) {
+      try {
+        await room.localParticipant.setCameraEnabled(true);
+        setIsVideoEnabled(true);
+      } catch {
+        setCallNotice('Camera unavailable — joined group call with audio only.');
+      }
+    }
     setCallMode(CallMode.SFU_GROUP);
     setActiveCall((prev) =>
       prev
@@ -841,9 +1065,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (incomingCallRef.current?.callId === call.id) {
         return;
       }
+      const incomingType = call.callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
       setIncomingCall({
         callId: call.id,
         callSessionId: call.callSessionId || undefined,
+        callType: incomingType,
         inviterId: call.callerId,
         conversationId: call.conversationId || undefined,
         isGroupInvite: false,
@@ -852,7 +1078,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       void showIncomingOsCallNotification(
         call.id,
         call.caller?.profile?.displayName || 'Zookd Friend',
-        false
+        false,
+        incomingType
       );
       socketManager.emit(SOCKET_EVENTS.CALL_RINGING, {
         callId: call.id,
@@ -863,16 +1090,69 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Group SFU or escalated active-call invitation
     socketManager.on(SOCKET_EVENTS.CALL_PARTICIPANT_INVITED, (payload: any) => {
       if (activeCallRef.current) return;
+      const incomingType = payload.callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
       setIncomingCall({
         callId: payload.callId,
         callSessionId: payload.callSessionId,
         roomName: payload.roomName,
+        callType: incomingType,
         e2eeKeySalt: payload.e2eeKeySalt,
         inviterId: payload.inviterId,
         conversationId: payload.conversationId,
         isGroupInvite: true,
       });
-      void showIncomingOsCallNotification(payload.callId, 'Group Audio Call', true);
+      void showIncomingOsCallNotification(
+        payload.callId,
+        incomingType === CallType.VIDEO ? 'Group Video Call' : 'Group Audio Call',
+        true,
+        incomingType
+      );
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_MEDIA_STATE, (payload: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || (payload?.callId !== cur.id && payload?.callSessionId !== cur.id)) return;
+      if (!payload?.userId) return;
+      setRemoteMediaState((prev) => ({
+        ...prev,
+        [payload.userId]: {
+          ...prev[payload.userId],
+          ...(typeof payload.isMuted === 'boolean' ? { isMuted: payload.isMuted } : {}),
+          ...(typeof payload.isVideoEnabled === 'boolean'
+            ? { isVideoEnabled: payload.isVideoEnabled }
+            : {}),
+          ...(typeof payload.isScreenSharing === 'boolean'
+            ? { isScreenSharing: payload.isScreenSharing }
+            : {}),
+        },
+      }));
+      if (payload.callType === CallType.VIDEO) {
+        setCallType(CallType.VIDEO);
+      }
+      setSfuParticipants((prev) =>
+        prev.map((p) =>
+          p.userId === payload.userId
+            ? {
+                ...p,
+                ...(typeof payload.isMuted === 'boolean' ? { isMuted: payload.isMuted } : {}),
+                ...(typeof payload.isVideoEnabled === 'boolean'
+                  ? { isVideoEnabled: payload.isVideoEnabled }
+                  : {}),
+                ...(typeof payload.isScreenSharing === 'boolean'
+                  ? { isScreenSharing: payload.isScreenSharing }
+                  : {}),
+              }
+            : p
+        )
+      );
+    });
+
+    socketManager.on(SOCKET_EVENTS.CALL_UPGRADE_VIDEO, (payload: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || (payload?.callId !== cur.id && payload?.callSessionId !== cur.id)) return;
+      setCallType(CallType.VIDEO);
+      setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : null));
+      setCallNotice('Peer switched to video calling');
     });
 
     // Seamless transition from 1-on-1 P2P -> LiveKit SFU when another participant is added
@@ -1252,15 +1532,32 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => clearInterval(interval);
   }, [user?.id, pendingWebCallId, pendingWebCallStatus, callMode]);
 
-  const initiateAudioCall = async (recipientId: string, conversationId?: string) => {
+  const startCallWithType = async (
+    recipientId: string,
+    requestedType: CallType,
+    conversationId?: string
+  ) => {
     if (!socketRef.current) return;
     try {
+      callTypeRef.current = requestedType;
+      setCallType(requestedType);
       const clientRequestId = `web_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
-      const res = await api.initiateCall(recipientId, conversationId, clientRequestId);
+      const res = await api.initiateCall(
+        recipientId,
+        conversationId,
+        clientRequestId,
+        requestedType
+      );
       if (res.success && res.data) {
         setCallMode(CallMode.P2P);
-        setActiveCall(res.data);
+        setCallType(requestedType);
+        setActiveCall({ ...res.data, callType: requestedType });
         void prepareWebCallMediaKey(res.data.id, 1, [recipientId], true, 'P2P_INITIATE');
+
+        // Start local preview immediately for outgoing video calls
+        if (requestedType === CallType.VIDEO) {
+          void createPeerConnection(res.data.id, recipientId).catch(() => {});
+        }
 
         // 45s missed-call timeout
         missedTimerRef.current = setTimeout(() => {
@@ -1278,9 +1575,19 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   };
 
-  const initiateGroupAudioCall = async (conversationId: string) => {
+  const initiateAudioCall = async (recipientId: string, conversationId?: string) => {
+    await startCallWithType(recipientId, CallType.AUDIO, conversationId);
+  };
+
+  const initiateVideoCall = async (recipientId: string, conversationId?: string) => {
+    await startCallWithType(recipientId, CallType.VIDEO, conversationId);
+  };
+
+  const startGroupCallWithType = async (conversationId: string, requestedType: CallType) => {
     try {
-      const res = await api.initiateGroupCall(conversationId);
+      callTypeRef.current = requestedType;
+      setCallType(requestedType);
+      const res = await api.initiateGroupCall(conversationId, requestedType);
       if (res.success && res.data) {
         const sessionId = res.data.callSession.id;
         const participantIds = (res.data.callSession?.participants || [])
@@ -1294,6 +1601,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           conversationId,
           callSessionId: sessionId,
           mode: CallMode.SFU_GROUP,
+          callType: requestedType,
           roomName: res.data.roomName,
           status: CallStatus.CONNECTING,
           createdAt: new Date().toISOString(),
@@ -1302,9 +1610,17 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await connectToLiveKitRoom(sessionId);
       }
     } catch (err: any) {
-      setCallNotice(err.message || 'Failed to start SFU group call');
+      setCallNotice(err.message || 'Failed to start group call');
       cleanupCall();
     }
+  };
+
+  const initiateGroupAudioCall = async (conversationId: string) => {
+    await startGroupCallWithType(conversationId, CallType.AUDIO);
+  };
+
+  const initiateGroupVideoCall = async (conversationId: string) => {
+    await startGroupCallWithType(conversationId, CallType.VIDEO);
   };
 
   const escalateCallToGroup = async (inviteeUserIds: string[]) => {
@@ -1366,6 +1682,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!invite) return;
     setIncomingCall(null);
 
+    const resolvedType =
+      invite.callType === CallType.VIDEO || invite.callRecord?.callType === CallType.VIDEO
+        ? CallType.VIDEO
+        : CallType.AUDIO;
+    callTypeRef.current = resolvedType;
+    setCallType(resolvedType);
+
     if (invite.isGroupInvite) {
       try {
         setCallMode(CallMode.SFU_GROUP);
@@ -1376,6 +1699,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           conversationId: invite.conversationId,
           callSessionId: invite.callSessionId,
           mode: CallMode.SFU_GROUP,
+          callType: resolvedType,
           roomName: invite.roomName,
           status: CallStatus.CONNECTING,
           createdAt: new Date().toISOString(),
@@ -1397,10 +1721,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       conversationId: invite.conversationId || null,
       callSessionId: invite.callSessionId || null,
       mode: CallMode.P2P,
+      callType: resolvedType,
       status: CallStatus.CONNECTING,
       createdAt: new Date().toISOString(),
     };
-    const nextActive: CallRecord = { ...record, status: CallStatus.CONNECTING };
+    const nextActive: CallRecord = { ...record, callType: resolvedType, status: CallStatus.CONNECTING };
     setCallMode(CallMode.P2P);
     activeCallRef.current = nextActive;
     setActiveCall(nextActive);
@@ -1481,6 +1806,47 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     cleanupCall();
   };
 
+  const broadcastMediaState = (patch: {
+    isMuted?: boolean;
+    isVideoEnabled?: boolean;
+    isScreenSharing?: boolean;
+    callType?: 'AUDIO' | 'VIDEO';
+  }) => {
+    const cur = activeCallRef.current;
+    if (!cur || !socketRef.current) return;
+    const targetUserId = cur.callerId === user?.id ? cur.recipientId : cur.callerId;
+    socketRef.current.sendCallMediaState(cur.id, {
+      ...(callMode === CallMode.P2P && targetUserId ? { targetUserId } : {}),
+      ...(cur.callSessionId ? { callSessionId: cur.callSessionId } : {}),
+      ...patch,
+    });
+  };
+
+  const replaceOutboundVideoTrack = async (nextTrack: MediaStreamTrack | null) => {
+    const cur = activeCallRef.current;
+    const pcs: Array<{ peerId: string; pc: RTCPeerConnection }> = [];
+    if (peerConnectionRef.current && cur) {
+      const peerId = cur.callerId === user?.id ? cur.recipientId : cur.callerId;
+      if (peerId) pcs.push({ peerId, pc: peerConnectionRef.current });
+    }
+    meshPeersRef.current.forEach((pc, peerId) => pcs.push({ peerId, pc }));
+
+    for (const { peerId, pc } of pcs) {
+      const videoSender = pc.getSenders().find((s) => s.track?.kind === 'video' || (!s.track && pc.getTransceivers().some((t) => t.sender === s && t.receiver?.track?.kind === 'video')));
+      if (videoSender) {
+        await videoSender.replaceTrack(nextTrack).catch(() => {});
+      } else if (nextTrack) {
+        const stream = localStreamRef.current || new MediaStream([nextTrack]);
+        pc.addTrack(nextTrack, stream);
+        try {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          if (cur) socketRef.current?.sendCallOffer(cur.id, peerId, offer);
+        } catch {}
+      }
+    }
+  };
+
   const toggleMute = () => {
     const next = !isMuted;
     setIsMuted(next);
@@ -1496,6 +1862,168 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const targetUserId = activeCall.callerId === user?.id ? activeCall.recipientId : activeCall.callerId;
       if (targetUserId) socketRef.current.toggleMute(activeCall.id, targetUserId, next);
     }
+    broadcastMediaState({ isMuted: next });
+  };
+
+  const toggleVideo = async () => {
+    const cur = activeCallRef.current;
+    if (!cur) return;
+    const next = !isVideoEnabledRef.current;
+
+    if (livekitRoomRef.current) {
+      try {
+        await livekitRoomRef.current.localParticipant.setCameraEnabled(next);
+        setIsVideoEnabled(next);
+        if (next && callTypeRef.current !== CallType.VIDEO) {
+          setCallType(CallType.VIDEO);
+          void api.upgradeCallToVideo(cur.id).catch(() => {});
+        }
+        broadcastMediaState({
+          isVideoEnabled: next,
+          ...(next ? { callType: CallType.VIDEO } : {}),
+        });
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Unable to access camera');
+      }
+      return;
+    }
+
+    if (!next) {
+      if (localStreamRef.current) {
+        localStreamRef.current.getVideoTracks().forEach((t) => {
+          t.stop();
+          localStreamRef.current?.removeTrack(t);
+        });
+      }
+      await replaceOutboundVideoTrack(null);
+      setIsVideoEnabled(false);
+      setLocalVideoStream(null);
+      broadcastMediaState({ isVideoEnabled: false });
+      return;
+    }
+
+    try {
+      const camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          ...(selectedVideoDeviceId
+            ? { deviceId: { exact: selectedVideoDeviceId } }
+            : { facingMode: 'user' }),
+          width: { ideal: lowDataModeRef.current ? 480 : 1280 },
+          height: { ideal: lowDataModeRef.current ? 360 : 720 },
+        },
+        audio: false,
+      });
+      const vidTrack = camStream.getVideoTracks()[0];
+      if (!vidTrack) throw new Error('No camera track returned');
+      if (!localStreamRef.current) {
+        localStreamRef.current = new MediaStream([vidTrack]);
+      } else {
+        localStreamRef.current.getVideoTracks().forEach((t) => t.stop());
+        localStreamRef.current.addTrack(vidTrack);
+      }
+      setLocalVideoStream(new MediaStream([vidTrack]));
+      setIsVideoEnabled(true);
+      if (callTypeRef.current !== CallType.VIDEO) {
+        callTypeRef.current = CallType.VIDEO;
+        setCallType(CallType.VIDEO);
+        setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : null));
+        void api.upgradeCallToVideo(cur.id).catch(() => {});
+      }
+      await replaceOutboundVideoTrack(vidTrack);
+      broadcastMediaState({ isVideoEnabled: true, callType: CallType.VIDEO });
+      void refreshAudioDevices();
+    } catch (err: any) {
+      setCallNotice(err?.message || 'Unable to enable camera');
+    }
+  };
+
+  const toggleScreenShare = async () => {
+    const cur = activeCallRef.current;
+    if (!cur) return;
+    const next = !isScreenSharingRef.current;
+
+    if (livekitRoomRef.current) {
+      try {
+        await livekitRoomRef.current.localParticipant.setScreenShareEnabled(next);
+        setIsScreenSharing(next);
+        if (next && callTypeRef.current !== CallType.VIDEO) {
+          setCallType(CallType.VIDEO);
+          void api.upgradeCallToVideo(cur.id).catch(() => {});
+        }
+        broadcastMediaState({
+          isScreenSharing: next,
+          ...(next ? { callType: CallType.VIDEO } : {}),
+        });
+      } catch (err: any) {
+        setCallNotice(err?.message || 'Screen sharing canceled or unavailable');
+      }
+      return;
+    }
+
+    if (!next) {
+      if (screenStreamRef.current) {
+        screenStreamRef.current.getTracks().forEach((t) => t.stop());
+        screenStreamRef.current = null;
+      }
+      const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
+      await replaceOutboundVideoTrack(camTrack);
+      setIsScreenSharing(false);
+      setLocalVideoStream(camTrack ? new MediaStream([camTrack]) : null);
+      broadcastMediaState({ isScreenSharing: false });
+      return;
+    }
+
+    try {
+      const displayStream = await navigator.mediaDevices.getDisplayMedia({
+        video: true,
+        audio: false,
+      });
+      const screenTrack = displayStream.getVideoTracks()[0];
+      if (!screenTrack) return;
+      screenStreamRef.current = displayStream;
+      setIsScreenSharing(true);
+      setLocalVideoStream(new MediaStream([screenTrack]));
+      if (callTypeRef.current !== CallType.VIDEO) {
+        callTypeRef.current = CallType.VIDEO;
+        setCallType(CallType.VIDEO);
+        setActiveCall((prev) => (prev ? { ...prev, callType: CallType.VIDEO } : null));
+        void api.upgradeCallToVideo(cur.id).catch(() => {});
+      }
+      await replaceOutboundVideoTrack(screenTrack);
+      broadcastMediaState({ isScreenSharing: true, isVideoEnabled: true, callType: CallType.VIDEO });
+
+      screenTrack.onended = () => {
+        screenStreamRef.current = null;
+        setIsScreenSharing(false);
+        const camTrack = localStreamRef.current?.getVideoTracks()[0] || null;
+        void replaceOutboundVideoTrack(camTrack);
+        setLocalVideoStream(camTrack ? new MediaStream([camTrack]) : null);
+        broadcastMediaState({ isScreenSharing: false });
+      };
+    } catch (err: any) {
+      setCallNotice(err?.message || 'Screen sharing canceled or unavailable');
+    }
+  };
+
+  const selectVideoInput = async (deviceId: string) => {
+    setSelectedVideoDeviceId(deviceId);
+    if (!activeCallRef.current || !isVideoEnabledRef.current) return;
+    if (livekitRoomRef.current) {
+      await livekitRoomRef.current.switchActiveDevice('videoinput', deviceId).catch(() => {});
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { deviceId: { exact: deviceId } },
+        audio: false,
+      });
+      const vidTrack = stream.getVideoTracks()[0];
+      if (!vidTrack) return;
+      localStreamRef.current?.getVideoTracks().forEach((t) => t.stop());
+      localStreamRef.current?.addTrack(vidTrack);
+      setLocalVideoStream(new MediaStream([vidTrack]));
+      await replaceOutboundVideoTrack(vidTrack);
+    } catch {}
   };
 
   const selectAudioOutput = async (deviceId: string) => {
@@ -1518,17 +2046,28 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeCall,
       incomingCall,
       callMode,
+      callType,
       isMuted,
+      isVideoEnabled,
+      isScreenSharing,
+      localVideoStream,
+      remoteStreams,
+      remoteScreenStreams,
+      remoteMediaState,
       networkQuality,
       callTelemetry,
       keyState,
       sfuParticipants,
       audioDevices,
+      videoDevices,
       selectedSinkId,
+      selectedVideoDeviceId,
       callNotice,
       isCallMinimized,
       initiateAudioCall,
+      initiateVideoCall,
       initiateGroupAudioCall,
+      initiateGroupVideoCall,
       escalateCallToGroup,
       removeCallParticipant,
       acceptCall,
@@ -1537,7 +2076,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       minimizeCall: () => setIsCallMinimized(true),
       restoreCall: () => setIsCallMinimized(false),
       toggleMute,
+      toggleVideo,
+      toggleScreenShare,
       selectAudioOutput,
+      selectVideoInput,
       clearCallNotice: () => setCallNotice(null),
     }),
     [
@@ -1546,11 +2088,22 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeCall,
       incomingCall,
       callMode,
+      callType,
       isMuted,
+      isVideoEnabled,
+      isScreenSharing,
+      localVideoStream,
+      remoteStreams,
+      remoteScreenStreams,
+      remoteMediaState,
       networkQuality,
+      callTelemetry,
+      keyState,
       sfuParticipants,
       audioDevices,
+      videoDevices,
       selectedSinkId,
+      selectedVideoDeviceId,
       callNotice,
       isCallMinimized,
     ]

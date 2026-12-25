@@ -285,6 +285,8 @@ export interface CallParticipantInfo {
   role?: string;
   status: string;
   isMuted: boolean;
+  isVideoEnabled?: boolean;
+  isScreenSharing?: boolean;
   joinedAt?: string | null;
   leftAt?: string | null;
   user?: {
@@ -296,6 +298,7 @@ export interface CallParticipantInfo {
 export interface CallSessionInfo {
   id: string;
   mode: CallMode;
+  callType?: 'AUDIO' | 'VIDEO';
   status: CallStatus;
   roomName?: string | null;
   initiatorId: string;
@@ -317,6 +320,7 @@ export interface CallRecord {
   clientRequestId?: string | null;
   acceptedDeviceId?: string | null;
   mode?: CallMode;
+  callType?: 'AUDIO' | 'VIDEO';
   roomName?: string | null;
   keyEpoch?: number;
   expiresAt?: string | null;

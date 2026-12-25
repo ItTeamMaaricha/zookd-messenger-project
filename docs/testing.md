@@ -14,7 +14,7 @@
 
 ## Running Verification Commands
 - **Build shared & API SDK**: `pnpm --filter @messenger/shared build` & `pnpm --filter @messenger/api-client build`
-- **Backend Vitest** (with Postgres `5433` or Neon `DATABASE_URL`): `pnpm test` (15 files, 76 tests, including `calling-spec-compliance.test.ts` covering per-call E2EE media key domain separation, idempotent `clientRequestId`, `CallSetting` enforcement, atomic `acceptedDeviceId` accept, participant removal key rotation, and ringing call expiry)
+- **Backend Vitest** (with Postgres `5433` or Neon `DATABASE_URL`): `pnpm test` (15 files, 78 tests, including `calling-spec-compliance.test.ts` covering per-call E2EE media key domain separation, idempotent `clientRequestId`, `CallSetting` enforcement, atomic `acceptedDeviceId` accept, participant removal key rotation, ringing call expiry, and audio/video conferencing upgrades)
 - **Backend & Mobile Typecheck**: `pnpm typecheck` & `pnpm --filter @messenger/mobile exec tsc --noEmit`
 - **Web Production Build**: `cd apps/web && npm run build`
 - **Admin Next.js Build**: `cd apps/admin && npx tsc --noEmit && npm run build`

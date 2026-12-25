@@ -11,6 +11,9 @@ import {
   ActivityIndicator,
   BackHandler,
   Image,
+  NativeModules,
+  Platform,
+  ScrollView,
 } from 'react-native';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -25,11 +28,106 @@ import {
   ShieldCheck,
   X,
   ChevronDown,
+  Video,
+  VideoOff,
+  RefreshCw,
 } from 'lucide-react-native';
 import { apiClient, RESOLVED_API_URL } from '../../lib/app-services';
-import { CallMode, Friendship, ThemePalette } from '@messenger/shared';
+import { CallMode, CallType, Friendship, ThemePalette } from '@messenger/shared';
 import { useMobileTheme } from '../../lib/theme';
 import { useMobileCall } from '../../lib/call-manager';
+
+const getNativeRtcView = () => {
+  if (Platform.OS === 'web') return null;
+  if (!NativeModules?.LKRNWebRTCModule && !NativeModules?.WebRTCModule) return null;
+  try {
+    return require('@livekit/react-native-webrtc').RTCView;
+  } catch {
+    return null;
+  }
+};
+
+const getNativeLkVideoView = () => {
+  if (Platform.OS === 'web') return null;
+  if (!NativeModules?.LKRNWebRTCModule && !NativeModules?.WebRTCModule) return null;
+  try {
+    return require('@livekit/react-native').VideoView;
+  } catch {
+    return null;
+  }
+};
+
+const MobileVideoSurface: React.FC<{
+  stream?: MediaStream | null;
+  lkTrack?: any;
+  mirror?: boolean;
+  zOrder?: number;
+  style?: any;
+}> = ({ stream, lkTrack, mirror = false, zOrder = 0, style }) => {
+  const webVideoRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !webVideoRef.current) return;
+    if (stream) {
+      webVideoRef.current.srcObject = stream;
+      webVideoRef.current.play?.().catch?.(() => {});
+    } else if (lkTrack?.attach) {
+      lkTrack.attach(webVideoRef.current);
+      return () => {
+        lkTrack.detach?.(webVideoRef.current);
+      };
+    }
+  }, [stream, lkTrack]);
+
+  if (Platform.OS === 'web') {
+    const VideoTag: any = 'video';
+    return (
+      <VideoTag
+        ref={webVideoRef}
+        autoPlay
+        playsInline
+        muted
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          transform: mirror ? 'scaleX(-1)' : undefined,
+          ...(style || {}),
+        }}
+      />
+    );
+  }
+
+  const NativeLkVideoView = lkTrack ? getNativeLkVideoView() : null;
+  if (NativeLkVideoView && lkTrack) {
+    return (
+      <NativeLkVideoView
+        videoTrack={lkTrack}
+        objectFit="cover"
+        mirror={mirror}
+        zOrder={zOrder}
+        style={[{ width: '100%', height: '100%' }, style]}
+      />
+    );
+  }
+
+  const NativeRtcView = stream ? getNativeRtcView() : null;
+  const streamUrl =
+    stream && typeof (stream as any).toURL === 'function' ? (stream as any).toURL() : undefined;
+  if (NativeRtcView && streamUrl) {
+    return (
+      <NativeRtcView
+        streamURL={streamUrl}
+        objectFit="cover"
+        mirror={mirror}
+        zOrder={zOrder}
+        style={[{ width: '100%', height: '100%' }, style]}
+      />
+    );
+  }
+
+  return null;
+};
 
 function resolveAvatar(avatarUrl?: string | null): string | null {
   if (!avatarUrl) return null;
@@ -46,6 +144,7 @@ export default function CallScreen() {
     avatarUrl,
     conversationId,
     isGroup,
+    callType: callTypeParam,
     direction,
     e2eeKeySalt,
     callSessionId,
@@ -58,6 +157,7 @@ export default function CallScreen() {
       avatarUrl?: string;
       conversationId?: string;
       isGroup?: string;
+      callType?: string;
       direction?: string;
       e2eeKeySalt?: string;
       callSessionId?: string;
@@ -70,12 +170,31 @@ export default function CallScreen() {
   const { palette } = useMobileTheme();
   const styles = useMemo(() => createStyles(palette), [palette]);
 
+  useEffect(() => {
+    try {
+      const keepAwake = require('expo-keep-awake');
+      void keepAwake?.activateKeepAwakeAsync?.('zookd-call');
+      return () => {
+        void keepAwake?.deactivateKeepAwake?.('zookd-call');
+      };
+    } catch {
+      return undefined;
+    }
+  }, []);
+
   const {
     activeCall,
     isMinimized,
     muted,
     peerMuted,
     speaker,
+    isVideoEnabled,
+    isCameraFront,
+    localVideoStream,
+    remoteVideoStreams,
+    sfuVideoTracks,
+    localSfuVideoTrack,
+    remoteMediaState,
     audioRoute,
     availableAudioRoutes,
     keyState,
@@ -90,6 +209,8 @@ export default function CallScreen() {
     minimizeCall,
     endCall,
     toggleMute,
+    toggleVideo,
+    flipCamera,
     toggleSpeaker,
     selectAudioRoute,
     escalateToGroup,
@@ -155,13 +276,14 @@ export default function CallScreen() {
       callId: id,
       callSessionId: callSessionId || id,
       callerId: recipientId || '',
-      callerName: name || (isGroup === 'true' ? 'Group Audio Call' : 'Friend'),
+      callerName: name || (isGroup === 'true' ? 'Group Call' : 'Friend'),
       callerAvatarUrl: avatarUrl || null,
       conversationId: conversationId || null,
       isGroupInvite: isGroup === 'true',
+      callType: (callTypeParam === 'VIDEO' ? 'VIDEO' : 'AUDIO') as 'AUDIO' | 'VIDEO',
       e2eeKeySalt: e2eeKeySalt || undefined,
     }),
-    [id, callSessionId, recipientId, name, avatarUrl, conversationId, isGroup, e2eeKeySalt]
+    [id, callSessionId, recipientId, name, avatarUrl, conversationId, isGroup, callTypeParam, e2eeKeySalt]
   );
   const incomingRinging =
     direction === 'incoming' &&
@@ -180,6 +302,7 @@ export default function CallScreen() {
       avatarUrl: avatarUrl || null,
       conversationId: conversationId || null,
       isGroup: isGroup === 'true',
+      callType: callTypeParam === 'VIDEO' ? CallType.VIDEO : CallType.AUDIO,
       direction: 'incoming',
       e2eeKeySalt: e2eeKeySalt || null,
     });
@@ -191,6 +314,7 @@ export default function CallScreen() {
     avatarUrl,
     conversationId,
     isGroup,
+    callTypeParam,
     e2eeKeySalt,
     ensureCallFromScreen,
   ]);
@@ -243,6 +367,7 @@ export default function CallScreen() {
       avatarUrl: avatarUrl || null,
       conversationId: conversationId || null,
       isGroup: isGroup === 'true',
+      callType: callTypeParam === 'VIDEO' ? CallType.VIDEO : CallType.AUDIO,
       direction: direction === 'incoming' ? 'incoming' : 'outgoing',
       e2eeKeySalt: e2eeKeySalt || null,
     });
@@ -255,6 +380,7 @@ export default function CallScreen() {
     avatarUrl,
     conversationId,
     isGroup,
+    callTypeParam,
     direction,
     e2eeKeySalt,
     activeCall?.callId,
@@ -369,6 +495,18 @@ export default function CallScreen() {
   });
 
   const activeNotice = localNotice || callNotice;
+  const isIncomingVideo = incomingInvite.callType === 'VIDEO';
+  const hasRemoteVideo =
+    Object.keys(sfuVideoTracks).length > 0 ||
+    Object.values(remoteVideoStreams).some((s) => s.getVideoTracks().length > 0);
+  const isVideoExperience =
+    currentCall?.callType === CallType.VIDEO ||
+    callTypeParam === 'VIDEO' ||
+    isVideoEnabled ||
+    hasRemoteVideo ||
+    Boolean(localSfuVideoTrack);
+  const peerUserId = currentCall?.recipientId || recipientId || '';
+  const peerRemoteStream = peerUserId ? remoteVideoStreams[peerUserId] : undefined;
 
   if (incomingRinging) {
     return (
@@ -393,7 +531,11 @@ export default function CallScreen() {
             )}
           </View>
           <Text style={styles.callingText}>{displayName}</Text>
-          <Text style={styles.statusText}>Incoming audio call</Text>
+          <Text style={styles.statusText}>
+            {incomingInvite.isGroupInvite
+              ? `Incoming group ${isIncomingVideo ? 'video' : 'audio'} call`
+              : `Incoming ${isIncomingVideo ? 'video' : 'audio'} call`}
+          </Text>
           {activeNotice ? <Text style={styles.subText}>{activeNotice}</Text> : null}
         </View>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 48 }}>
@@ -412,7 +554,7 @@ export default function CallScreen() {
             accessibilityRole="button"
             accessibilityLabel="Answer incoming call"
           >
-            <Phone color="#ffffff" size={24} />
+            {isIncomingVideo ? <Video color="#ffffff" size={24} /> : <Phone color="#ffffff" size={24} />}
             <Text style={styles.endLabel}>Answer</Text>
           </TouchableOpacity>
         </View>
@@ -421,8 +563,14 @@ export default function CallScreen() {
   }
 
   return (
-    <View style={[styles.container, { paddingTop: Math.max(insets.top + 12, 48), paddingBottom: Math.max(insets.bottom + 24, 48) }]}>
-      <View style={styles.headerBar}>
+    <View
+      style={[
+        styles.container,
+        isVideoExperience && { backgroundColor: '#0b141a', paddingHorizontal: 10 },
+        { paddingTop: Math.max(insets.top + 12, 48), paddingBottom: Math.max(insets.bottom + 20, 40) },
+      ]}
+    >
+      <View style={[styles.headerBar, { zIndex: 10 }]}>
         <TouchableOpacity
           onPress={handleMinimize}
           style={styles.minimizeBtn}
@@ -441,10 +589,14 @@ export default function CallScreen() {
             {keyState === 'failed'
               ? 'Key Error'
               : callMode === CallMode.SFU_GROUP
-                ? 'SFU E2EE'
-                : keyState === 'ready'
-                  ? 'E2EE Verified'
-                  : 'Securing Audio...'}
+                ? isVideoExperience
+                  ? 'SFU Video'
+                  : 'SFU E2EE'
+                : isVideoExperience
+                  ? 'E2EE Video'
+                  : keyState === 'ready'
+                    ? 'E2EE Verified'
+                    : 'Securing Audio...'}
           </Text>
         </View>
 
@@ -491,81 +643,234 @@ export default function CallScreen() {
         </View>
       )}
 
-      <View style={styles.topInfo}>
-        <View style={styles.avatarContainer}>
-          {callMode === CallMode.SFU_GROUP ? (
-            <Users color="#ffffff" size={42} />
-          ) : resolvedAvatar ? (
-            <Image source={{ uri: resolvedAvatar }} style={styles.avatarImage} />
+      {isVideoExperience ? (
+        <View style={styles.videoStage}>
+          {callMode === CallMode.P2P ? (
+            <View style={styles.p2pVideoWrap}>
+              {peerRemoteStream && peerRemoteStream.getVideoTracks().length > 0 ? (
+                <MobileVideoSurface
+                  stream={peerRemoteStream}
+                  zOrder={0}
+                  style={StyleSheet.absoluteFillObject}
+                />
+              ) : (
+                <View style={styles.videoPlaceholder}>
+                  <View style={styles.avatarContainer}>
+                    {resolvedAvatar ? (
+                      <Image source={{ uri: resolvedAvatar }} style={styles.avatarImage} />
+                    ) : (
+                      <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
+                    )}
+                  </View>
+                  <Text style={styles.callingText}>{displayName}</Text>
+                  <Text style={styles.statusText}>
+                    {isConnected ? `${callStateLabel} • ${formatDuration(callDuration)}` : callStateLabel}
+                  </Text>
+                  <Text style={styles.subText}>
+                    {remoteMediaState[peerUserId]?.isVideoEnabled === false
+                      ? 'Camera is off'
+                      : peerMuted
+                        ? 'Peer microphone muted'
+                        : 'Connecting video stream...'}
+                  </Text>
+                </View>
+              )}
+
+              <View style={styles.videoTopBadge}>
+                <Text style={styles.videoBadgeText} numberOfLines={1}>
+                  {displayName} • {isConnected ? formatDuration(callDuration) : callStateLabel}
+                </Text>
+              </View>
+
+              {(isVideoEnabled && (localVideoStream || localSfuVideoTrack)) ? (
+                <View style={styles.localPipBox}>
+                  <MobileVideoSurface
+                    stream={localVideoStream}
+                    lkTrack={localSfuVideoTrack}
+                    mirror={isCameraFront}
+                    zOrder={1}
+                    style={{ width: '100%', height: '100%' }}
+                  />
+                </View>
+              ) : null}
+            </View>
           ) : (
-            <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
+            <ScrollView
+              style={{ flex: 1, width: '100%' }}
+              contentContainerStyle={styles.videoGrid}
+            >
+              {(sfuParticipants.length > 0
+                ? sfuParticipants
+                : [
+                    {
+                      userId: 'local',
+                      name: 'You',
+                      isMuted: muted,
+                      isSpeaking: false,
+                      isVideoEnabled,
+                    },
+                  ]
+              ).map((p) => {
+                const isLocalTile =
+                  p.userId === 'local' ||
+                  (currentCall?.callerId === p.userId && currentCall?.direction === 'outgoing') ||
+                  p.name === 'You';
+                const lkTrack = isLocalTile ? localSfuVideoTrack : sfuVideoTracks[p.userId];
+                const meshStream = isLocalTile ? localVideoStream : remoteVideoStreams[p.userId];
+                const hasVideo = Boolean(
+                  lkTrack || (meshStream && meshStream.getVideoTracks().length > 0)
+                );
+                const canRemove =
+                  currentCall?.direction === 'outgoing' &&
+                  p.userId !== currentCall?.callerId &&
+                  !isLocalTile;
+
+                return (
+                  <View
+                    key={p.userId}
+                    style={[styles.videoTile, p.isSpeaking && styles.videoTileSpeaking]}
+                  >
+                    {hasVideo ? (
+                      <MobileVideoSurface
+                        stream={meshStream}
+                        lkTrack={lkTrack}
+                        mirror={isLocalTile && isCameraFront}
+                        zOrder={0}
+                        style={StyleSheet.absoluteFillObject}
+                      />
+                    ) : (
+                      <View style={styles.videoTileAvatar}>
+                        <View style={styles.tileInitialCircle}>
+                          <Text style={styles.tileInitialText}>
+                            {p.name[0]?.toUpperCase() || 'U'}
+                          </Text>
+                        </View>
+                      </View>
+                    )}
+
+                    <View style={styles.videoTileFooter}>
+                      <Text style={styles.videoTileName} numberOfLines={1}>
+                        {p.name}
+                        {p.isMuted ? ' (Muted)' : ''}
+                      </Text>
+                      {canRemove && (
+                        <TouchableOpacity
+                          onPress={() =>
+                            void removeParticipant(p.userId).catch((err: any) =>
+                              setLocalNotice(err?.message || 'Unable to remove participant')
+                            )
+                          }
+                          accessibilityLabel={`Remove ${p.name}`}
+                        >
+                          <X color="#ef4444" size={14} />
+                        </TouchableOpacity>
+                      )}
+                    </View>
+                  </View>
+                );
+              })}
+            </ScrollView>
           )}
         </View>
-
-        <Text style={styles.callingText}>
-          {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0
-            ? `${displayName} (${sfuParticipants.length})`
-            : displayName}
-        </Text>
-        <Text style={styles.statusText}>
-          {isConnected ? `${callStateLabel} • ${formatDuration(callDuration)}` : callStateLabel}
-        </Text>
-        <Text style={styles.subText}>
-          {peerMuted
-            ? 'Peer microphone muted'
-            : callMode === CallMode.SFU_GROUP
-              ? 'LiveKit SFU encrypted group audio'
-              : 'Zookd Messenger WebRTC audio'}
-        </Text>
-
-        {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
-          <View style={styles.participantsWrap}>
-            {sfuParticipants.map((p) => {
-              const canRemove =
-                currentCall?.direction === 'outgoing' &&
-                p.userId !== currentCall?.callerId &&
-                p.name !== 'You';
-              return (
-                <View
-                  key={p.userId}
-                  style={[styles.participantChip, p.isSpeaking && styles.participantChipSpeaking]}
-                >
-                  <Text style={styles.participantChipText} numberOfLines={1}>
-                    {p.name}
-                    {p.isMuted ? ' (Muted)' : ''}
-                  </Text>
-                  {canRemove && (
-                    <TouchableOpacity
-                      onPress={() =>
-                        void removeParticipant(p.userId).catch((err: any) =>
-                          setLocalNotice(err?.message || 'Unable to remove participant')
-                        )
-                      }
-                      style={{ marginLeft: 6 }}
-                      accessibilityLabel={`Remove ${p.name}`}
-                    >
-                      <X color="#ef4444" size={14} />
-                    </TouchableOpacity>
-                  )}
-                </View>
-              );
-            })}
+      ) : (
+        <View style={styles.topInfo}>
+          <View style={styles.avatarContainer}>
+            {callMode === CallMode.SFU_GROUP ? (
+              <Users color="#ffffff" size={42} />
+            ) : resolvedAvatar ? (
+              <Image source={{ uri: resolvedAvatar }} style={styles.avatarImage} />
+            ) : (
+              <Text style={styles.avatarText}>{displayName[0]?.toUpperCase() || 'U'}</Text>
+            )}
           </View>
-        )}
-      </View>
 
-      <View style={styles.actions}>
+          <Text style={styles.callingText}>
+            {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0
+              ? `${displayName} (${sfuParticipants.length})`
+              : displayName}
+          </Text>
+          <Text style={styles.statusText}>
+            {isConnected ? `${callStateLabel} • ${formatDuration(callDuration)}` : callStateLabel}
+          </Text>
+          <Text style={styles.subText}>
+            {peerMuted
+              ? 'Peer microphone muted'
+              : callMode === CallMode.SFU_GROUP
+                ? 'LiveKit SFU encrypted group audio'
+                : 'Zookd Messenger WebRTC audio'}
+          </Text>
+
+          {callMode === CallMode.SFU_GROUP && sfuParticipants.length > 0 && (
+            <View style={styles.participantsWrap}>
+              {sfuParticipants.map((p) => {
+                const canRemove =
+                  currentCall?.direction === 'outgoing' &&
+                  p.userId !== currentCall?.callerId &&
+                  p.name !== 'You';
+                return (
+                  <View
+                    key={p.userId}
+                    style={[styles.participantChip, p.isSpeaking && styles.participantChipSpeaking]}
+                  >
+                    <Text style={styles.participantChipText} numberOfLines={1}>
+                      {p.name}
+                      {p.isMuted ? ' (Muted)' : ''}
+                    </Text>
+                    {canRemove && (
+                      <TouchableOpacity
+                        onPress={() =>
+                          void removeParticipant(p.userId).catch((err: any) =>
+                            setLocalNotice(err?.message || 'Unable to remove participant')
+                          )
+                        }
+                        style={{ marginLeft: 6 }}
+                        accessibilityLabel={`Remove ${p.name}`}
+                      >
+                        <X color="#ef4444" size={14} />
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                );
+              })}
+            </View>
+          )}
+        </View>
+      )}
+
+      <View style={[styles.actions, { flexWrap: 'wrap', gap: 10 }]}>
         <TouchableOpacity
           style={[styles.actionBtn, muted && styles.actionBtnActive]}
           onPress={() => void toggleMute()}
         >
           {muted ? (
-            <MicOff color={palette.textPrimary} size={24} />
+            <MicOff color={palette.textPrimary} size={22} />
           ) : (
-            <Mic color={palette.textPrimary} size={24} />
+            <Mic color={palette.textPrimary} size={22} />
           )}
           <Text style={styles.actionLabel}>{muted ? 'Unmute' : 'Mute'}</Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[styles.actionBtn, isVideoEnabled && styles.actionBtnActive]}
+          onPress={() => void toggleVideo()}
+        >
+          {isVideoEnabled ? (
+            <Video color={palette.primaryColor.primary} size={22} />
+          ) : (
+            <VideoOff color={palette.textPrimary} size={22} />
+          )}
+          <Text style={styles.actionLabel}>{isVideoEnabled ? 'Cam On' : 'Video'}</Text>
+        </TouchableOpacity>
+
+        {isVideoEnabled && (
+          <TouchableOpacity
+            style={styles.actionBtn}
+            onPress={() => void flipCamera()}
+          >
+            <RefreshCw color={palette.textPrimary} size={21} />
+            <Text style={styles.actionLabel}>Flip</Text>
+          </TouchableOpacity>
+        )}
 
         <TouchableOpacity
           style={[styles.actionBtn, (speaker || audioRoute !== 'EARPIECE') && styles.actionBtnActive]}
@@ -579,7 +884,7 @@ export default function CallScreen() {
             }
           }}
         >
-          <Volume2 color={palette.textPrimary} size={24} />
+          <Volume2 color={palette.textPrimary} size={22} />
           <Text style={styles.actionLabel}>
             {audioRoute === 'BLUETOOTH'
               ? 'Bluetooth'
@@ -592,12 +897,12 @@ export default function CallScreen() {
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.actionBtn} onPress={openAddPersonModal}>
-          <UserPlus color={palette.textPrimary} size={24} />
+          <UserPlus color={palette.textPrimary} size={22} />
           <Text style={styles.actionLabel}>Add</Text>
         </TouchableOpacity>
 
         <TouchableOpacity style={styles.endBtn} onPress={handleEndCall}>
-          <PhoneOff color="#ffffff" size={24} />
+          <PhoneOff color="#ffffff" size={22} />
           <Text style={styles.endLabel}>End</Text>
         </TouchableOpacity>
       </View>
@@ -728,6 +1033,112 @@ const createStyles = (palette: ThemePalette) =>
     topInfo: {
       alignItems: 'center',
       width: '100%',
+    },
+    videoStage: {
+      flex: 1,
+      width: '100%',
+      marginVertical: 12,
+      borderRadius: 20,
+      overflow: 'hidden',
+      backgroundColor: '#111b21',
+    },
+    p2pVideoWrap: {
+      flex: 1,
+      width: '100%',
+      position: 'relative',
+      justifyContent: 'center',
+      alignItems: 'center',
+      backgroundColor: '#182229',
+    },
+    videoPlaceholder: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 20,
+    },
+    videoTopBadge: {
+      position: 'absolute',
+      top: 12,
+      left: 12,
+      backgroundColor: 'rgba(0,0,0,0.6)',
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      maxWidth: '65%',
+    },
+    videoBadgeText: {
+      color: '#ffffff',
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    localPipBox: {
+      position: 'absolute',
+      right: 12,
+      bottom: 12,
+      width: 104,
+      height: 150,
+      borderRadius: 14,
+      overflow: 'hidden',
+      backgroundColor: '#202c33',
+      borderWidth: 1.5,
+      borderColor: 'rgba(255,255,255,0.28)',
+    },
+    videoGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+      padding: 8,
+      justifyContent: 'center',
+    },
+    videoTile: {
+      width: '48%',
+      aspectRatio: 0.78,
+      borderRadius: 16,
+      overflow: 'hidden',
+      backgroundColor: '#182229',
+      borderWidth: 2,
+      borderColor: 'transparent',
+      position: 'relative',
+    },
+    videoTileSpeaking: {
+      borderColor: '#00a884',
+    },
+    videoTileAvatar: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    tileInitialCircle: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      backgroundColor: '#00a884',
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    tileInitialText: {
+      color: '#ffffff',
+      fontSize: 26,
+      fontWeight: '700',
+    },
+    videoTileFooter: {
+      position: 'absolute',
+      bottom: 8,
+      left: 8,
+      right: 8,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      backgroundColor: 'rgba(0,0,0,0.62)',
+      borderRadius: 8,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      gap: 6,
+    },
+    videoTileName: {
+      color: '#ffffff',
+      fontSize: 11,
+      fontWeight: '600',
+      flex: 1,
     },
     modePill: {
       flexDirection: 'row',

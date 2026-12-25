@@ -81,13 +81,14 @@ Zookd Messenger is built on a **privacy-first, anti-spam philosophy**:
 
 ---
 
-## 5. Voice Calling (1-on-1 P2P & Group SFU)
+## 5. Voice & Video Calling (1-on-1 P2P & Group Conferencing)
 
-- **1-on-1 Peer-to-Peer Calling**: Open any direct friend conversation and tap the **Phone icon** in the top-right chat header (available on Web, and via EAS development builds on native Mobile). Audio streams directly between callers over WebRTC with automatic Google STUN / Coturn TURN traversal. *(Note: Video calling and Stories are intentionally excluded to keep communication focused and private).*
-- **Group Voice Calling & Live Escalation (`Add Person`)**: Start a group audio call from any group chat, or tap **Add** / **Add Participant** mid-call during a 1-on-1 call to bring additional friends into the same voice call without hanging up (powered by **LiveKit SFU** when configured or automatic **WebRTC Mesh** multi-party audio otherwise).
+- **1-on-1 Voice & Video Calling**: Open any accepted friend conversation and tap the **Phone** icon (voice) or **Video** icon (video) in the top-right chat header on Web or Mobile. You can also turn your camera on mid-call during a voice call to seamlessly upgrade to video without hanging up. Audio & video stream directly over WebRTC with STUN/TURN traversal.
+- **Group Voice & Video Conferencing (`Add Person`)**: Start a group audio or video call from any group chat, or tap **Add** mid-call to escalate any 1-on-1 call into a multi-party conference (powered by **LiveKit SFU** with simulcast & `ExternalE2EEKeyProvider` when configured, or automatic **WebRTC Mesh** multi-party fallback otherwise).
 - **In-Call Controls**:
-  - **Mute / Unmute**: Toggle microphone (`CALL_MUTE` synced across participants).
-  - **Audio Output / Speakerphone / Bluetooth**: Select output device on supported browsers (`setSinkId`) or switch between Earpiece, Speaker, Wired Headset, and Bluetooth on Android (`CallAudioBridge`), with an ongoing call foreground notification keeping audio alive in the background.
+  - **Mute & Camera**: Toggle microphone (`CALL_MUTE`) or camera (`CALL_MEDIA_STATE`), flip front/back cameras on Mobile, or switch cameras on Web.
+  - **Screen Sharing (Web)**: Share your screen in 1-on-1 or group conferences via **Share Screen**.
+  - **Audio Output / Speakerphone / Bluetooth**: Select output device on supported browsers (`setSinkId`) or switch between Earpiece, Speaker, Wired Headset, and Bluetooth on Android (`CallAudioBridge`), with an ongoing call foreground notification keeping call audio alive in the background (pausing camera safely if backgrounded).
   - **Quality, Privacy & Host Controls**: Live call duration counter, rolling RTT/packet-loss quality badge (`Good` / `Fair` / `Poor`) with automatic Low Data Mode bitrate adaptation, per-call X3DH E2EE key verification, group participant removal with automatic key rotation, and **Who Can Call Me / Allow Group Invites / Low Data Mode** controls in **Settings → Privacy**.
 - **Minimize Without Hanging Up**: On Mobile, press **Minimize** or the device Back button to return to the app while call audio continues. Tap the floating mini-call card to reopen the call; use its mute or end controls as needed. On Web, minimize the call dialog without ending the active call.
 - **Call History**: Open **Calls** from the Mobile tab bar or Web sidebar to view recent direct and group call activity. Use the phone button on a direct-call row to call that person again.

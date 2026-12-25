@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed, RefreshCw, Users } from 'lucide-react';
-import { CallMode, CallRecord, CallStatus } from '@messenger/shared';
+import { ArrowDownLeft, ArrowUpRight, Phone, PhoneMissed, RefreshCw, Users, Video } from 'lucide-react';
+import { CallMode, CallRecord, CallStatus, CallType } from '@messenger/shared';
 import { useAuth } from '../../context/AuthContext';
 import { useSocket } from '../../context/SocketContext';
 import { ContactListSkeleton } from '../ui/LoadingSkeleton';
@@ -22,7 +22,7 @@ function formatDuration(seconds?: number | null) {
 
 export const CallHistoryPanel: React.FC = () => {
   const { api, user } = useAuth();
-  const { initiateAudioCall } = useSocket();
+  const { initiateAudioCall, initiateVideoCall, initiateGroupAudioCall, initiateGroupVideoCall } = useSocket();
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export const CallHistoryPanel: React.FC = () => {
       <header className="flex items-center justify-between border-b border-wa-border px-5 py-5 bg-wa-bg-header">
         <div>
           <h1 className="text-lg font-semibold text-wa-text-primary">Calls</h1>
-          <p className="text-xs text-wa-text-secondary mt-1">Recent voice call activity</p>
+          <p className="text-xs text-wa-text-secondary mt-1">Recent voice & video call activity</p>
         </div>
         <button
           type="button"
@@ -91,18 +91,21 @@ export const CallHistoryPanel: React.FC = () => {
             const peer = outgoing ? call.recipient : call.caller;
             const missed =
               call.status === CallStatus.MISSED || call.status === CallStatus.REJECTED;
+            const isVideoCall = call.callType === CallType.VIDEO;
             const name =
               call.mode === CallMode.SFU_GROUP
-                ? 'Group audio call'
+                ? `Group ${isVideoCall ? 'video' : 'audio'} call`
                 : peer?.profile?.displayName || 'Unknown contact';
             const Icon =
               call.mode === CallMode.SFU_GROUP
                 ? Users
-                : missed
-                  ? PhoneMissed
-                  : outgoing
-                    ? ArrowUpRight
-                    : ArrowDownLeft;
+                : isVideoCall && !missed
+                  ? Video
+                  : missed
+                    ? PhoneMissed
+                    : outgoing
+                      ? ArrowUpRight
+                      : ArrowDownLeft;
 
             return (
               <article key={call.id} className="flex items-center gap-3 px-4 py-3 hover:bg-wa-bg-active/60">
@@ -114,23 +117,62 @@ export const CallHistoryPanel: React.FC = () => {
                   <Icon className="w-[18px] h-[18px]" />
                 </div>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-wa-text-primary">{name}</p>
+                  <p className="truncate text-sm font-medium text-wa-text-primary flex items-center gap-1.5">
+                    <span className="truncate">{name}</span>
+                    {isVideoCall && (
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-wa-green/15 text-wa-green font-medium shrink-0">
+                        Video
+                      </span>
+                    )}
+                  </p>
                   <p className="truncate text-[11px] text-wa-text-secondary mt-0.5">
                     {outgoing ? 'Outgoing' : 'Incoming'} · {call.status.toLowerCase()} · {formatCallDate(call.createdAt)}
                   </p>
                   <p className="text-[11px] text-wa-text-secondary mt-0.5">{formatDuration(call.durationSeconds)}</p>
                 </div>
-                {call.mode !== CallMode.SFU_GROUP && (
-                  <button
-                    type="button"
-                    onClick={() => void initiateAudioCall(outgoing ? call.recipientId : call.callerId, call.conversationId || undefined)}
-                    aria-label={`Call ${name}`}
-                    title={`Call ${name}`}
-                    className="w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-wa-green hover:bg-wa-green/10"
-                  >
-                    <Phone className="w-4 h-4" />
-                  </button>
-                )}
+                {call.mode !== CallMode.SFU_GROUP ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void initiateVideoCall(outgoing ? call.recipientId : call.callerId, call.conversationId || undefined)}
+                      aria-label={`Video call ${name}`}
+                      title={`Video call ${name}`}
+                      className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-wa-green hover:bg-wa-green/10"
+                    >
+                      <Video className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void initiateAudioCall(outgoing ? call.recipientId : call.callerId, call.conversationId || undefined)}
+                      aria-label={`Audio call ${name}`}
+                      title={`Audio call ${name}`}
+                      className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-wa-green hover:bg-wa-green/10"
+                    >
+                      <Phone className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : call.conversationId ? (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void initiateGroupVideoCall(call.conversationId!)}
+                      aria-label="Start group video call"
+                      title="Start group video call"
+                      className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-wa-green hover:bg-wa-green/10"
+                    >
+                      <Video className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void initiateGroupAudioCall(call.conversationId!)}
+                      aria-label="Start group audio call"
+                      title="Start group audio call"
+                      className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-wa-green hover:bg-wa-green/10"
+                    >
+                      <Phone className="w-4 h-4" />
+                    </button>
+                  </div>
+                ) : null}
               </article>
             );
           })

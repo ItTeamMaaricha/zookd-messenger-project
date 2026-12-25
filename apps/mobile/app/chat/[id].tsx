@@ -39,6 +39,7 @@ import { ContactProfileModal } from '../../components/ContactProfileModal';
 import {
   ArrowLeft,
   Phone,
+  Video as VideoIcon,
   Send,
   Check,
   CheckCheck,
@@ -1186,21 +1187,21 @@ export default function ChatScreen() {
     });
   }, [messages, decryptedMap, searchQuery]);
 
-  const handleCall = async () => {
+  const handleCall = async (callType: 'AUDIO' | 'VIDEO' = 'AUDIO') => {
     if (isGroup) {
       try {
-        await startGroupCall(id, title);
+        await startGroupCall(id, title, callType as any);
       } catch (err: any) {
         setChatError(err?.message || 'Failed to start group call');
       }
       return;
     }
     if (!isAcceptedFriend) {
-      setChatError('Accept the friend request to enable audio calls.');
+      setChatError('Accept the friend request to enable calling.');
       return;
     }
     if (!otherParticipant) {
-      setChatError('Audio calling requires an active friend conversation.');
+      setChatError('Calling requires an active friend conversation.');
       return;
     }
     try {
@@ -1209,6 +1210,7 @@ export default function ChatScreen() {
         conversationId: id,
         displayName: title,
         avatarUrl: otherParticipant.user?.profile?.avatarUrl || null,
+        callType: callType as any,
       });
     } catch (err: any) {
       setChatError(err?.message || 'Failed to start call');
@@ -1776,7 +1778,14 @@ export default function ChatScreen() {
         <View style={styles.headerActions}>
           <TouchableOpacity
             style={[styles.headerIconBtn, !isAcceptedFriend && { opacity: 0.35 }]}
-            onPress={handleCall}
+            onPress={() => void handleCall('VIDEO')}
+            accessibilityLabel="Video Call"
+          >
+            <VideoIcon color={palette.primaryColor.primary} size={19} />
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.headerIconBtn, !isAcceptedFriend && { opacity: 0.35 }]}
+            onPress={() => void handleCall('AUDIO')}
             accessibilityLabel="Audio Call"
           >
             {isGroup ? (
@@ -2803,7 +2812,8 @@ export default function ChatScreen() {
           conversation={conversation}
           messages={messages}
           decryptedMap={decryptedMap}
-          onStartCall={handleCall}
+          onStartCall={() => void handleCall('AUDIO')}
+          onStartVideoCall={() => void handleCall('VIDEO')}
           onSearchInChat={() => {
             setShowSearch(true);
             setSearchQuery('');

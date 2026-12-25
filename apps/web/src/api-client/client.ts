@@ -619,18 +619,35 @@ export class MessengerApiClient {
   async initiateCall(
     recipientId: string,
     conversationId?: string,
-    clientRequestId?: string
+    clientRequestId?: string,
+    callType: 'AUDIO' | 'VIDEO' = 'AUDIO'
   ): Promise<ApiResponse<CallRecord>> {
     const res = await this.http.post('/calls', {
       recipientId,
       conversationId,
+      callType,
       ...(clientRequestId ? { clientRequestId } : {}),
     });
     return res.data;
   }
 
-  async initiateGroupCall(conversationId: string): Promise<ApiResponse<any>> {
-    const res = await this.http.post('/calls/group', { conversationId });
+  async initiateGroupCall(
+    conversationId: string,
+    callType: 'AUDIO' | 'VIDEO' = 'AUDIO'
+  ): Promise<ApiResponse<any>> {
+    const res = await this.http.post('/calls/group', { conversationId, callType });
+    return res.data;
+  }
+
+  async upgradeCallToVideo(callId: string): Promise<
+    ApiResponse<{
+      callId: string;
+      callSessionId: string;
+      callType: 'AUDIO' | 'VIDEO';
+      participantIds: string[];
+    }>
+  > {
+    const res = await this.http.post(`/calls/${callId}/upgrade-video`);
     return res.data;
   }
 
@@ -707,6 +724,7 @@ export class MessengerApiClient {
       token: string | null;
       livekitUrl: string | null;
       roomName: string;
+      callType?: 'AUDIO' | 'VIDEO';
       keyEpoch?: number;
       expiresAt?: string | null;
       e2eeKeySalt?: string | null;

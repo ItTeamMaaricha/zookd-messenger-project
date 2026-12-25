@@ -99,7 +99,7 @@ export const SOCKET_EVENTS = {
   GROUP_MEMBER_REMOVED: 'group:member:removed',
   GROUP_ADMIN_PROMOTED: 'group:admin:promoted',
 
-  // Audio Calls (WebRTC & LiveKit SFU signaling)
+  // Audio & Video Calls (WebRTC & LiveKit SFU signaling)
   CALL_INITIATE: 'call:initiate',
   CALL_INCOMING: 'call:incoming',
   CALL_RINGING: 'call:ringing',
@@ -111,6 +111,8 @@ export const SOCKET_EVENTS = {
   CALL_ANSWER: 'call:answer',
   CALL_ICE_CANDIDATE: 'call:ice-candidate',
   CALL_MUTE: 'call:mute',
+  CALL_MEDIA_STATE: 'call:media-state',
+  CALL_UPGRADE_VIDEO: 'call:upgrade-video',
   CALL_END: 'call:end',
   CALL_MISSED: 'call:missed',
   CALL_STATE_CHANGE: 'call:state-change',
@@ -156,6 +158,11 @@ export enum CallMode {
   P2P = 'P2P',
   SFU_GROUP = 'SFU_GROUP',
   SFU_DIRECT = 'SFU_DIRECT',
+}
+
+export enum CallType {
+  AUDIO = 'AUDIO',
+  VIDEO = 'VIDEO',
 }
 
 // Message Status

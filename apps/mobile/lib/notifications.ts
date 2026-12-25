@@ -285,7 +285,7 @@ export const NotificationNavigationService = {
           avatarUrl: data.callerAvatarUrl ? String(data.callerAvatarUrl) : '',
           conversationId: data.conversationId ? String(data.conversationId) : '',
           isGroup: type === NotificationType.CALL_GROUP_INVITE || type === 'CALL_INVITE' ? 'true' : 'false',
-          e2eeKeySalt: data.e2eeKeySalt ? String(data.e2eeKeySalt) : '',
+          callType: data.callType === 'VIDEO' ? 'VIDEO' : 'AUDIO',
           direction: 'incoming',
         },
       });

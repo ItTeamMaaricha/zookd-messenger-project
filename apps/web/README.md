@@ -1,5 +1,6 @@
 # Zookd Messenger — Web Client (`zookd-messenger-web`)
 
+
 Responsive 3-column desktop and mobile web client for **Zookd Messenger**, built with **React 18**, **Vite**, **TailwindCSS**, **Lucide Icons**, **Socket.IO**, **WebRTC**, **LiveKit Client**, **@noble/\* E2EE (`WebE2eeManager`)**, and **Google Firebase Phone Auth**.
 
 ---

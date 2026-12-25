@@ -518,13 +518,20 @@ export class AdminService {
     return { removed: true };
   }
 
-  async listCalls(params: { mode?: string; status?: string; page?: number; limit?: number }) {
+  async listCalls(params: {
+    mode?: string;
+    callType?: string;
+    status?: string;
+    page?: number;
+    limit?: number;
+  }) {
     const page = Math.max(1, Number(params.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(params.limit) || 25));
     const skip = (page - 1) * limit;
 
     const where: any = {};
     if (params.mode && params.mode !== 'ALL') where.mode = params.mode;
+    if (params.callType && params.callType !== 'ALL') where.callType = params.callType;
     if (params.status && params.status !== 'ALL') where.status = params.status;
 
     const [calls, total] = await Promise.all([

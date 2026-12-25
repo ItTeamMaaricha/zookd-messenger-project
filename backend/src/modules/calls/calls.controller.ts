@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { callsService } from './calls.service.js';
 import { SocketServer } from '../../sockets/socket.server.js';
-import { CallStatus, SOCKET_EVENTS } from '@messenger/shared';
+import { CallStatus, CallType, SOCKET_EVENTS } from '@messenger/shared';
 
 export class CallsController {
   async getIceServers(_req: Request, res: Response): Promise<void> {
@@ -28,16 +28,19 @@ export class CallsController {
 
   async initiate(req: Request, res: Response, _next: NextFunction): Promise<void> {
     try {
-      const { recipientId, conversationId, clientRequestId } = req.body;
+      const { recipientId, conversationId, clientRequestId, callType } = req.body;
+      const resolvedCallType = callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
       const data = await callsService.initiateCall(
         req.user!.id,
         recipientId,
         conversationId,
-        clientRequestId
+        clientRequestId,
+        resolvedCallType
       );
       SocketServer.getInstance()?.emitToUser(recipientId, SOCKET_EVENTS.CALL_INCOMING, {
         ...data,
         callId: data.id,
+        callType: resolvedCallType,
         callerName: data.caller?.profile?.displayName || 'Zookd Friend',
       });
       res.status(201).json({ success: true, data });
@@ -48,8 +51,13 @@ export class CallsController {
 
   async initiateGroup(req: Request, res: Response): Promise<void> {
     try {
-      const { conversationId } = req.body;
-      const result = await callsService.initiateGroupCall(req.user!.id, conversationId);
+      const { conversationId, callType } = req.body;
+      const resolvedCallType = callType === CallType.VIDEO ? CallType.VIDEO : CallType.AUDIO;
+      const result = await callsService.initiateGroupCall(
+        req.user!.id,
+        conversationId,
+        resolvedCallType
+      );
       const socketServer = SocketServer.getInstance();
       if (socketServer) {
         for (const inviteeId of result.invitedUserIds) {
@@ -57,6 +65,7 @@ export class CallsController {
             callId: result.callSession.id,
             callSessionId: result.callSession.id,
             roomName: result.roomName,
+            callType: resolvedCallType,
             keyEpoch: result.keyEpoch,
             inviterId: req.user!.id,
             conversationId,
@@ -64,6 +73,16 @@ export class CallsController {
         }
       }
       res.status(201).json({ success: true, data: result });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
+  async upgradeVideo(req: Request, res: Response): Promise<void> {
+    try {
+      const callId = String(req.params.id);
+      const data = await callsService.upgradeToVideo(req.user!.id, callId);
+      res.status(200).json({ success: true, data });
     } catch (err: any) {
       res.status(400).json({ success: false, message: err.message });
     }
@@ -91,6 +110,7 @@ export class CallsController {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
+            callType: result.callType,
             keyEpoch: result.keyEpoch,
             participants: result.callSession?.participants || [],
           });
@@ -101,6 +121,7 @@ export class CallsController {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
+            callType: result.callType,
             keyEpoch: result.keyEpoch,
             inviterId: req.user!.id,
           });
@@ -126,6 +147,7 @@ export class CallsController {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
+            callType: result.callType,
             keyEpoch: result.keyEpoch,
             participants: result.callSession?.participants || [],
           });
@@ -135,6 +157,7 @@ export class CallsController {
             callId: result.callId,
             callSessionId: result.callSession?.id,
             roomName: result.roomName,
+            callType: result.callType,
             keyEpoch: result.keyEpoch,
             inviterId: req.user!.id,
           });

@@ -3,6 +3,7 @@ import { callsController } from './calls.controller.js';
 import { requireAuth } from '../../middleware/auth.middleware.js';
 import { validateRequest } from '../../middleware/validation.middleware.js';
 import {
+  callGroupInitiateSchema,
   callInitiateSchema,
   callKeyPublishSchema,
   callSettingsUpdateSchema,
@@ -39,8 +40,12 @@ router.post('/', validateRequest(callInitiateSchema), (req, res, next) => {
   callsController.initiate(req, res, next);
 });
 
-router.post('/group', (req, res) => {
+router.post('/group', validateRequest(callGroupInitiateSchema), (req, res) => {
   callsController.initiateGroup(req, res);
+});
+
+router.post('/:id/upgrade-video', (req, res) => {
+  callsController.upgradeVideo(req, res);
 });
 
 router.get('/:id', (req, res) => {

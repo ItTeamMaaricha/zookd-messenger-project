@@ -36,8 +36,9 @@ Interactive OpenAPI docs are also served at `GET /api-docs`, and Prometheus metr
 ## Calls (`/calls`), Admin (`/admin`) & Account Deletion (`/account-deletion`)
 - `GET /calls/ice-servers` — STUN/TURN config
 - `GET /calls/settings`, `PATCH /calls/settings` — Per-user call privacy (`allowCallsFrom`, `allowGroupInvites`, `lowDataMode`)
-- `POST /calls` — Idempotent (`clientRequestId`) 1-on-1 P2P audio call initiation (with `CallSetting` privacy gate)
-- `POST /calls/group` — Start LiveKit SFU group audio call
+- `POST /calls` — Idempotent (`clientRequestId`) 1-on-1 P2P audio/video call initiation (`callType`: `'AUDIO' | 'VIDEO'`, with `CallSetting` privacy gate)
+- `POST /calls/group` — Start LiveKit SFU group audio/video conference (`callType`: `'AUDIO' | 'VIDEO'`)
+- `POST /calls/:id/upgrade-video` — Upgrade an ongoing audio call to `VIDEO` across participants
 - `POST /calls/:id/escalate` — Upgrade active P2P call $\rightarrow$ SFU group call & rotate `keyEpoch`
 - `POST /calls/:id/invite` — Invite friend to active call
 - `POST /calls/:id/token`, `POST /calls/:id/join-token` — Mint short-lived (`LIVEKIT_TOKEN_TTL_SECONDS`) device-scoped LiveKit room JWT (or `WEBRTC_MESH` fallback)
