@@ -226,6 +226,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
   const creatingOfferForCallRef = useRef<string | null>(null);
+  const hasTurnRelayRef = useRef<boolean>(false);
   const initiatingCallRef = useRef(false);
   const audioSessionStartedRef = useRef(false);
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -621,16 +622,17 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     }
     setNetworkStatus('online');
     setMediaState('connected');
-    setCallNotice((prev) =>
-      prev &&
-      (prev.includes('NAT') ||
-        prev.includes('hotspot') ||
-        prev.includes('TURN') ||
-        prev.includes('retrying') ||
-        prev.includes('blocked'))
+    setCallNotice((prev) => {
+      const lower = prev?.toLowerCase() || '';
+      return lower &&
+        (lower.includes('nat') ||
+          lower.includes('hotspot') ||
+          lower.includes('turn') ||
+          lower.includes('retrying') ||
+          lower.includes('blocked'))
         ? null
-        : prev
-    );
+        : prev;
+    });
     setActiveCall((prev) => {
       if (!prev) return prev;
       const updated: ActiveManagedCall = {
@@ -653,6 +655,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         if (lkNative) {
           void lkNative.AudioSession.selectAudioOutput('speaker').catch(() => {});
         }
+      } else if (
+        updated.callType === CallType.AUDIO &&
+        Platform.OS === 'android' &&
+        NativeModules?.CallAudioBridge?.setAudioRoute
+      ) {
+        void NativeModules.CallAudioBridge.setAudioRoute(audioRouteRef.current || 'EARPIECE').catch(() => {});
       }
       return updated;
     });
@@ -673,10 +681,21 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       let iceServers: RTCIceServer[] = [
         { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
       ];
+      let hasTurn = false;
       try {
         const res = await apiClient.getIceServers();
-        if (res.success && res.data?.iceServers?.length) iceServers = res.data.iceServers;
+        if (res.success && res.data?.iceServers?.length) {
+          iceServers = res.data.iceServers;
+          hasTurn =
+            Boolean(res.data.hasTurnRelay) ||
+            iceServers.some((s) =>
+              (Array.isArray(s.urls) ? s.urls : [s.urls]).some(
+                (u) => typeof u === 'string' && /^turns?:/i.test(u.trim())
+              )
+            );
+        }
       } catch {}
+      hasTurnRelayRef.current = hasTurn;
 
       const pc = new RTCPeerConnection({
         iceServers,
@@ -769,7 +788,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
           }));
         }
-        markConnected();
+        const curIce = (pc as any).iceConnectionState;
+        if (pc.connectionState === 'connected' || curIce === 'connected' || curIce === 'completed') {
+          markConnected();
+        }
       };
 
       pc.onconnectionstatechange = () => {
@@ -791,7 +813,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           setMediaState('reconnecting');
           setNetworkStatus('reconnecting');
           setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
-          setCallNotice('Retrying media connection path...');
+          setCallNotice(
+            hasTurnRelayRef.current
+              ? 'Media path interrupted — retrying connection...'
+              : 'Hotspot / symmetric NAT blocked direct P2P media — configure TURN relay on Render or switch Wi-Fi.'
+          );
           attemptCallerIceRestart();
         }
       };
@@ -828,10 +854,21 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       let iceServers: RTCIceServer[] = [
         { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
       ];
+      let hasTurn = false;
       try {
         const res = await apiClient.getIceServers();
-        if (res.success && res.data?.iceServers?.length) iceServers = res.data.iceServers;
+        if (res.success && res.data?.iceServers?.length) {
+          iceServers = res.data.iceServers;
+          hasTurn =
+            Boolean(res.data.hasTurnRelay) ||
+            iceServers.some((s) =>
+              (Array.isArray(s.urls) ? s.urls : [s.urls]).some(
+                (u) => typeof u === 'string' && /^turns?:/i.test(u.trim())
+              )
+            );
+        }
       } catch {}
+      hasTurnRelayRef.current = hasTurn;
 
       const pc = new RTCPeerConnection({
         iceServers,
@@ -1184,16 +1221,28 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       const pc = pcRef.current || meshPeersRef.current.values().next().value;
       if (!pc || typeof (pc as any).getStats !== 'function') return;
       try {
+        const curIce = (pc as any).iceConnectionState;
+        if (
+          pc.connectionState !== 'connected' &&
+          curIce !== 'connected' &&
+          curIce !== 'completed'
+        ) {
+          return;
+        }
         const stats = await (pc as any).getStats();
         let rttMs = 0;
         let jitterMs = 0;
         let packetsLost = 0;
         let packetsReceived = 0;
         let bytesSent = 0;
+        let hasSucceededPair = false;
 
         stats.forEach((report: any) => {
-          if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.currentRoundTripTime) {
-            rttMs = Math.round(report.currentRoundTripTime * 1000);
+          if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+            hasSucceededPair = true;
+            if (report.currentRoundTripTime) {
+              rttMs = Math.round(report.currentRoundTripTime * 1000);
+            }
           }
           if (report.type === 'inbound-rtp' && report.kind === 'audio') {
             if (typeof report.jitter === 'number') {
@@ -1206,6 +1255,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             bytesSent += Number(report.bytesSent || 0);
           }
         });
+        if (!hasSucceededPair && curIce !== 'connected' && curIce !== 'completed') {
+          return;
+        }
 
         const totalPackets = packetsLost + packetsReceived;
         const packetLossPct =
@@ -1517,8 +1569,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         cur.direction === 'outgoing' &&
         cur.status === 'CONNECTING' &&
         pcRef.current?.remoteDescription &&
-        Date.now() - startedAt > 10000 &&
-        Date.now() - startedAt < 13000 &&
+        Date.now() - startedAt > 8000 &&
+        Date.now() - startedAt < 11000 &&
         cur.recipientId
       ) {
         void (async () => {
@@ -1531,9 +1583,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           } catch {}
         })();
       }
-      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 28000) {
+      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 14000) {
         setCallNotice(
-          'Network NAT/hotspot relay is taking longer than expected. Add a TURN relay on Render or switch Wi-Fi.'
+          hasTurnRelayRef.current
+            ? 'Audio/video is taking longer than expected — retrying ICE relay path...'
+            : 'Hotspot / symmetric NAT blocked direct P2P media — configure free Metered/Cloudflare TURN keys on Render or switch off hotspot.'
         );
       }
     }, 2000);
@@ -1705,8 +1759,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
               await pcRef.current.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
             }
             pendingIceRef.current = [];
+            const curIce = (pcRef.current as any).iceConnectionState;
+            if (
+              pcRef.current.connectionState === 'connected' ||
+              curIce === 'connected' ||
+              curIce === 'completed'
+            ) {
+              markConnected();
+            }
           }
-          markConnected();
         } catch {}
       }
     );
@@ -1965,8 +2026,15 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
                 await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
               }
               pendingIceRef.current = [];
+              const curIce = (pc as any).iceConnectionState;
+              if (
+                pc.connectionState === 'connected' ||
+                curIce === 'connected' ||
+                curIce === 'completed'
+              ) {
+                markConnected();
+              }
             }
-            markConnected();
           } catch {}
         }
         return;

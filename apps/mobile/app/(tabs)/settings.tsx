@@ -12,6 +12,8 @@ import {
   Image,
   Platform,
   ActivityIndicator,
+  NativeModules,
+  AppState,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -111,6 +113,20 @@ export default function SettingsScreen() {
   const masterNotif = getNotifPref(NotificationCategory.ALL);
   const osDenied = osPermission === 'denied';
   const osGranted = osPermission === 'granted';
+  const [canFullScreenCalls, setCanFullScreenCalls] = useState(true);
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !NativeModules?.CallAudioBridge?.canUseFullScreenIntent) return;
+    const check = () => {
+      void NativeModules.CallAudioBridge.canUseFullScreenIntent()
+        .then((allowed: boolean) => setCanFullScreenCalls(Boolean(allowed)))
+        .catch(() => {});
+    };
+    check();
+    const sub = AppState.addEventListener('change', (s) => {
+      if (s === 'active') check();
+    });
+    return () => sub.remove();
+  }, []);
   const styles = useMemo(() => createStyles(palette), [palette]);
 
   const {
@@ -1024,6 +1040,22 @@ export default function SettingsScreen() {
                   <Text style={styles.saveBtnText}>
                     {osDenied ? 'Open OS Notification Settings' : 'Allow Notifications'}
                   </Text>
+                </TouchableOpacity>
+              </View>
+            )}
+
+            {Platform.OS === 'android' && !canFullScreenCalls && (
+              <View style={[styles.errorBanner, { borderColor: palette.primaryColor.primary, backgroundColor: 'rgba(0, 168, 132, 0.12)' }]}>
+                <Text style={[styles.errorBannerText, { color: palette.textPrimary }]}>
+                  Lock-Screen Call Wakeup Off — allow Full-Screen Notifications so incoming calls ring over your lock screen like WhatsApp & Telegram.
+                </Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    void NativeModules?.CallAudioBridge?.openFullScreenIntentSettings?.();
+                  }}
+                  style={[styles.saveBtn, { backgroundColor: palette.primaryColor.primary, marginTop: 10, paddingVertical: 8 }]}
+                >
+                  <Text style={styles.saveBtnText}>Enable Full-Screen Calls</Text>
                 </TouchableOpacity>
               </View>
             )}

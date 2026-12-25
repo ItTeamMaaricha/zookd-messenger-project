@@ -102,7 +102,7 @@ export const PushNotificationService = {
 
     if (Platform.OS === 'android') {
       await Promise.all([
-        Notifications.setNotificationChannelAsync('zookd_calls_incoming_v2', {
+        Notifications.setNotificationChannelAsync('zookd_calls_incoming_v3', {
           name: 'Incoming Voice & Video Calls',
           importance: Notifications.AndroidImportance.MAX,
           vibrationPattern: [0, 900, 450, 900],

@@ -137,7 +137,14 @@ export class CallsService {
     };
   }
 
-  private meteredTurnCache: { expiresAt: number; iceServers: any[] } | null = null;
+  private dynamicTurnCache: { expiresAt: number; iceServers: any[] } | null = null;
+
+  private hasTurnServer(iceServers: any[]): boolean {
+    return iceServers.some((entry) => {
+      const urls = Array.isArray(entry?.urls) ? entry.urls : [entry?.urls];
+      return urls.some((u: any) => typeof u === 'string' && /^turns?:/i.test(u.trim()));
+    });
+  }
 
   getIceServers() {
     const stunUrls = env.STUN_SERVERS.split(',')
@@ -170,39 +177,86 @@ export class CallsService {
       }
     }
 
-    return { iceServers };
+    return {
+      iceServers,
+      hasTurnRelay: this.hasTurnServer(iceServers),
+    };
   }
 
   async resolveIceServers() {
     const base = this.getIceServers();
+    const now = Date.now();
+    if (this.dynamicTurnCache && this.dynamicTurnCache.expiresAt > now) {
+      const combined = [...base.iceServers, ...this.dynamicTurnCache.iceServers];
+      return {
+        iceServers: combined,
+        hasTurnRelay: this.hasTurnServer(combined),
+      };
+    }
+
+    const extraServers: any[] = [];
+
+    // 1. Metered.ca free / hosted TURN REST API
     const domain = env.METERED_TURN_DOMAIN?.trim();
     const apiKey = env.METERED_TURN_API_KEY?.trim();
-    if (!domain || !apiKey) {
-      return base;
-    }
-
-    const now = Date.now();
-    if (this.meteredTurnCache && this.meteredTurnCache.expiresAt > now) {
-      return { iceServers: [...base.iceServers, ...this.meteredTurnCache.iceServers] };
-    }
-
-    try {
-      const url = `https://${domain.replace(/^https?:\/\//i, '')}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`;
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3000);
-      const response = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
-      if (response.ok) {
-        const list = (await response.json()) as any[];
-        if (Array.isArray(list) && list.length > 0) {
-          const valid = list.filter((item) => item && item.urls);
-          this.meteredTurnCache = {
-            expiresAt: now + 5 * 60 * 1000,
-            iceServers: valid,
-          };
-          return { iceServers: [...base.iceServers, ...valid] };
+    if (domain && apiKey) {
+      try {
+        const url = `https://${domain.replace(/^https?:\/\//i, '')}/api/v1/turn/credentials?apiKey=${encodeURIComponent(apiKey)}`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const response = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+        if (response.ok) {
+          const list = (await response.json()) as any[];
+          if (Array.isArray(list)) {
+            for (const item of list) {
+              if (item && item.urls) extraServers.push(item);
+            }
+          }
         }
-      }
-    } catch {}
+      } catch {}
+    }
+
+    // 2. Cloudflare Calls free / hosted TURN credentials API
+    const cfTokenId = env.CLOUDFLARE_TURN_TOKEN_ID?.trim();
+    const cfApiToken = env.CLOUDFLARE_TURN_API_TOKEN?.trim();
+    if (cfTokenId && cfApiToken) {
+      try {
+        const url = `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(cfTokenId)}/credentials/generate-ice-credentials`;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfApiToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ ttl: 86400 }),
+          signal: controller.signal,
+        }).finally(() => clearTimeout(timer));
+        if (response.ok) {
+          const data = (await response.json()) as any;
+          if (Array.isArray(data?.iceServers)) {
+            for (const item of data.iceServers) {
+              if (item && item.urls) extraServers.push(item);
+            }
+          } else if (data?.iceServers?.urls) {
+            extraServers.push(data.iceServers);
+          }
+        }
+      } catch {}
+    }
+
+    if (extraServers.length > 0) {
+      this.dynamicTurnCache = {
+        expiresAt: now + 5 * 60 * 1000,
+        iceServers: extraServers,
+      };
+      const combined = [...base.iceServers, ...extraServers];
+      return {
+        iceServers: combined,
+        hasTurnRelay: this.hasTurnServer(combined),
+      };
+    }
 
     return base;
   }

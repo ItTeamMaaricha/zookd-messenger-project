@@ -92,6 +92,8 @@ const envSchema = z.object({
   TURN_SERVER_CREDENTIAL: z.string().optional(),
   METERED_TURN_DOMAIN: z.string().optional(),
   METERED_TURN_API_KEY: z.string().optional(),
+  CLOUDFLARE_TURN_TOKEN_ID: z.string().optional(),
+  CLOUDFLARE_TURN_API_TOKEN: z.string().optional(),
   ICE_SERVERS_JSON: z.string().optional(),
 
   // LiveKit SFU & Call Lifecycle

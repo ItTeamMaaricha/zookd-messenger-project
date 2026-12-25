@@ -149,6 +149,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   userRef.current = user;
   const creatingOfferForCallRef = useRef<string | null>(null);
   const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
+  const hasTurnRelayRef = useRef<boolean>(false);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -469,12 +470,21 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let iceServers: RTCIceServer[] = [
       { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
     ];
+    let hasTurn = false;
     try {
       const iceRes = await api.getIceServers();
       if (iceRes.success && iceRes.data?.iceServers?.length) {
         iceServers = iceRes.data.iceServers;
+        hasTurn =
+          Boolean(iceRes.data.hasTurnRelay) ||
+          iceServers.some((s) =>
+            (Array.isArray(s.urls) ? s.urls : [s.urls]).some(
+              (u) => typeof u === 'string' && /^turns?:/i.test(u.trim())
+            )
+          );
       }
     } catch {}
+    hasTurnRelayRef.current = hasTurn;
 
     const pc = new RTCPeerConnection({
       iceServers,
@@ -522,7 +532,10 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         event.streams && event.streams[0]
           ? event.streams[0]
           : new MediaStream([event.track]);
-      if (remoteAudioRef.current) {
+      if (
+        remoteAudioRef.current &&
+        (event.track.kind === 'audio' || remoteStream.getAudioTracks().length > 0)
+      ) {
         remoteAudioRef.current.srcObject = remoteStream;
         remoteAudioRef.current.play().catch(() => {});
       }
@@ -536,9 +549,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
         }));
       }
-      if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
-      setCallNotice(null);
-      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      // Do NOT force CallStatus.CONNECTED on SDP track creation — wait for actual ICE connectionState === 'connected'
+      const curIce = pc.iceConnectionState;
+      if (pc.connectionState === 'connected' || curIce === 'connected' || curIce === 'completed') {
+        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+        setCallNotice(null);
+        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      }
     };
 
     pc.onconnectionstatechange = () => {
@@ -547,8 +564,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setCallNotice(null);
         if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
         setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
-      } else if (pc.connectionState === 'failed') {
+      } else if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
         setNetworkQuality('POOR');
+        setCallNotice(
+          hasTurnRelayRef.current
+            ? 'Connection interrupted — retrying media path...'
+            : 'Hotspot / symmetric NAT blocked direct P2P media — configure TURN relay on Render or switch Wi-Fi.'
+        );
         void triggerIceRestart();
       }
     };
@@ -562,23 +584,40 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
       } else if (state === 'disconnected' || state === 'failed') {
         setNetworkQuality('POOR');
+        if (state === 'failed' && !hasTurnRelayRef.current) {
+          setCallNotice(
+            'Hotspot / symmetric NAT blocked direct P2P media — configure TURN relay on Render or switch Wi-Fi.'
+          );
+        }
         await triggerIceRestart();
       }
     };
 
-    // Network quality telemetry via WebRTC getStats()
+    // Network quality telemetry via WebRTC getStats() — only when a live candidate-pair is succeeded
     statsIntervalRef.current = setInterval(async () => {
       if (!peerConnectionRef.current) return;
+      if (
+        peerConnectionRef.current.connectionState !== 'connected' &&
+        peerConnectionRef.current.iceConnectionState !== 'connected' &&
+        peerConnectionRef.current.iceConnectionState !== 'completed'
+      ) {
+        return;
+      }
       try {
         const stats = await peerConnectionRef.current.getStats();
+        let hasSucceededPair = false;
+        let rttMs = 0;
         stats.forEach((report) => {
           if (report.type === 'candidate-pair' && report.state === 'succeeded') {
-            const rtt = report.currentRoundTripTime ?? 0;
-            if (rtt > 0.35) setNetworkQuality('POOR');
-            else if (rtt > 0.15) setNetworkQuality('FAIR');
-            else setNetworkQuality('GOOD');
+            hasSucceededPair = true;
+            rttMs = report.currentRoundTripTime ?? 0;
           }
         });
+        if (hasSucceededPair) {
+          if (rttMs > 0.35) setNetworkQuality('POOR');
+          else if (rttMs > 0.15) setNetworkQuality('FAIR');
+          else setNetworkQuality('GOOD');
+        }
       } catch {}
     }, 2500);
 
@@ -594,12 +633,21 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let iceServers: RTCIceServer[] = [
       { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
     ];
+    let hasTurn = false;
     try {
       const iceRes = await api.getIceServers();
       if (iceRes.success && iceRes.data?.iceServers?.length) {
         iceServers = iceRes.data.iceServers;
+        hasTurn =
+          Boolean(iceRes.data.hasTurnRelay) ||
+          iceServers.some((s) =>
+            (Array.isArray(s.urls) ? s.urls : [s.urls]).some(
+              (u) => typeof u === 'string' && /^turns?:/i.test(u.trim())
+            )
+          );
       }
     } catch {}
+    hasTurnRelayRef.current = hasTurn;
 
     const pc = new RTCPeerConnection({
       iceServers,
@@ -1007,8 +1055,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
       }
       pendingIceRef.current = [];
-      if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
-      setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+      setActiveCall((prev) =>
+        prev && prev.status !== CallStatus.CONNECTED
+          ? { ...prev, status: CallStatus.CONNECTING }
+          : prev
+      );
     };
 
     const syncActiveCall = () => {
@@ -1379,9 +1430,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         let packetsReceived = 0;
         let bytesSent = 0;
 
+        let hasSucceededPair = false;
         stats.forEach((report: any) => {
-          if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.currentRoundTripTime) {
-            rttMs = Math.round(report.currentRoundTripTime * 1000);
+          if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+            hasSucceededPair = true;
+            if (report.currentRoundTripTime) {
+              rttMs = Math.round(report.currentRoundTripTime * 1000);
+            }
           }
           if (report.type === 'inbound-rtp' && report.kind === 'audio') {
             if (typeof report.jitter === 'number') {
@@ -1394,6 +1449,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             bytesSent += Number(report.bytesSent || 0);
           }
         });
+        if (!hasSucceededPair && pc.iceConnectionState !== 'connected' && pc.iceConnectionState !== 'completed') {
+          return;
+        }
 
         const total = packetsLost + packetsReceived;
         const packetLossPct = total > 0 ? Number(((packetsLost / total) * 100).toFixed(2)) : 0;
@@ -1548,8 +1606,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         cur.callerId === user.id &&
         cur.status === CallStatus.CONNECTING &&
         pc?.remoteDescription &&
-        Date.now() - startedAt > 10000 &&
-        Date.now() - startedAt < 13000 &&
+        Date.now() - startedAt > 8000 &&
+        Date.now() - startedAt < 11000 &&
         cur.recipientId
       ) {
         void (async () => {
@@ -1561,9 +1619,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })();
       }
 
-      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 28000) {
+      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 14000) {
         setCallNotice(
-          'Network NAT/hotspot relay is taking longer than expected. Add a TURN relay on Render or switch Wi-Fi.'
+          hasTurnRelayRef.current
+            ? 'Audio/video is taking longer than expected — retrying ICE relay path...'
+            : 'Hotspot / symmetric NAT blocked direct P2P media — configure free Metered/Cloudflare TURN keys on Render or switch off hotspot.'
         );
       }
     }, 2000);
@@ -1793,8 +1853,11 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           await pc.addIceCandidate(new RTCIceCandidate(cand)).catch(() => {});
         }
         pendingIceRef.current = [];
-        if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
-        setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+        setActiveCall((prev) =>
+          prev && prev.status !== CallStatus.CONNECTED
+            ? { ...prev, status: CallStatus.CONNECTING }
+            : prev
+        );
       }
     } catch (err: any) {
       cleanupCall();

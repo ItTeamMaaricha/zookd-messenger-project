@@ -596,7 +596,7 @@ export class MessengerApiClient {
   }
 
   // Calls & SFU
-  async getIceServers(): Promise<ApiResponse<{ iceServers: any[] }>> {
+  async getIceServers(): Promise<ApiResponse<{ iceServers: any[]; hasTurnRelay?: boolean }>> {
     const res = await this.http.get('/calls/ice-servers');
     return res.data;
   }
