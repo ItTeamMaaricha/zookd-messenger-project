@@ -27,6 +27,24 @@ export class CallsController {
     }
   }
 
+  async translateSubtitle(req: Request, res: Response): Promise<void> {
+    try {
+      const { text, targetLang, sourceLang } = req.body || {};
+      if (!text || !targetLang) {
+        res.status(400).json({ success: false, message: 'text and targetLang are required' });
+        return;
+      }
+      const data = await callsService.translateSubtitleText(
+        String(text),
+        String(targetLang),
+        sourceLang ? String(sourceLang) : 'auto'
+      );
+      res.status(200).json({ success: true, data });
+    } catch (err: any) {
+      res.status(400).json({ success: false, message: err.message });
+    }
+  }
+
   async initiate(req: Request, res: Response, _next: NextFunction): Promise<void> {
     try {
       const { recipientId, conversationId, clientRequestId, callType } = req.body;

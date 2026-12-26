@@ -153,6 +153,12 @@ module.exports = function withIncomingCallNotifications(config) {
         'dependencies {\n    implementation("com.google.firebase:firebase-messaging:24.1.0")'
       );
     }
+    if (!cfg.modResults.contents.includes('com.google.mlkit:translate')) {
+      cfg.modResults.contents = cfg.modResults.contents.replace(
+        'dependencies {',
+        'dependencies {\n    implementation("com.google.mlkit:translate:17.0.3")\n    implementation("com.google.mlkit:language-id:17.0.6")'
+      );
+    }
     return cfg;
   });
 
@@ -170,6 +176,8 @@ module.exports = function withIncomingCallNotifications(config) {
       for (const fileName of [
         'ZookdRingtonePlayer.kt',
         'ZookdMediaRelayEngine.kt',
+        'ZookdOnDeviceTranslator.kt',
+        'ZookdSpeechTranscriber.kt',
         'ZookdCallNotificationHelper.kt',
         'ZookdCallActionReceiver.kt',
         'ZookdBackgroundCallService.kt',

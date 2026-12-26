@@ -8,16 +8,23 @@ import {
   CallQualityLevel,
   CallRecord,
   CallStatus,
+  CallSubtitleItem,
   CallTelemetryMetrics,
   CallType,
   DEFAULT_CALL_RING_TIMEOUT_SECONDS,
   SOCKET_EVENTS,
+  SubtitleTextSize,
   decryptCallRelayChunk,
   encryptCallRelayChunk,
 } from '@messenger/shared';
 import { useAuth } from './AuthContext';
 import { webE2ee } from '../lib/e2eeClient';
 import { WebRelayMediaSession } from '../lib/relayMedia';
+import {
+  WebOnDeviceSpeechSession,
+  normalizeIsoLang,
+  translateWebSubtitle,
+} from '../lib/liveSubtitles';
 
 export interface ActiveCallParticipant {
   userId: string;
@@ -69,6 +76,13 @@ interface SocketContextType {
   selectedVideoDeviceId: string;
   callNotice: string | null;
   isCallMinimized: boolean;
+  subtitlesEnabled: boolean;
+  subtitleStatus: string | null;
+  activeSubtitles: CallSubtitleItem[];
+  spokenLanguage: string;
+  subtitleLanguage: string;
+  showOriginalSubtitles: boolean;
+  subtitleTextSize: SubtitleTextSize;
   initiateAudioCall: (recipientId: string, conversationId?: string) => Promise<void>;
   initiateVideoCall: (recipientId: string, conversationId?: string) => Promise<void>;
   initiateGroupAudioCall: (conversationId: string) => Promise<void>;
@@ -83,6 +97,8 @@ interface SocketContextType {
   toggleMute: () => void;
   toggleVideo: () => Promise<void>;
   toggleScreenShare: () => Promise<void>;
+  toggleSubtitles: () => void;
+  refreshCallSettings: () => void;
   selectAudioOutput: (deviceId: string) => Promise<void>;
   selectVideoInput: (deviceId: string) => Promise<void>;
   clearCallNotice: () => void;
@@ -122,8 +138,29 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [selectedVideoDeviceId, setSelectedVideoDeviceId] = useState<string>('');
   const [callNotice, setCallNotice] = useState<string | null>(null);
   const [isCallMinimized, setIsCallMinimized] = useState(false);
+  const [subtitlesEnabled, setSubtitlesEnabled] = useState(false);
+  const [defaultSubtitlesEnabled, setDefaultSubtitlesEnabled] = useState(false);
+  const [spokenLanguage, setSpokenLanguage] = useState('en-US');
+  const [subtitleLanguage, setSubtitleLanguage] = useState('en');
+  const [showOriginalSubtitles, setShowOriginalSubtitles] = useState(true);
+  const [subtitleTextSize, setSubtitleTextSize] = useState<SubtitleTextSize>('MEDIUM');
+  const [activeSubtitles, setActiveSubtitles] = useState<CallSubtitleItem[]>([]);
+  const [subtitleStatus, setSubtitleStatus] = useState<string | null>(null);
+  const [peerSubtitleSubscribers, setPeerSubtitleSubscribers] = useState<string[]>([]);
 
   const socketRef = useRef<MessengerSocketManager | null>(null);
+  const speechSessionRef = useRef<WebOnDeviceSpeechSession | null>(null);
+  const subtitleIdleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const subtitleSeqRef = useRef<number>(0);
+  const prevActiveCallIdRef = useRef<string | null>(null);
+  const subtitlesEnabledRef = useRef(false);
+  subtitlesEnabledRef.current = subtitlesEnabled;
+  const defaultSubtitlesEnabledRef = useRef(false);
+  defaultSubtitlesEnabledRef.current = defaultSubtitlesEnabled;
+  const spokenLanguageRef = useRef('en-US');
+  spokenLanguageRef.current = spokenLanguage;
+  const subtitleLanguageRef = useRef('en');
+  subtitleLanguageRef.current = subtitleLanguage;
   const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -321,6 +358,18 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       clearTimeout(missedTimerRef.current);
       missedTimerRef.current = null;
     }
+    if (speechSessionRef.current) {
+      speechSessionRef.current.stop();
+      speechSessionRef.current = null;
+    }
+    if (subtitleIdleTimerRef.current) {
+      clearTimeout(subtitleIdleTimerRef.current);
+      subtitleIdleTimerRef.current = null;
+    }
+    setActiveSubtitles([]);
+    setPeerSubtitleSubscribers([]);
+    setSubtitleStatus(null);
+    setSubtitlesEnabled(defaultSubtitlesEnabledRef.current);
     if (relaySessionRef.current) {
       relaySessionRef.current.stop();
       relaySessionRef.current = null;
@@ -422,17 +471,46 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return stream;
   };
 
-  useEffect(() => {
+  const loadCallSettings = () => {
     if (!user?.id) return;
     api
       .getCallSettings()
       .then((res) => {
         if (res.success && res.data) {
           setLowDataMode(Boolean(res.data.lowDataMode));
+          const autoSubs = Boolean(res.data.subtitlesEnabled);
+          setDefaultSubtitlesEnabled(autoSubs);
+          defaultSubtitlesEnabledRef.current = autoSubs;
+          if (!activeCallRef.current) {
+            setSubtitlesEnabled(autoSubs);
+          }
+          if (res.data.spokenLanguage) setSpokenLanguage(res.data.spokenLanguage);
+          if (res.data.subtitleLanguage) setSubtitleLanguage(res.data.subtitleLanguage);
+          if (typeof res.data.showOriginalSubtitles === 'boolean') {
+            setShowOriginalSubtitles(res.data.showOriginalSubtitles);
+          }
+          if (res.data.subtitleTextSize) setSubtitleTextSize(res.data.subtitleTextSize);
         }
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadCallSettings();
   }, [user?.id, api]);
+
+  useEffect(() => {
+    const nextId = activeCall?.id || null;
+    if (nextId && prevActiveCallIdRef.current !== nextId) {
+      prevActiveCallIdRef.current = nextId;
+      setActiveSubtitles([]);
+      setPeerSubtitleSubscribers([]);
+      setSubtitleStatus(null);
+      setSubtitlesEnabled(defaultSubtitlesEnabledRef.current);
+    } else if (!nextId) {
+      prevActiveCallIdRef.current = null;
+    }
+  }, [activeCall?.id]);
 
   const prepareWebCallMediaKey = async (
     callId: string,
@@ -1454,11 +1532,234 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
 
+    socketManager.on(SOCKET_EVENTS.CALL_SUBTITLE, async (msg: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || (msg?.callId !== cur.id && msg?.callSessionId !== cur.id)) return;
+      if (!msg?.senderId || msg.senderId === userId) return;
+
+      if (msg.kind === 'control') {
+        if (msg.payload === 'SUBTITLE_SUBSCRIBE') {
+          setPeerSubtitleSubscribers((prev) =>
+            prev.includes(msg.senderId) ? prev : [...prev, msg.senderId]
+          );
+        } else if (msg.payload === 'SUBTITLE_UNSUBSCRIBE') {
+          setPeerSubtitleSubscribers((prev) => prev.filter((id) => id !== msg.senderId));
+        }
+        return;
+      }
+
+      if (!subtitlesEnabledRef.current || msg.kind !== 'caption' || !msg.payload) return;
+
+      let parsedText = '';
+      let sourceLang = normalizeIsoLang(msg.sourceLang || 'auto');
+      let speakerName = msg.speakerName || 'Participant';
+      let isFinal = Boolean(msg.isFinal);
+
+      if (msg.enc && msg.iv) {
+        const decrypted = decryptCallRelayChunk(
+          currentCallKeyRef.current,
+          cur.id,
+          msg.payload,
+          msg.iv,
+          msg.enc
+        );
+        if (!decrypted) return;
+        try {
+          const obj = JSON.parse(decrypted);
+          parsedText = String(obj.text || '').trim();
+          sourceLang = normalizeIsoLang(obj.sourceLang || sourceLang);
+          if (obj.speakerName) speakerName = String(obj.speakerName);
+          if (typeof obj.isFinal === 'boolean') isFinal = obj.isFinal;
+        } catch {
+          parsedText = decrypted.trim();
+        }
+      } else {
+        try {
+          const obj = JSON.parse(msg.payload);
+          parsedText = String(obj.text || '').trim();
+          sourceLang = normalizeIsoLang(obj.sourceLang || sourceLang);
+          if (obj.speakerName) speakerName = String(obj.speakerName);
+          if (typeof obj.isFinal === 'boolean') isFinal = obj.isFinal;
+        } catch {
+          parsedText = String(msg.payload || '').trim();
+        }
+      }
+
+      if (!parsedText) return;
+      const targetLang = normalizeIsoLang(subtitleLanguageRef.current || 'en');
+      const translatedText = await translateWebSubtitle(
+        api,
+        parsedText,
+        sourceLang,
+        targetLang
+      );
+
+      if (!subtitlesEnabledRef.current || activeCallRef.current?.id !== cur.id) return;
+
+      const nextItem: CallSubtitleItem = {
+        id: `${msg.senderId}-${isFinal ? msg.seq || Date.now() : 'live'}`,
+        callId: cur.id,
+        speakerId: msg.senderId,
+        speakerName,
+        originalText: parsedText,
+        translatedText,
+        sourceLang,
+        targetLang,
+        isFinal,
+        timestamp: msg.ts || Date.now(),
+      };
+
+      setActiveSubtitles((prev) => {
+        const filtered = prev.filter(
+          (item) => !(item.speakerId === msg.senderId && !item.isFinal)
+        );
+        return [...filtered, nextItem].slice(-2);
+      });
+
+      if (subtitleIdleTimerRef.current) clearTimeout(subtitleIdleTimerRef.current);
+      subtitleIdleTimerRef.current = setTimeout(() => {
+        setActiveSubtitles([]);
+      }, 7000);
+    });
+
     return () => {
       cleanupCall();
       socketManager.disconnect();
     };
   }, [user?.id]);
+
+  // Notify peer(s) of subtitle subscription state & manage local on-device speech recognition
+  useEffect(() => {
+    const cur = activeCall;
+    const sock = socketRef.current;
+    if (!cur || !sock || cur.status !== CallStatus.CONNECTED) return;
+    const targetUserId =
+      cur.mode === CallMode.P2P
+        ? cur.callerId === user?.id
+          ? cur.recipientId
+          : cur.callerId
+        : undefined;
+    sock.sendCallSubtitle({
+      callId: cur.id,
+      ...(targetUserId ? { targetUserId } : {}),
+      ...(cur.callSessionId ? { callSessionId: cur.callSessionId } : {}),
+      kind: 'control',
+      seq: ++subtitleSeqRef.current,
+      ts: Date.now(),
+      payload: subtitlesEnabled ? 'SUBTITLE_SUBSCRIBE' : 'SUBTITLE_UNSUBSCRIBE',
+      enc: false,
+    });
+  }, [
+    activeCall?.id,
+    activeCall?.status,
+    activeCall?.mode,
+    subtitlesEnabled,
+    sfuParticipants.length,
+    user?.id,
+  ]);
+
+  useEffect(() => {
+    const cur = activeCall;
+    const shouldTranscribe = Boolean(
+      cur &&
+        cur.status === CallStatus.CONNECTED &&
+        !isMuted &&
+        (subtitlesEnabled || peerSubtitleSubscribers.length > 0)
+    );
+
+    if (!shouldTranscribe || !cur) {
+      if (speechSessionRef.current) {
+        speechSessionRef.current.stop();
+        speechSessionRef.current = null;
+      }
+      if (!subtitlesEnabled) setSubtitleStatus(null);
+      return;
+    }
+
+    if (!WebOnDeviceSpeechSession.isSupported()) {
+      setSubtitleStatus(
+        'Voice capture needs Chrome/Edge on this device (you can still read remote captions).'
+      );
+      return;
+    }
+
+    let lastInterimAt = 0;
+    const session = new WebOnDeviceSpeechSession();
+    speechSessionRef.current = session;
+    session.start(
+      spokenLanguage,
+      (text, isFinal) => {
+        const currentCall = activeCallRef.current;
+        const sock = socketRef.current;
+        const trimmed = text.trim();
+        if (!currentCall || !sock || !trimmed) return;
+        const now = Date.now();
+        if (!isFinal && now - lastInterimAt < 320) return;
+        lastInterimAt = now;
+
+        const targetUserId =
+          currentCall.mode === CallMode.P2P
+            ? currentCall.callerId === userRef.current?.id
+              ? currentCall.recipientId
+              : currentCall.callerId
+            : undefined;
+        const speakerName =
+          userRef.current?.profile?.displayName ||
+          userRef.current?.profile?.username ||
+          'Speaker';
+        const body = JSON.stringify({
+          text: trimmed,
+          sourceLang: normalizeIsoLang(spokenLanguageRef.current),
+          isFinal,
+          speakerName,
+        });
+        const wrapped = encryptCallRelayChunk(
+          currentCallKeyRef.current,
+          currentCall.id,
+          body
+        );
+        sock.sendCallSubtitle({
+          callId: currentCall.id,
+          ...(targetUserId ? { targetUserId } : {}),
+          ...(currentCall.callSessionId
+            ? { callSessionId: currentCall.callSessionId }
+            : {}),
+          speakerName,
+          kind: 'caption',
+          sourceLang: normalizeIsoLang(spokenLanguageRef.current),
+          isFinal,
+          seq: ++subtitleSeqRef.current,
+          ts: now,
+          ...wrapped,
+        });
+      },
+      (active, reason) => {
+        if (!active && reason && reason !== 'active') {
+          setSubtitleStatus(
+            reason === 'unsupported_browser'
+              ? 'Voice capture requires Chrome or Edge on desktop.'
+              : `Speech capture unavailable (${reason})`
+          );
+        } else if (active) {
+          setSubtitleStatus(null);
+        }
+      }
+    );
+
+    return () => {
+      session.stop();
+      if (speechSessionRef.current === session) {
+        speechSessionRef.current = null;
+      }
+    };
+  }, [
+    activeCall?.id,
+    activeCall?.status,
+    isMuted,
+    subtitlesEnabled,
+    peerSubtitleSubscribers.length,
+    spokenLanguage,
+  ]);
 
   // Adaptive WebRTC telemetry & rolling 2.5s quality indicator
   useEffect(() => {
@@ -2343,6 +2644,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       selectedVideoDeviceId,
       callNotice,
       isCallMinimized,
+      subtitlesEnabled,
+      subtitleStatus,
+      activeSubtitles,
+      spokenLanguage,
+      subtitleLanguage,
+      showOriginalSubtitles,
+      subtitleTextSize,
       initiateAudioCall,
       initiateVideoCall,
       initiateGroupAudioCall,
@@ -2357,6 +2665,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleMute,
       toggleVideo,
       toggleScreenShare,
+      toggleSubtitles: () => setSubtitlesEnabled((prev) => !prev),
+      refreshCallSettings: loadCallSettings,
       selectAudioOutput,
       selectVideoInput,
       clearCallNotice: () => setCallNotice(null),
@@ -2387,6 +2697,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       selectedVideoDeviceId,
       callNotice,
       isCallMinimized,
+      subtitlesEnabled,
+      subtitleStatus,
+      activeSubtitles,
+      spokenLanguage,
+      subtitleLanguage,
+      showOriginalSubtitles,
+      subtitleTextSize,
     ]
   );
 

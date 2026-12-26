@@ -28,6 +28,7 @@ import {
   Video,
   VideoOff,
   RefreshCw,
+  Subtitles,
 } from 'lucide-react-native';
 import { CallMode, CallType, Friendship, ThemePalette } from '@messenger/shared';
 import { apiClient, RESOLVED_API_URL } from '../lib/app-services';
@@ -323,6 +324,12 @@ export const ActiveCallModal: React.FC = () => {
     networkStatus,
     sfuParticipants,
     callNotice,
+    subtitlesEnabled,
+    subtitleStatus,
+    activeSubtitles,
+    subtitleLanguage,
+    showOriginalSubtitles,
+    subtitleTextSize,
     clearCallNotice,
     setCallScreenVisible,
     minimizeCall,
@@ -332,6 +339,7 @@ export const ActiveCallModal: React.FC = () => {
     flipCamera,
     toggleSpeaker,
     selectAudioRoute,
+    toggleSubtitles,
     escalateToGroup,
     removeParticipant,
   } = useMobileCall();
@@ -813,6 +821,47 @@ export const ActiveCallModal: React.FC = () => {
             </View>
           )}
 
+          {subtitlesEnabled && (
+            <View style={styles.subtitleOverlayWrap} pointerEvents="none">
+              {activeSubtitles.length > 0 ? (
+                activeSubtitles.map((sub) => (
+                  <View key={sub.id} style={styles.subtitleBubble}>
+                    <Text
+                      style={[
+                        styles.subtitleTranslatedText,
+                        {
+                          fontSize:
+                            subtitleTextSize === 'LARGE'
+                              ? 16
+                              : subtitleTextSize === 'SMALL'
+                                ? 12
+                                : 14,
+                        },
+                      ]}
+                    >
+                      <Text style={{ color: accent, fontWeight: '700' }}>
+                        {sub.speakerName}:{' '}
+                      </Text>
+                      {sub.translatedText}
+                    </Text>
+                    {showOriginalSubtitles &&
+                      sub.originalText &&
+                      sub.originalText.toLowerCase() !== sub.translatedText.toLowerCase() && (
+                        <Text style={styles.subtitleOriginalText}>{sub.originalText}</Text>
+                      )}
+                  </View>
+                ))
+              ) : (
+                <View style={styles.subtitleStatusPill}>
+                  <Text style={styles.subtitleStatusText}>
+                    {subtitleStatus ||
+                      `Live captions (${(subtitleLanguage || 'en').toUpperCase()})`}
+                  </Text>
+                </View>
+              )}
+            </View>
+          )}
+
           <View style={[styles.actions, { flexWrap: 'wrap', gap: 10 }]}>
             <TouchableOpacity
               style={[
@@ -903,6 +952,30 @@ export const ActiveCallModal: React.FC = () => {
                     : speaker || audioRoute === 'SPEAKER'
                       ? 'Speaker'
                       : 'Earpiece'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.actionBtn,
+                {
+                  backgroundColor: subtitlesEnabled ? ctrl.btnActiveBg : ctrl.btnBg,
+                  borderColor: subtitlesEnabled ? ctrl.btnActiveBorder : ctrl.btnBorder,
+                },
+              ]}
+              onPress={toggleSubtitles}
+            >
+              <Subtitles
+                color={subtitlesEnabled ? ctrl.iconActive : ctrl.icon}
+                size={22}
+              />
+              <Text
+                style={[
+                  styles.actionLabel,
+                  { color: subtitlesEnabled ? ctrl.labelActive : ctrl.label },
+                ]}
+              >
+                {subtitlesEnabled ? 'CC On' : 'Captions'}
               </Text>
             </TouchableOpacity>
 
@@ -1268,6 +1341,48 @@ const createStyles = (palette: ThemePalette) =>
       color: '#ffffff',
       fontSize: 10,
       fontWeight: '600',
+    },
+    subtitleOverlayWrap: {
+      marginHorizontal: 14,
+      marginBottom: 10,
+      gap: 6,
+      alignItems: 'center',
+      zIndex: 18,
+    },
+    subtitleBubble: {
+      width: '100%',
+      backgroundColor: 'rgba(11, 20, 26, 0.86)',
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderWidth: 0.5,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    subtitleTranslatedText: {
+      color: '#ffffff',
+      fontWeight: '600',
+      textAlign: 'center',
+      lineHeight: 20,
+    },
+    subtitleOriginalText: {
+      color: 'rgba(255,255,255,0.72)',
+      fontSize: 11,
+      fontStyle: 'italic',
+      textAlign: 'center',
+      marginTop: 2,
+    },
+    subtitleStatusPill: {
+      backgroundColor: 'rgba(11, 20, 26, 0.78)',
+      borderRadius: 999,
+      paddingHorizontal: 12,
+      paddingVertical: 5,
+      borderWidth: 0.5,
+      borderColor: 'rgba(255,255,255,0.14)',
+    },
+    subtitleStatusText: {
+      color: 'rgba(255,255,255,0.85)',
+      fontSize: 11,
+      fontWeight: '500',
     },
     modalOverlay: {
       ...StyleSheet.absoluteFillObject,

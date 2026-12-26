@@ -48,6 +48,8 @@ export class CallsService {
     };
   }
 
+  private subtitleTranslationCache = new Map<string, string>();
+
   async getCallSettings(userId: string): Promise<CallSettings> {
     const existing = await prisma.callSetting.findUnique({ where: { userId } });
     if (!existing) {
@@ -55,12 +57,25 @@ export class CallsService {
         allowCallsFrom: 'FRIENDS_ONLY',
         allowGroupInvites: true,
         lowDataMode: false,
+        subtitlesEnabled: false,
+        spokenLanguage: 'en-US',
+        subtitleLanguage: 'en',
+        showOriginalSubtitles: true,
+        subtitleTextSize: 'MEDIUM',
       };
     }
     return {
       allowCallsFrom: existing.allowCallsFrom === 'NOBODY' ? 'NOBODY' : 'FRIENDS_ONLY',
       allowGroupInvites: existing.allowGroupInvites,
       lowDataMode: existing.lowDataMode,
+      subtitlesEnabled: existing.subtitlesEnabled,
+      spokenLanguage: existing.spokenLanguage || 'en-US',
+      subtitleLanguage: existing.subtitleLanguage || 'en',
+      showOriginalSubtitles: existing.showOriginalSubtitles,
+      subtitleTextSize:
+        existing.subtitleTextSize === 'SMALL' || existing.subtitleTextSize === 'LARGE'
+          ? existing.subtitleTextSize
+          : 'MEDIUM',
       updatedAt: existing.updatedAt.toISOString(),
     };
   }
@@ -76,21 +91,105 @@ export class CallsService {
         allowCallsFrom: input.allowCallsFrom || 'FRIENDS_ONLY',
         allowGroupInvites: input.allowGroupInvites ?? true,
         lowDataMode: input.lowDataMode ?? false,
+        subtitlesEnabled: input.subtitlesEnabled ?? false,
+        spokenLanguage: input.spokenLanguage || 'en-US',
+        subtitleLanguage: input.subtitleLanguage || 'en',
+        showOriginalSubtitles: input.showOriginalSubtitles ?? true,
+        subtitleTextSize: input.subtitleTextSize || 'MEDIUM',
       },
       update: {
         ...(input.allowCallsFrom !== undefined ? { allowCallsFrom: input.allowCallsFrom } : {}),
         ...(input.allowGroupInvites !== undefined ? { allowGroupInvites: input.allowGroupInvites } : {}),
         ...(input.lowDataMode !== undefined ? { lowDataMode: input.lowDataMode } : {}),
+        ...(input.subtitlesEnabled !== undefined ? { subtitlesEnabled: input.subtitlesEnabled } : {}),
+        ...(input.spokenLanguage !== undefined ? { spokenLanguage: input.spokenLanguage } : {}),
+        ...(input.subtitleLanguage !== undefined ? { subtitleLanguage: input.subtitleLanguage } : {}),
+        ...(input.showOriginalSubtitles !== undefined
+          ? { showOriginalSubtitles: input.showOriginalSubtitles }
+          : {}),
+        ...(input.subtitleTextSize !== undefined ? { subtitleTextSize: input.subtitleTextSize } : {}),
       },
     });
     const formatted: CallSettings = {
       allowCallsFrom: row.allowCallsFrom === 'NOBODY' ? 'NOBODY' : 'FRIENDS_ONLY',
       allowGroupInvites: row.allowGroupInvites,
       lowDataMode: row.lowDataMode,
+      subtitlesEnabled: row.subtitlesEnabled,
+      spokenLanguage: row.spokenLanguage || 'en-US',
+      subtitleLanguage: row.subtitleLanguage || 'en',
+      showOriginalSubtitles: row.showOriginalSubtitles,
+      subtitleTextSize:
+        row.subtitleTextSize === 'SMALL' || row.subtitleTextSize === 'LARGE'
+          ? row.subtitleTextSize
+          : 'MEDIUM',
       updatedAt: row.updatedAt.toISOString(),
     };
     SocketServer.getInstance()?.emitToUser(userId, SOCKET_EVENTS.CALL_SETTINGS_UPDATED, formatted);
     return formatted;
+  }
+
+  async translateSubtitleText(
+    text: string,
+    targetLang: string,
+    sourceLang = 'auto'
+  ): Promise<{ translatedText: string; detectedSourceLang?: string }> {
+    const clean = text.trim().slice(0, 1000);
+    if (!clean) return { translatedText: '' };
+
+    const normTarget = (targetLang || 'en').split('-')[0].toLowerCase();
+    const normSource = sourceLang && sourceLang !== 'auto' ? sourceLang.split('-')[0].toLowerCase() : 'auto';
+    if (normSource !== 'auto' && normSource === normTarget) {
+      return { translatedText: clean, detectedSourceLang: normSource };
+    }
+
+    const cacheKey = `${normSource}|${normTarget}|${clean}`;
+    const cached = this.subtitleTranslationCache.get(cacheKey);
+    if (cached) {
+      return { translatedText: cached, detectedSourceLang: normSource === 'auto' ? undefined : normSource };
+    }
+
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2500);
+      const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(
+        normSource
+      )}&tl=${encodeURIComponent(normTarget)}&dt=t&q=${encodeURIComponent(clean)}`;
+      const res = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+      if (res.ok) {
+        const data = (await res.json()) as any;
+        if (Array.isArray(data?.[0])) {
+          const translatedText = data[0].map((part: any) => part?.[0] || '').join('').trim();
+          const detectedSourceLang = typeof data?.[2] === 'string' ? data[2] : undefined;
+          if (translatedText) {
+            if (this.subtitleTranslationCache.size > 400) {
+              this.subtitleTranslationCache.clear();
+            }
+            this.subtitleTranslationCache.set(cacheKey, translatedText);
+            return { translatedText, detectedSourceLang };
+          }
+        }
+      }
+    } catch {}
+
+    try {
+      if (normSource !== 'auto') {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 2500);
+        const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(
+          clean
+        )}&langpair=${encodeURIComponent(normSource)}|${encodeURIComponent(normTarget)}`;
+        const res = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+        if (res.ok) {
+          const data = (await res.json()) as any;
+          const translatedText = data?.responseData?.translatedText;
+          if (typeof translatedText === 'string' && translatedText.trim()) {
+            return { translatedText: translatedText.trim(), detectedSourceLang: normSource };
+          }
+        }
+      }
+    } catch {}
+
+    return { translatedText: clean, detectedSourceLang: normSource === 'auto' ? undefined : normSource };
   }
 
   private formatGroupCallSession(session: any, userId: string, status?: CallStatus) {

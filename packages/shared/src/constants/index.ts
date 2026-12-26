@@ -37,6 +37,31 @@ export * from './brand.js';
 // Country & International Dial Codes
 export * from './countries.js';
 
+// Subtitle & Speech Languages
+export const CALL_SUBTITLE_LANGUAGES = [
+  { code: 'en', bcp47: 'en-US', label: 'English (US)', nativeLabel: 'English (US)' },
+  { code: 'en', bcp47: 'en-IN', label: 'English (India)', nativeLabel: 'English (India)' },
+  { code: 'hi', bcp47: 'hi-IN', label: 'Hindi', nativeLabel: 'हिन्दी' },
+  { code: 'es', bcp47: 'es-ES', label: 'Spanish', nativeLabel: 'Español' },
+  { code: 'fr', bcp47: 'fr-FR', label: 'French', nativeLabel: 'Français' },
+  { code: 'de', bcp47: 'de-DE', label: 'German', nativeLabel: 'Deutsch' },
+  { code: 'ar', bcp47: 'ar-SA', label: 'Arabic', nativeLabel: 'العربية' },
+  { code: 'bn', bcp47: 'bn-IN', label: 'Bengali', nativeLabel: 'বাংলা' },
+  { code: 'ta', bcp47: 'ta-IN', label: 'Tamil', nativeLabel: 'தமிழ்' },
+  { code: 'te', bcp47: 'te-IN', label: 'Telugu', nativeLabel: 'తెలుగు' },
+  { code: 'mr', bcp47: 'mr-IN', label: 'Marathi', nativeLabel: 'मराठी' },
+  { code: 'gu', bcp47: 'gu-IN', label: 'Gujarati', nativeLabel: 'ગુજરાતી' },
+  { code: 'kn', bcp47: 'kn-IN', label: 'Kannada', nativeLabel: 'ಕನ್ನಡ' },
+  { code: 'ur', bcp47: 'ur-PK', label: 'Urdu', nativeLabel: 'اردو' },
+  { code: 'pt', bcp47: 'pt-BR', label: 'Portuguese', nativeLabel: 'Português' },
+  { code: 'ru', bcp47: 'ru-RU', label: 'Russian', nativeLabel: 'Русский' },
+  { code: 'ja', bcp47: 'ja-JP', label: 'Japanese', nativeLabel: '日本語' },
+  { code: 'ko', bcp47: 'ko-KR', label: 'Korean', nativeLabel: '한국어' },
+  { code: 'zh', bcp47: 'zh-CN', label: 'Chinese', nativeLabel: '中文' },
+  { code: 'id', bcp47: 'id-ID', label: 'Indonesian', nativeLabel: 'Bahasa Indonesia' },
+  { code: 'tr', bcp47: 'tr-TR', label: 'Turkish', nativeLabel: 'Türkçe' },
+] as const;
+
 // Admin RBAC Roles & Permissions
 export * from './admin.js';
 
@@ -113,6 +138,7 @@ export const SOCKET_EVENTS = {
   CALL_MUTE: 'call:mute',
   CALL_MEDIA_STATE: 'call:media-state',
   CALL_MEDIA_RELAY: 'call:media-relay',
+  CALL_SUBTITLE: 'call:subtitle',
   CALL_UPGRADE_VIDEO: 'call:upgrade-video',
   CALL_END: 'call:end',
   CALL_MISSED: 'call:missed',

@@ -2,12 +2,15 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useNotifications } from '../../context/NotificationContext';
+import { useSocket } from '../../context/SocketContext';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
+  CALL_SUBTITLE_LANGUAGES,
   CallSettings,
   LockScreenPrivacy,
   MAX_FRIENDS_LIMIT,
   NotificationCategory,
+  SubtitleTextSize,
   UserDevice,
 } from '@messenger/shared';
 
@@ -54,6 +57,7 @@ const PAGE_TITLES: Record<SettingsPage, string> = {
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const { user, api, logout, updateProfile, refreshUser } = useAuth();
+  const { refreshCallSettings } = useSocket();
   const {
     themeMode,
     resolvedThemeMode,
@@ -115,6 +119,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     allowCallsFrom: 'FRIENDS_ONLY',
     allowGroupInvites: true,
     lowDataMode: false,
+    subtitlesEnabled: false,
+    spokenLanguage: 'en-US',
+    subtitleLanguage: 'en',
+    showOriginalSubtitles: true,
+    subtitleTextSize: 'MEDIUM',
   });
   const [privacySaved, setPrivacySaved] = useState(false);
 
@@ -237,6 +246,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       if (res.success && res.data) {
         setCallSettings(res.data);
       }
+      refreshCallSettings();
       setPrivacySaved(true);
       setTimeout(() => setPrivacySaved(false), 1800);
     } catch (err: any) {
@@ -990,6 +1000,118 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       className="w-4 h-4 accent-wa-green"
                     />
                   </label>
+                </div>
+
+                <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border space-y-3">
+                  <div>
+                    <span className="text-sm font-medium text-wa-text-primary block">
+                      Live Call Subtitles & Translation
+                    </span>
+                    <span className="text-xs text-wa-text-secondary">
+                      On-device E2EE speech captions translated into your preferred language
+                    </span>
+                  </div>
+
+                  <label className="flex items-center justify-between pt-2 border-t border-wa-border cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">
+                        Auto-Enable Call Subtitles
+                      </span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Turn on live captions automatically when calls connect
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(callSettings.subtitlesEnabled)}
+                      onChange={(e) =>
+                        void handleCallSettingsChange({ subtitlesEnabled: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  <div>
+                    <label className="block text-xs font-medium text-wa-text-secondary mb-1">
+                      Language I Speak (Voice Recognition)
+                    </label>
+                    <select
+                      value={callSettings.spokenLanguage || 'en-US'}
+                      onChange={(e) =>
+                        void handleCallSettingsChange({ spokenLanguage: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-wa-bg-panel border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
+                    >
+                      {CALL_SUBTITLE_LANGUAGES.map((lang) => (
+                        <option key={lang.bcp47} value={lang.bcp47}>
+                          {lang.label} ({lang.nativeLabel})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-wa-text-secondary mb-1">
+                      Translate Subtitles Into (Language I Read)
+                    </label>
+                    <select
+                      value={callSettings.subtitleLanguage || 'en'}
+                      onChange={(e) =>
+                        void handleCallSettingsChange({ subtitleLanguage: e.target.value })
+                      }
+                      className="w-full px-3 py-2 bg-wa-bg-panel border border-wa-border rounded-lg text-sm text-wa-text-primary focus:outline-none focus:border-wa-green"
+                    >
+                      {CALL_SUBTITLE_LANGUAGES.map((lang) => (
+                        <option key={lang.code} value={lang.code}>
+                          {lang.label} ({lang.nativeLabel})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <label className="flex items-center justify-between pt-2 border-t border-wa-border cursor-pointer">
+                    <div>
+                      <span className="text-sm font-medium text-wa-text-primary block">
+                        Show Original + Translated Text
+                      </span>
+                      <span className="text-xs text-wa-text-secondary">
+                        Display speaker&apos;s original transcript below translation
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={callSettings.showOriginalSubtitles ?? true}
+                      onChange={(e) =>
+                        void handleCallSettingsChange({ showOriginalSubtitles: e.target.checked })
+                      }
+                      className="w-4 h-4 accent-wa-green"
+                    />
+                  </label>
+
+                  <div>
+                    <span className="block text-xs font-medium text-wa-text-secondary mb-1.5">
+                      Subtitle Text Size
+                    </span>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['SMALL', 'MEDIUM', 'LARGE'] as SubtitleTextSize[]).map((sz) => {
+                        const active = (callSettings.subtitleTextSize || 'MEDIUM') === sz;
+                        return (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => void handleCallSettingsChange({ subtitleTextSize: sz })}
+                            className={`py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                              active
+                                ? 'bg-wa-green/20 border-wa-green text-wa-green'
+                                : 'bg-wa-bg-panel border-wa-border text-wa-text-secondary hover:text-wa-text-primary'
+                            }`}
+                          >
+                            {sz === 'SMALL' ? 'Small' : sz === 'LARGE' ? 'Large' : 'Medium'}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="bg-wa-bg-header p-4 rounded-xl border border-wa-border flex justify-between items-center">

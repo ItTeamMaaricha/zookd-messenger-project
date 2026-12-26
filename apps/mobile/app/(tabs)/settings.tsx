@@ -20,12 +20,15 @@ import * as ImagePicker from 'expo-image-picker';
 import { apiClient } from '../../lib/app-services';
 import { useAuth } from '../../lib/app-context';
 import { useAppUpdater } from '../../lib/app-updater';
+import { useMobileCall } from '../../lib/call-manager';
 import {
   ACCOUNT_DELETION_CONFIRM_PHRASE,
+  CALL_SUBTITLE_LANGUAGES,
   CallSettings,
   LockScreenPrivacy,
   MAX_FRIENDS_LIMIT,
   NotificationCategory,
+  SubtitleTextSize,
   ThemePalette,
   UserDevice,
 } from '@messenger/shared';
@@ -58,6 +61,7 @@ import {
   ShieldCheck,
   CheckCircle2,
   X,
+  Languages,
 } from 'lucide-react-native';
 
 type SettingsPage =
@@ -199,11 +203,20 @@ export default function SettingsScreen() {
     user?.profile?.readReceiptsEnabled ?? true
   );
   const [devices, setDevices] = useState<UserDevice[]>([]);
+  const { refreshCallSettings } = useMobileCall();
   const [callSettings, setCallSettings] = useState<CallSettings>({
     allowCallsFrom: 'FRIENDS_ONLY',
     allowGroupInvites: true,
     lowDataMode: false,
+    subtitlesEnabled: false,
+    spokenLanguage: 'en-US',
+    subtitleLanguage: 'en',
+    showOriginalSubtitles: true,
+    subtitleTextSize: 'MEDIUM',
   });
+  const [subtitleLangModalMode, setSubtitleLangModalMode] = useState<'SPOKEN' | 'SUBTITLE' | null>(null);
+  const [mlkitPreparing, setMlkitPreparing] = useState(false);
+  const [mlkitReady, setMlkitReady] = useState<boolean | null>(null);
 
   useEffect(() => {
     setDisplayName(user?.profile?.displayName || '');
@@ -422,9 +435,44 @@ export default function SettingsScreen() {
       if (res.success && res.data) {
         setCallSettings(res.data);
       }
+      refreshCallSettings();
     } catch (err: any) {
       setCallSettings(previous);
       showAlert('Calling Settings Error', err?.message || 'Failed to save calling settings');
+    }
+  };
+
+  useEffect(() => {
+    if (Platform.OS !== 'android' || activePage !== 'privacy') return;
+    if (!NativeModules?.CallAudioBridge?.isTranslationPairReady) return;
+    const srcIso = (callSettings.spokenLanguage || 'en-US').split(/[-_]/)[0].toLowerCase();
+    const tgtIso = (callSettings.subtitleLanguage || 'en').split(/[-_]/)[0].toLowerCase();
+    if (srcIso === tgtIso) {
+      setMlkitReady(true);
+      return;
+    }
+    NativeModules.CallAudioBridge.isTranslationPairReady(srcIso, tgtIso)
+      .then((ready: boolean) => setMlkitReady(Boolean(ready)))
+      .catch(() => setMlkitReady(null));
+  }, [activePage, callSettings.spokenLanguage, callSettings.subtitleLanguage]);
+
+  const handlePrepareOfflinePack = async () => {
+    if (Platform.OS !== 'android' || !NativeModules?.CallAudioBridge?.prepareTranslationPair) return;
+    const srcIso = (callSettings.spokenLanguage || 'en-US').split(/[-_]/)[0].toLowerCase();
+    const tgtIso = (callSettings.subtitleLanguage || 'en').split(/[-_]/)[0].toLowerCase();
+    setMlkitPreparing(true);
+    try {
+      const res = await NativeModules.CallAudioBridge.prepareTranslationPair(srcIso, tgtIso);
+      setMlkitReady(Boolean(res?.ready));
+      if (res?.ready) {
+        showAlert('Offline Pack Ready', 'On-device translation model is downloaded and ready for calls.');
+      } else {
+        showAlert('Download Incomplete', res?.error || 'Check network connection and try again.');
+      }
+    } catch (err: any) {
+      showAlert('Model Download Failed', err?.message || 'Unable to prepare offline translation model');
+    } finally {
+      setMlkitPreparing(false);
     }
   };
 
@@ -1000,6 +1048,153 @@ export default function SettingsScreen() {
                   onValueChange={(val) => handleUpdateCallSettings({ lowDataMode: val })}
                 />
               </View>
+            </View>
+
+            <View style={[styles.sectionCard, { marginTop: 14 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <Languages color={palette.primaryColor.primary} size={18} />
+                <Text style={styles.cardTitle}>Live Call Subtitles & Translation</Text>
+              </View>
+              <Text style={{ color: palette.textSecondary, fontSize: 12, marginBottom: 8 }}>
+                100% free on-device speech recognition and offline ML Kit translation
+              </Text>
+
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={styles.switchLabel}>Auto-Enable Call Subtitles</Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                    Start live translated captions automatically when a call connects
+                  </Text>
+                </View>
+                <Switch
+                  value={Boolean(callSettings.subtitlesEnabled)}
+                  trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                  onValueChange={(val) => handleUpdateCallSettings({ subtitlesEnabled: val })}
+                />
+              </View>
+
+              <TouchableOpacity
+                style={styles.langSelectorRow}
+                onPress={() => setSubtitleLangModalMode('SPOKEN')}
+              >
+                <View>
+                  <Text style={styles.switchLabel}>Language I Speak</Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                    For your voice captions sent to peer
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Text style={{ color: palette.primaryColor.primary, fontSize: 13, fontWeight: '600' }}>
+                    {CALL_SUBTITLE_LANGUAGES.find((l) => l.bcp47 === (callSettings.spokenLanguage || 'en-US'))?.label ||
+                      callSettings.spokenLanguage ||
+                      'English (US)'}
+                  </Text>
+                  <ChevronRight color={palette.textSecondary} size={16} />
+                </View>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.langSelectorRow}
+                onPress={() => setSubtitleLangModalMode('SUBTITLE')}
+              >
+                <View>
+                  <Text style={styles.switchLabel}>Translate Subtitles Into</Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                    Language you understand & read on screen
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Text style={{ color: palette.primaryColor.primary, fontSize: 13, fontWeight: '600' }}>
+                    {CALL_SUBTITLE_LANGUAGES.find((l) => l.code === (callSettings.subtitleLanguage || 'en'))?.label ||
+                      callSettings.subtitleLanguage ||
+                      'English'}
+                  </Text>
+                  <ChevronRight color={palette.textSecondary} size={16} />
+                </View>
+              </TouchableOpacity>
+
+              <View style={styles.switchRow}>
+                <View style={{ flex: 1, paddingRight: 10 }}>
+                  <Text style={styles.switchLabel}>Show Original + Translated</Text>
+                  <Text style={{ color: palette.textSecondary, fontSize: 11 }}>
+                    Display original phrase beneath translated subtitle
+                  </Text>
+                </View>
+                <Switch
+                  value={callSettings.showOriginalSubtitles ?? true}
+                  trackColor={{ true: palette.primaryColor.primary, false: palette.bgActive }}
+                  onValueChange={(val) => handleUpdateCallSettings({ showOriginalSubtitles: val })}
+                />
+              </View>
+
+              <Text style={[styles.switchLabel, { marginTop: 14, marginBottom: 8 }]}>
+                Subtitle Text Size
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                {(['SMALL', 'MEDIUM', 'LARGE'] as SubtitleTextSize[]).map((sz) => {
+                  const active = (callSettings.subtitleTextSize || 'MEDIUM') === sz;
+                  return (
+                    <TouchableOpacity
+                      key={sz}
+                      onPress={() => handleUpdateCallSettings({ subtitleTextSize: sz })}
+                      style={[
+                        styles.sizeChip,
+                        active && {
+                          backgroundColor: `${palette.primaryColor.primary}22`,
+                          borderColor: palette.primaryColor.primary,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '600',
+                          color: active ? palette.primaryColor.primary : palette.textSecondary,
+                        }}
+                      >
+                        {sz === 'SMALL' ? 'Small' : sz === 'LARGE' ? 'Large' : 'Medium'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+
+              {Platform.OS === 'android' && (
+                <TouchableOpacity
+                  onPress={handlePrepareOfflinePack}
+                  disabled={mlkitPreparing}
+                  style={[
+                    styles.offlinePackBtn,
+                    {
+                      borderColor: mlkitReady ? '#22c55e' : palette.primaryColor.primary,
+                      backgroundColor: mlkitReady
+                        ? 'rgba(34, 197, 94, 0.12)'
+                        : `${palette.primaryColor.primary}18`,
+                    },
+                  ]}
+                >
+                  {mlkitPreparing ? (
+                    <ActivityIndicator size="small" color={palette.primaryColor.primary} />
+                  ) : mlkitReady ? (
+                    <CheckCircle2 color="#22c55e" size={16} />
+                  ) : (
+                    <Download color={palette.primaryColor.primary} size={16} />
+                  )}
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: '600',
+                      color: mlkitReady ? '#22c55e' : palette.primaryColor.primary,
+                    }}
+                  >
+                    {mlkitPreparing
+                      ? 'Downloading On-Device ML Kit Model...'
+                      : mlkitReady
+                        ? 'Offline Translator Pack Ready on Device'
+                        : 'Prepare Offline Translator Pack'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </View>
 
             <View style={styles.card}>
@@ -1680,6 +1875,70 @@ export default function SettingsScreen() {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={subtitleLangModalMode !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSubtitleLangModalMode(null)}
+      >
+        <View style={styles.modalBg}>
+          <View style={[styles.modalCard, { maxHeight: '75%' }]}>
+            <View
+              style={{
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: 12,
+              }}
+            >
+              <Text style={styles.modalTitle}>
+                {subtitleLangModalMode === 'SPOKEN'
+                  ? 'Select Spoken Language'
+                  : 'Translate Subtitles Into'}
+              </Text>
+              <TouchableOpacity onPress={() => setSubtitleLangModalMode(null)}>
+                <X color={palette.textSecondary} size={22} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 380 }}>
+              {CALL_SUBTITLE_LANGUAGES.map((lang) => {
+                const isSelected =
+                  subtitleLangModalMode === 'SPOKEN'
+                    ? (callSettings.spokenLanguage || 'en-US') === lang.bcp47
+                    : (callSettings.subtitleLanguage || 'en') === lang.code;
+                return (
+                  <TouchableOpacity
+                    key={`${lang.code}-${lang.bcp47}`}
+                    onPress={() => {
+                      if (subtitleLangModalMode === 'SPOKEN') {
+                        void handleUpdateCallSettings({ spokenLanguage: lang.bcp47 });
+                      } else {
+                        void handleUpdateCallSettings({ subtitleLanguage: lang.code });
+                      }
+                      setSubtitleLangModalMode(null);
+                    }}
+                    style={[
+                      styles.langOptionItem,
+                      isSelected && { backgroundColor: `${palette.primaryColor.primary}20` },
+                    ]}
+                  >
+                    <View>
+                      <Text style={{ color: palette.textPrimary, fontSize: 14, fontWeight: '600' }}>
+                        {lang.label}
+                      </Text>
+                      <Text style={{ color: palette.textSecondary, fontSize: 12 }}>
+                        {lang.nativeLabel}
+                      </Text>
+                    </View>
+                    {isSelected && <Check color={palette.primaryColor.primary} size={18} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -2031,5 +2290,42 @@ const createStyles = (palette: ThemePalette) =>
       paddingVertical: 6,
       borderRadius: 8,
       backgroundColor: 'rgba(239, 68, 68, 0.12)',
+    },
+    langSelectorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 11,
+      borderBottomWidth: 0.5,
+      borderBottomColor: palette.border,
+    },
+    sizeChip: {
+      flex: 1,
+      paddingVertical: 8,
+      borderRadius: 10,
+      borderWidth: 1,
+      borderColor: palette.border,
+      backgroundColor: palette.bgPanel,
+      alignItems: 'center',
+    },
+    offlinePackBtn: {
+      marginTop: 12,
+      paddingVertical: 10,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      borderWidth: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 8,
+    },
+    langOptionItem: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 12,
+      paddingHorizontal: 12,
+      borderRadius: 10,
+      marginBottom: 4,
     },
   });

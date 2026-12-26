@@ -137,7 +137,7 @@ async function computeSha256(filePath) {
 }
 
 async function uploadMultipartToKey(s3, key, filePath, size, sha256) {
-  const partSize = 8 * 1024 * 1024; // 8 MB parts for resilient retries
+  const partSize = 5 * 1024 * 1024; // 5 MB minimum S3 part size for slow-link reliability
   if (size <= partSize) {
     const body = fs.readFileSync(filePath);
     await s3.send(
@@ -193,7 +193,7 @@ async function uploadMultipartToKey(s3, key, filePath, size, sha256) {
               Body: buffer,
               ContentLength: chunkLen,
             }),
-            { abortSignal: AbortSignal.timeout(75000) }
+            { abortSignal: AbortSignal.timeout(300000) }
           );
           etag = res.ETag;
           break;

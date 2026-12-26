@@ -215,6 +215,23 @@ export class MessengerSocketManager {
     this.emit(SOCKET_EVENTS.CALL_MEDIA_RELAY, data);
   }
 
+  sendCallSubtitle(data: {
+    callId: string;
+    targetUserId?: string;
+    callSessionId?: string;
+    speakerName?: string;
+    kind: 'caption' | 'control';
+    sourceLang?: string;
+    isFinal?: boolean;
+    seq: number;
+    ts: number;
+    payload: string;
+    iv?: string;
+    enc?: boolean;
+  }): void {
+    this.emit(SOCKET_EVENTS.CALL_SUBTITLE, data);
+  }
+
   endCall(callId: string, targetUserId: string, durationSeconds?: number): void {
     this.emit(SOCKET_EVENTS.CALL_END, { callId, targetUserId, durationSeconds });
   }

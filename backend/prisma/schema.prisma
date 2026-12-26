@@ -584,12 +584,17 @@ model CallKeyEnvelope {
 }
 
 model CallSetting {
-  id                String   @id @default(uuid()) @db.Uuid
-  userId            String   @unique @db.Uuid
-  allowCallsFrom    String   @default("FRIENDS_ONLY") @db.VarChar(24) // FRIENDS_ONLY, NOBODY
-  allowGroupInvites Boolean  @default(true)
-  lowDataMode       Boolean  @default(false)
-  updatedAt         DateTime @updatedAt
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @unique @db.Uuid
+  allowCallsFrom        String   @default("FRIENDS_ONLY") @db.VarChar(24) // FRIENDS_ONLY, NOBODY
+  allowGroupInvites     Boolean  @default(true)
+  lowDataMode           Boolean  @default(false)
+  subtitlesEnabled      Boolean  @default(false)
+  spokenLanguage        String   @default("en-US") @db.VarChar(16)
+  subtitleLanguage      String   @default("en") @db.VarChar(16)
+  showOriginalSubtitles Boolean  @default(true)
+  subtitleTextSize      String   @default("MEDIUM") @db.VarChar(16)
+  updatedAt             DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

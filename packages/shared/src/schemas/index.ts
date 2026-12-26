@@ -455,6 +455,11 @@ export const callSettingsUpdateSchema = z.object({
   allowCallsFrom: z.enum(['FRIENDS_ONLY', 'NOBODY']).optional(),
   allowGroupInvites: z.boolean().optional(),
   lowDataMode: z.boolean().optional(),
+  subtitlesEnabled: z.boolean().optional(),
+  spokenLanguage: z.string().trim().min(2).max(16).optional(),
+  subtitleLanguage: z.string().trim().min(2).max(16).optional(),
+  showOriginalSubtitles: z.boolean().optional(),
+  subtitleTextSize: z.enum(['SMALL', 'MEDIUM', 'LARGE']).optional(),
 });
 
 export const callSignalingSchema = z.object({

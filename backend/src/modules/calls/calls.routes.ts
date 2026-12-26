@@ -28,6 +28,10 @@ router.patch('/settings', validateRequest(callSettingsUpdateSchema), (req, res) 
   callsController.updateSettings(req, res);
 });
 
+router.post('/translate', (req, res) => {
+  callsController.translateSubtitle(req, res);
+});
+
 router.get('/history', (req, res, next) => {
   callsController.getHistory(req, res, next);
 });

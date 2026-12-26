@@ -538,6 +538,60 @@ export class SocketServer {
         });
       });
 
+      socket.on(
+        SOCKET_EVENTS.CALL_SUBTITLE,
+        async ({
+          callId,
+          targetUserId,
+          callSessionId,
+          speakerName,
+          kind,
+          sourceLang,
+          isFinal,
+          seq,
+          ts,
+          payload,
+          iv,
+          enc,
+        }) => {
+          if (!callId || !payload) return;
+          const out = {
+            callId,
+            callSessionId,
+            senderId: userId,
+            speakerName,
+            kind,
+            sourceLang,
+            isFinal: Boolean(isFinal),
+            seq,
+            ts,
+            payload,
+            ...(iv ? { iv } : {}),
+            ...(enc ? { enc } : {}),
+          };
+          if (targetUserId) {
+            this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_SUBTITLE, out);
+            return;
+          }
+          const sessionLookupId = callSessionId || callId;
+          if (sessionLookupId) {
+            const participants = await prisma.callParticipant
+              .findMany({
+                where: {
+                  callSessionId: sessionLookupId,
+                  userId: { not: userId },
+                  status: { in: ['JOINED', 'INVITED'] },
+                },
+                select: { userId: true },
+              })
+              .catch(() => []);
+            for (const p of participants) {
+              this.io.to(`user:${p.userId}`).emit(SOCKET_EVENTS.CALL_SUBTITLE, out);
+            }
+          }
+        }
+      );
+
       socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {
         console.log(`📞 [CALL] Call ${callId} ended by ${userLabel} (duration: ${durationSeconds || 0}s)`);
         const updated = await callsService

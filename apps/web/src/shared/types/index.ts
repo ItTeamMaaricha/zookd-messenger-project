@@ -271,11 +271,31 @@ export interface CallKeyEnvelopeItem {
   createdAt?: string;
 }
 
+export type SubtitleTextSize = 'SMALL' | 'MEDIUM' | 'LARGE';
+
 export interface CallSettings {
   allowCallsFrom: 'FRIENDS_ONLY' | 'NOBODY';
   allowGroupInvites: boolean;
   lowDataMode: boolean;
+  subtitlesEnabled?: boolean;
+  spokenLanguage?: string;
+  subtitleLanguage?: string;
+  showOriginalSubtitles?: boolean;
+  subtitleTextSize?: SubtitleTextSize;
   updatedAt?: string;
+}
+
+export interface CallSubtitleItem {
+  id: string;
+  callId: string;
+  speakerId: string;
+  speakerName: string;
+  originalText: string;
+  translatedText: string;
+  sourceLang: string;
+  targetLang: string;
+  isFinal: boolean;
+  timestamp: number;
 }
 
 export interface CallParticipantInfo {

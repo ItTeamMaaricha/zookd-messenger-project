@@ -20,6 +20,7 @@ import {
   MonitorUp,
   MonitorOff,
   Camera,
+  Subtitles,
 } from 'lucide-react';
 
 const StreamVideo: React.FC<{
@@ -78,6 +79,12 @@ export const AudioCallModal: React.FC = () => {
     selectedVideoDeviceId,
     callNotice,
     isCallMinimized,
+    subtitlesEnabled,
+    subtitleStatus,
+    activeSubtitles,
+    subtitleLanguage,
+    showOriginalSubtitles,
+    subtitleTextSize,
     acceptCall,
     rejectCall,
     endCall,
@@ -86,6 +93,7 @@ export const AudioCallModal: React.FC = () => {
     toggleMute,
     toggleVideo,
     toggleScreenShare,
+    toggleSubtitles,
     escalateCallToGroup,
     removeCallParticipant,
     selectAudioOutput,
@@ -533,6 +541,46 @@ export const AudioCallModal: React.FC = () => {
                 </div>
               )}
 
+              {/* Live Translated Subtitles Overlay */}
+              {subtitlesEnabled && (
+                <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 w-[92%] max-w-xl z-20 flex flex-col items-center gap-1.5">
+                  {activeSubtitles.length > 0 ? (
+                    activeSubtitles.map((sub) => (
+                      <div
+                        key={sub.id}
+                        className="w-full px-3.5 py-2 rounded-xl bg-black/80 backdrop-blur-md border border-white/10 text-center shadow-lg"
+                      >
+                        <p
+                          className={`font-medium text-white leading-snug ${
+                            subtitleTextSize === 'LARGE'
+                              ? 'text-base'
+                              : subtitleTextSize === 'SMALL'
+                                ? 'text-xs'
+                                : 'text-sm'
+                          }`}
+                        >
+                          <span className="text-wa-green font-semibold mr-1.5">
+                            {sub.speakerName}:
+                          </span>
+                          {sub.translatedText}
+                        </p>
+                        {showOriginalSubtitles &&
+                          sub.originalText &&
+                          sub.originalText.toLowerCase() !== sub.translatedText.toLowerCase() && (
+                            <p className="text-[11px] text-white/70 mt-0.5 italic">
+                              {sub.originalText}
+                            </p>
+                          )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="px-3 py-1 rounded-full bg-black/70 border border-white/10 text-[11px] text-white/80">
+                      {subtitleStatus || `Live captions (${subtitleLanguage.toUpperCase()})`}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Device Selectors Popovers */}
               {showAudioMenu && audioDevices.length > 0 && (
                 <div className="absolute bottom-2 left-1/2 -translate-x-1/2 bg-[#202c33] border border-wa-border rounded-xl p-2 text-xs space-y-1 w-64 shadow-2xl z-20">
@@ -622,6 +670,18 @@ export const AudioCallModal: React.FC = () => {
                 }`}
               >
                 {isScreenSharing ? <MonitorOff className="w-5 h-5" /> : <MonitorUp className="w-5 h-5" />}
+              </button>
+
+              <button
+                onClick={toggleSubtitles}
+                title={subtitlesEnabled ? 'Turn off live captions' : 'Turn on live translated captions'}
+                className={`p-3 rounded-full transition-colors ${
+                  subtitlesEnabled
+                    ? 'bg-wa-green/25 text-wa-green ring-1 ring-wa-green/60'
+                    : 'bg-[#202c33] text-wa-text-primary hover:bg-wa-bg-active'
+                }`}
+              >
+                <Subtitles className="w-5 h-5" />
               </button>
 
               <button
@@ -784,6 +844,41 @@ export const AudioCallModal: React.FC = () => {
             </div>
           )}
 
+          {/* Live Translated Subtitles Panel */}
+          {subtitlesEnabled && (
+            <div className="mt-3 px-3 py-2 rounded-xl bg-black/65 border border-white/10 text-left space-y-1.5">
+              {activeSubtitles.length > 0 ? (
+                activeSubtitles.map((sub) => (
+                  <div key={sub.id}>
+                    <p
+                      className={`text-white leading-snug ${
+                        subtitleTextSize === 'LARGE'
+                          ? 'text-sm'
+                          : subtitleTextSize === 'SMALL'
+                            ? 'text-[11px]'
+                            : 'text-xs'
+                      }`}
+                    >
+                      <span className="text-wa-green font-semibold mr-1">
+                        {sub.speakerName}:
+                      </span>
+                      {sub.translatedText}
+                    </p>
+                    {showOriginalSubtitles &&
+                      sub.originalText &&
+                      sub.originalText.toLowerCase() !== sub.translatedText.toLowerCase() && (
+                        <p className="text-[10px] text-white/65 italic">{sub.originalText}</p>
+                      )}
+                  </div>
+                ))
+              ) : (
+                <p className="text-[11px] text-wa-text-secondary text-center">
+                  {subtitleStatus || `Listening for captions (${subtitleLanguage.toUpperCase()})`}
+                </p>
+              )}
+            </div>
+          )}
+
           {/* Call Controls */}
           <div className="flex justify-center items-center gap-2.5 mt-5">
             <button
@@ -802,6 +897,18 @@ export const AudioCallModal: React.FC = () => {
               className="p-2.5 rounded-full bg-wa-bg-panel text-wa-text-secondary hover:text-wa-green transition-colors"
             >
               <Video className="w-5 h-5" />
+            </button>
+
+            <button
+              onClick={toggleSubtitles}
+              title={subtitlesEnabled ? 'Turn off live captions' : 'Turn on live translated captions'}
+              className={`p-2.5 rounded-full transition-colors ${
+                subtitlesEnabled
+                  ? 'bg-wa-green/25 text-wa-green ring-1 ring-wa-green/60'
+                  : 'bg-wa-bg-panel text-wa-text-secondary hover:text-wa-green'
+              }`}
+            >
+              <Subtitles className="w-5 h-5" />
             </button>
 
             <button

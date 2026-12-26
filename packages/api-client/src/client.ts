@@ -611,6 +611,15 @@ export class MessengerApiClient {
     return res.data;
   }
 
+  async translateSubtitleText(
+    text: string,
+    targetLang: string,
+    sourceLang = 'auto'
+  ): Promise<ApiResponse<{ translatedText: string; detectedSourceLang?: string }>> {
+    const res = await this.http.post('/calls/translate', { text, targetLang, sourceLang });
+    return res.data;
+  }
+
   async getCall(callId: string): Promise<ApiResponse<CallRecord & { participants?: any[] }>> {
     const res = await this.http.get(`/calls/${callId}`);
     return res.data;
