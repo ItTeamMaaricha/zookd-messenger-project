@@ -103,4 +103,22 @@ describe('Devices, Server-Blind Messages & SFU Escalation Services', () => {
     expect(result.isEncrypted).toBe(true);
     expect(result.content).toBe('[Encrypted Message]');
   });
+
+  it('encrypts and decrypts hotspot WebSocket call media relay chunks end-to-end', async () => {
+    const { encryptCallRelayChunk, decryptCallRelayChunk, toBase64 } = await import('@messenger/shared');
+    const keyBytes = new Uint8Array(32).fill(7);
+    const keyB64 = toBase64(keyBytes);
+    const sampleChunk = 'AAECAwQFBgcICQoLDA0ODw==';
+
+    const sealed = encryptCallRelayChunk(keyB64, 'call-hotspot-1', sampleChunk);
+    expect(sealed.enc).toBe(true);
+    expect(sealed.iv).toBeTruthy();
+    expect(sealed.payload).not.toBe(sampleChunk);
+
+    const opened = decryptCallRelayChunk(keyB64, 'call-hotspot-1', sealed.payload, sealed.iv, sealed.enc);
+    expect(opened).toBe(sampleChunk);
+
+    const wrongCall = decryptCallRelayChunk(keyB64, 'call-other', sealed.payload, sealed.iv, sealed.enc);
+    expect(wrongCall).toBeNull();
+  });
 });

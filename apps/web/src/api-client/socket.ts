@@ -202,6 +202,19 @@ export class MessengerSocketManager {
     this.emit(SOCKET_EVENTS.CALL_UPGRADE_VIDEO, { callId, targetUserId });
   }
 
+  sendCallMediaRelay(data: {
+    callId: string;
+    targetUserId: string;
+    kind: 'audio' | 'video' | 'control';
+    seq: number;
+    ts: number;
+    payload: string;
+    iv?: string;
+    enc?: boolean;
+  }): void {
+    this.emit(SOCKET_EVENTS.CALL_MEDIA_RELAY, data);
+  }
+
   endCall(callId: string, targetUserId: string, durationSeconds?: number): void {
     this.emit(SOCKET_EVENTS.CALL_END, { callId, targetUserId, durationSeconds });
   }

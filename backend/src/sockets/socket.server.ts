@@ -524,6 +524,20 @@ export class SocketServer {
         });
       });
 
+      socket.on(SOCKET_EVENTS.CALL_MEDIA_RELAY, ({ callId, targetUserId, kind, seq, ts, payload, iv, enc }) => {
+        if (!callId || !targetUserId || !payload) return;
+        this.io.to(`user:${targetUserId}`).emit(SOCKET_EVENTS.CALL_MEDIA_RELAY, {
+          callId,
+          senderId: userId,
+          kind,
+          seq,
+          ts,
+          payload,
+          ...(iv ? { iv } : {}),
+          ...(enc ? { enc } : {}),
+        });
+      });
+
       socket.on(SOCKET_EVENTS.CALL_END, async ({ callId, targetUserId, durationSeconds }) => {
         console.log(`📞 [CALL] Call ${callId} ended by ${userLabel} (duration: ${durationSeconds || 0}s)`);
         const updated = await callsService

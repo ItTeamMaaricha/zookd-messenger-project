@@ -12,9 +12,12 @@ import {
   CallType,
   DEFAULT_CALL_RING_TIMEOUT_SECONDS,
   SOCKET_EVENTS,
+  decryptCallRelayChunk,
+  encryptCallRelayChunk,
 } from '@messenger/shared';
 import { useAuth } from './AuthContext';
 import { webE2ee } from '../lib/e2eeClient';
+import { WebRelayMediaSession } from '../lib/relayMedia';
 
 export interface ActiveCallParticipant {
   userId: string;
@@ -50,6 +53,8 @@ interface SocketContextType {
   localVideoStream: MediaStream | null;
   remoteStreams: Record<string, MediaStream>;
   remoteScreenStreams: Record<string, MediaStream>;
+  relayVideoFrames: Record<string, string>;
+  isRelayActive: boolean;
   remoteMediaState: Record<
     string,
     { isMuted?: boolean; isVideoEnabled?: boolean; isScreenSharing?: boolean }
@@ -101,6 +106,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
   const [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [remoteScreenStreams, setRemoteScreenStreams] = useState<Record<string, MediaStream>>({});
+  const [relayVideoFrames, setRelayVideoFrames] = useState<Record<string, string>>({});
+  const [isRelayActive, setIsRelayActive] = useState(false);
   const [remoteMediaState, setRemoteMediaState] = useState<
     Record<string, { isMuted?: boolean; isVideoEnabled?: boolean; isScreenSharing?: boolean }>
   >({});
@@ -150,6 +157,9 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const creatingOfferForCallRef = useRef<string | null>(null);
   const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
   const hasTurnRelayRef = useRef<boolean>(false);
+  const relaySessionRef = useRef<WebRelayMediaSession | null>(null);
+  const relayActiveRef = useRef<boolean>(false);
+  const relaySeqRef = useRef<number>(0);
 
   useEffect(() => {
     activeCallRef.current = activeCall;
@@ -311,6 +321,13 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       clearTimeout(missedTimerRef.current);
       missedTimerRef.current = null;
     }
+    if (relaySessionRef.current) {
+      relaySessionRef.current.stop();
+      relaySessionRef.current = null;
+    }
+    relayActiveRef.current = false;
+    setIsRelayActive(false);
+    setRelayVideoFrames({});
     cleanupP2POnly();
     meshPeersRef.current.forEach((pc) => {
       try {
@@ -560,6 +577,12 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'connected') {
+        if (relaySessionRef.current) {
+          relaySessionRef.current.stop();
+          relaySessionRef.current = null;
+          relayActiveRef.current = false;
+          setIsRelayActive(false);
+        }
         setNetworkQuality('GOOD');
         setCallNotice(null);
         if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
@@ -1407,6 +1430,30 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     });
 
+    socketManager.on(SOCKET_EVENTS.CALL_MEDIA_RELAY, (msg: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || msg?.callId !== cur.id || !msg?.payload) return;
+      const peerId = msg.senderId || (cur.callerId === userId ? cur.recipientId : cur.callerId);
+      if (!relayActiveRef.current && peerId) {
+        void activateWebMediaRelayRef.current(cur.id, peerId, false);
+      }
+      const decrypted = decryptCallRelayChunk(
+        currentCallKeyRef.current,
+        cur.id,
+        msg.payload,
+        msg.iv,
+        msg.enc
+      );
+      if (!decrypted) return;
+      if (msg.kind === 'audio') {
+        relaySessionRef.current?.feedAudioChunk(decrypted);
+      } else if (msg.kind === 'video' && peerId) {
+        setRelayVideoFrames((prev) =>
+          prev[peerId] === decrypted ? prev : { ...prev, [peerId]: decrypted }
+        );
+      }
+    });
+
     return () => {
       cleanupCall();
       socketManager.disconnect();
@@ -1522,6 +1569,85 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return () => clearInterval(timer);
   }, [activeCall?.id, activeCall?.status]);
 
+  const activateWebMediaRelay = async (callId: string, peerId: string, notifyPeer = true) => {
+    if (relayActiveRef.current) return;
+    relayActiveRef.current = true;
+    setIsRelayActive(true);
+    setCallNotice(null);
+
+    if (statsIntervalRef.current) {
+      clearInterval(statsIntervalRef.current);
+      statsIntervalRef.current = null;
+    }
+    if (peerConnectionRef.current) {
+      try {
+        peerConnectionRef.current.close();
+      } catch {}
+      peerConnectionRef.current = null;
+    }
+
+    if (
+      !localStreamRef.current &&
+      typeof navigator !== 'undefined' &&
+      typeof navigator.mediaDevices?.getUserMedia === 'function'
+    ) {
+      try {
+        await acquireLocalMedia(isVideoEnabledRef.current, selectedVideoDeviceId || undefined);
+      } catch {}
+    }
+
+    const session = new WebRelayMediaSession();
+    relaySessionRef.current = session;
+    session.startAudio(
+      localStreamRef.current,
+      isMutedRef.current,
+      (base64Mulaw) => {
+        const wrapped = encryptCallRelayChunk(currentCallKeyRef.current, callId, base64Mulaw);
+        socketRef.current?.sendCallMediaRelay({
+          callId,
+          targetUserId: peerId,
+          kind: 'audio',
+          seq: ++relaySeqRef.current,
+          ts: Date.now(),
+          ...wrapped,
+        });
+      },
+      selectedSinkId
+    );
+
+    if (isVideoEnabledRef.current && localStreamRef.current?.getVideoTracks().length) {
+      session.startVideoCapture(localStreamRef.current, (dataUrl) => {
+        const wrapped = encryptCallRelayChunk(currentCallKeyRef.current, callId, dataUrl);
+        socketRef.current?.sendCallMediaRelay({
+          callId,
+          targetUserId: peerId,
+          kind: 'video',
+          seq: ++relaySeqRef.current,
+          ts: Date.now(),
+          ...wrapped,
+        });
+      });
+    }
+
+    if (notifyPeer) {
+      socketRef.current?.sendCallMediaRelay({
+        callId,
+        targetUserId: peerId,
+        kind: 'control',
+        seq: ++relaySeqRef.current,
+        ts: Date.now(),
+        payload: 'RELAY_START',
+      });
+    }
+
+    setNetworkQuality('GOOD');
+    if (!callStartedAtRef.current) callStartedAtRef.current = Date.now();
+    setActiveCall((prev) => (prev ? { ...prev, status: CallStatus.CONNECTED } : null));
+  };
+
+  const activateWebMediaRelayRef = useRef(activateWebMediaRelay);
+  activateWebMediaRelayRef.current = activateWebMediaRelay;
+
   // Periodic handshake & state reconciliation while P2P call is negotiating
   const pendingWebCallId = activeCall?.id;
   const pendingWebCallStatus = activeCall?.status;
@@ -1619,12 +1745,16 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         })();
       }
 
-      if (cur.status === CallStatus.CONNECTING && Date.now() - startedAt > 14000) {
-        setCallNotice(
-          hasTurnRelayRef.current
-            ? 'Audio/video is taking longer than expected — retrying ICE relay path...'
-            : 'Hotspot / symmetric NAT blocked direct P2P media — configure free Metered/Cloudflare TURN keys on Render or switch off hotspot.'
-        );
+      const relayAfterMs = hasTurnRelayRef.current ? 16000 : 10000;
+      if (
+        cur.status === CallStatus.CONNECTING &&
+        !relayActiveRef.current &&
+        Date.now() - startedAt > relayAfterMs
+      ) {
+        const peerId = cur.callerId === user.id ? cur.recipientId : cur.callerId;
+        if (peerId) {
+          void activateWebMediaRelay(cur.id, peerId, true);
+        }
       }
     }, 2000);
     return () => clearInterval(interval);
@@ -1965,6 +2095,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         t.enabled = !next;
       });
     }
+    relaySessionRef.current?.setMuted(next);
     if (livekitRoomRef.current) {
       livekitRoomRef.current.localParticipant.setMicrophoneEnabled(!next).catch(() => {});
     }
@@ -2006,6 +2137,7 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
       await replaceOutboundVideoTrack(null);
+      relaySessionRef.current?.stopVideoCapture();
       setIsVideoEnabled(false);
       setLocalVideoStream(null);
       broadcastMediaState({ isVideoEnabled: false });
@@ -2040,6 +2172,23 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void api.upgradeCallToVideo(cur.id).catch(() => {});
       }
       await replaceOutboundVideoTrack(vidTrack);
+      const activeRelayCall = activeCallRef.current;
+      if (activeRelayCall && relayActiveRef.current && relaySessionRef.current && localStreamRef.current) {
+        const peerId = activeRelayCall.callerId === user?.id ? activeRelayCall.recipientId : activeRelayCall.callerId;
+        if (peerId) {
+          relaySessionRef.current.startVideoCapture(localStreamRef.current, (dataUrl) => {
+            const wrapped = encryptCallRelayChunk(currentCallKeyRef.current, activeRelayCall.id, dataUrl);
+            socketRef.current?.sendCallMediaRelay({
+              callId: activeRelayCall.id,
+              targetUserId: peerId,
+              kind: 'video',
+              seq: ++relaySeqRef.current,
+              ts: Date.now(),
+              ...wrapped,
+            });
+          });
+        }
+      }
       broadcastMediaState({ isVideoEnabled: true, callType: CallType.VIDEO });
       void refreshAudioDevices();
     } catch (err: any) {
@@ -2133,11 +2282,29 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localStreamRef.current?.addTrack(vidTrack);
       setLocalVideoStream(new MediaStream([vidTrack]));
       await replaceOutboundVideoTrack(vidTrack);
+      const activeRelayCall = activeCallRef.current;
+      if (activeRelayCall && relayActiveRef.current && relaySessionRef.current && localStreamRef.current) {
+        const peerId = activeRelayCall.callerId === user?.id ? activeRelayCall.recipientId : activeRelayCall.callerId;
+        if (peerId) {
+          relaySessionRef.current.startVideoCapture(localStreamRef.current, (dataUrl) => {
+            const wrapped = encryptCallRelayChunk(currentCallKeyRef.current, activeRelayCall.id, dataUrl);
+            socketRef.current?.sendCallMediaRelay({
+              callId: activeRelayCall.id,
+              targetUserId: peerId,
+              kind: 'video',
+              seq: ++relaySeqRef.current,
+              ts: Date.now(),
+              ...wrapped,
+            });
+          });
+        }
+      }
     } catch {}
   };
 
   const selectAudioOutput = async (deviceId: string) => {
     setSelectedSinkId(deviceId);
+    relaySessionRef.current?.setSinkId(deviceId);
     const el = remoteAudioRef.current as any;
     if (el && typeof el.setSinkId === 'function') {
       await el.setSinkId(deviceId).catch(() => {});
@@ -2163,6 +2330,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localVideoStream,
       remoteStreams,
       remoteScreenStreams,
+      relayVideoFrames,
+      isRelayActive,
       remoteMediaState,
       networkQuality,
       callTelemetry,
@@ -2205,6 +2374,8 @@ export const SocketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localVideoStream,
       remoteStreams,
       remoteScreenStreams,
+      relayVideoFrames,
+      isRelayActive,
       remoteMediaState,
       networkQuality,
       callTelemetry,

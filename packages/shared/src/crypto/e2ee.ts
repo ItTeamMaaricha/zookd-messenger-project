@@ -951,3 +951,56 @@ export function decryptCallKeyFromEnvelope(
   }
   return { callKeyB64: parsed.callKeyB64, epoch: parsed.epoch };
 }
+
+/**
+ * Encrypts a UTF-8/Base64 call relay media chunk (audio or video frame) using AES-256-GCM
+ * keyed by the session's verified E2EE call key.
+ */
+export function encryptCallRelayChunk(
+  callKeyB64: string | null | undefined,
+  callId: string,
+  plainText: string
+): { payload: string; iv?: string; enc: boolean } {
+  if (!callKeyB64) {
+    return { payload: plainText, enc: false };
+  }
+  try {
+    const key = fromBase64(callKeyB64);
+    if (key.length !== 32) {
+      return { payload: plainText, enc: false };
+    }
+    const iv = randomBytes(12);
+    const aad = textEncoder.encode(`relay|${callId}`);
+    const ct = gcm(key, iv, aad).encrypt(textEncoder.encode(plainText));
+    return { payload: toBase64(ct), iv: toBase64(iv), enc: true };
+  } catch {
+    return { payload: plainText, enc: false };
+  }
+}
+
+/**
+ * Decrypts a call relay media chunk received over WebSocket fallback.
+ */
+export function decryptCallRelayChunk(
+  callKeyB64: string | null | undefined,
+  callId: string,
+  payload: string,
+  iv?: string,
+  enc?: boolean
+): string | null {
+  if (!enc || !iv) {
+    return payload;
+  }
+  if (!callKeyB64) {
+    return null;
+  }
+  try {
+    const key = fromBase64(callKeyB64);
+    if (key.length !== 32) return null;
+    const aad = textEncoder.encode(`relay|${callId}`);
+    const pt = gcm(key, fromBase64(iv), aad).decrypt(fromBase64(payload));
+    return textDecoder.decode(pt);
+  } catch {
+    return null;
+  }
+}

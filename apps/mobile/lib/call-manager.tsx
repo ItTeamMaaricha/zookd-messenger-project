@@ -15,6 +15,8 @@ import {
   DEFAULT_CALL_RING_TIMEOUT_SECONDS,
   SOCKET_EVENTS,
   User,
+  decryptCallRelayChunk,
+  encryptCallRelayChunk,
 } from '@messenger/shared';
 import { apiClient, RESOLVED_API_URL, socketManager } from './app-services';
 import { mobileE2ee } from './e2eeMobile';
@@ -95,6 +97,8 @@ interface MobileCallContextValue {
   isCameraFront: boolean;
   localVideoStream: MediaStream | null;
   remoteVideoStreams: Record<string, MediaStream>;
+  relayVideoFrames: Record<string, string>;
+  isRelayActive: boolean;
   sfuVideoTracks: Record<string, any>;
   localSfuVideoTrack: any;
   remoteMediaState: Record<string, { isMuted?: boolean; isVideoEnabled?: boolean }>;
@@ -170,6 +174,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const [isCameraFront, setIsCameraFront] = useState(true);
   const [localVideoStream, setLocalVideoStream] = useState<MediaStream | null>(null);
   const [remoteVideoStreams, setRemoteVideoStreams] = useState<Record<string, MediaStream>>({});
+  const [relayVideoFrames, setRelayVideoFrames] = useState<Record<string, string>>({});
+  const [isRelayActive, setIsRelayActive] = useState(false);
   const [sfuVideoTracks, setSfuVideoTracks] = useState<Record<string, any>>({});
   const [localSfuVideoTrack, setLocalSfuVideoTrack] = useState<any>(null);
   const [remoteMediaState, setRemoteMediaState] = useState<
@@ -227,6 +233,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
   const creatingOfferForCallRef = useRef<string | null>(null);
   const hasTurnRelayRef = useRef<boolean>(false);
+  const relayActiveRef = useRef<boolean>(false);
+  const relaySeqRef = useRef<number>(0);
+  const activateMobileMediaRelayRef = useRef<
+    (callId: string, peerId: string, notifyPeer?: boolean) => Promise<void>
+  >(async () => {});
   const initiatingCallRef = useRef(false);
   const audioSessionStartedRef = useRef(false);
   const missedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -492,6 +503,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const terminateCallState = useCallback(
     (closedCallId?: string) => {
       if (closedCallId) endedCallsRef.current.add(closedCallId);
+      relayActiveRef.current = false;
+      setIsRelayActive(false);
+      setRelayVideoFrames({});
+      if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.stopMediaRelay) {
+        void NativeModules.CallAudioBridge.stopMediaRelay().catch(() => {});
+      }
       cleanupAllMedia();
       activeCallRef.current = null;
       currentCallKeyRef.current = null;
@@ -665,6 +682,72 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       return updated;
     });
   }, [syncForegroundService]);
+
+  const activateMobileMediaRelay = useCallback(
+    async (callId: string, peerId: string, notifyPeer = true) => {
+      if (relayActiveRef.current) return;
+      relayActiveRef.current = true;
+      setIsRelayActive(true);
+      setCallNotice(null);
+
+      // Stop P2P WebRTC socket & audio track cleanly so native AudioRecord gets exclusive clean mic access
+      if (pcRef.current) {
+        try {
+          pcRef.current.close();
+        } catch {}
+        pcRef.current = null;
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getAudioTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+          localStreamRef.current?.removeTrack(t);
+        });
+      }
+
+      if (Platform.OS === 'android' && NativeModules?.CallAudioBridge) {
+        const wantSpeaker =
+          activeCallRef.current?.callType === CallType.VIDEO || isVideoEnabledRef.current;
+        const targetRoute: AudioRoute = wantSpeaker
+          ? 'SPEAKER'
+          : audioRouteRef.current || 'EARPIECE';
+        if (NativeModules.CallAudioBridge.startRelayAudio) {
+          await NativeModules.CallAudioBridge.startRelayAudio(mutedRef.current).catch(() => {});
+        }
+        if (NativeModules.CallAudioBridge.setAudioRoute) {
+          await NativeModules.CallAudioBridge.setAudioRoute(targetRoute).catch(() => {});
+        }
+        if (isVideoEnabledRef.current) {
+          const vidTrack = localStreamRef.current?.getVideoTracks()[0] as any;
+          if (vidTrack && typeof vidTrack._setVideoEffects === 'function') {
+            try {
+              vidTrack._setVideoEffects(['zookd_relay']);
+            } catch {}
+          }
+          if (NativeModules.CallAudioBridge.setRelayVideoCaptureEnabled) {
+            await NativeModules.CallAudioBridge.setRelayVideoCaptureEnabled(true).catch(() => {});
+          }
+        }
+      }
+
+      if (notifyPeer && peerId) {
+        socketManager.sendCallMediaRelay({
+          callId,
+          targetUserId: peerId,
+          kind: 'control',
+          seq: ++relaySeqRef.current,
+          ts: Date.now(),
+          payload: 'RELAY_START',
+        });
+      }
+
+      markConnected();
+    },
+    [markConnected]
+  );
+
+  activateMobileMediaRelayRef.current = activateMobileMediaRelay;
 
   const createPeerConnection = useCallback(
     async (callId: string, targetUserId: string): Promise<RTCPeerConnection | null> => {
@@ -1468,9 +1551,41 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
     });
 
+    const subRelayAudio = DeviceEventEmitter.addListener('ZookdRelayAudio', (payload: any) => {
+      const cur = activeCallRef.current;
+      const b64 = payload?.base64;
+      if (!cur || !relayActiveRef.current || !cur.recipientId || !b64) return;
+      const wrapped = encryptCallRelayChunk(currentCallKeyRef.current, cur.callId, b64);
+      socketManager.sendCallMediaRelay({
+        callId: cur.callId,
+        targetUserId: cur.recipientId,
+        kind: 'audio',
+        seq: ++relaySeqRef.current,
+        ts: Date.now(),
+        ...wrapped,
+      });
+    });
+
+    const subRelayVideo = DeviceEventEmitter.addListener('ZookdRelayVideoFrame', (payload: any) => {
+      const cur = activeCallRef.current;
+      const dataUrl = payload?.dataUrl;
+      if (!cur || !relayActiveRef.current || !cur.recipientId || !dataUrl) return;
+      const wrapped = encryptCallRelayChunk(currentCallKeyRef.current, cur.callId, dataUrl);
+      socketManager.sendCallMediaRelay({
+        callId: cur.callId,
+        targetUserId: cur.recipientId,
+        kind: 'video',
+        seq: ++relaySeqRef.current,
+        ts: Date.now(),
+        ...wrapped,
+      });
+    });
+
     return () => {
       subDismiss.remove();
       subAction.remove();
+      subRelayAudio.remove();
+      subRelayVideo.remove();
     };
   }, [user?.id, dismissIncomingOsAlert, terminateCallState]);
 
@@ -1583,12 +1698,14 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           } catch {}
         })();
       }
-      if (cur.status === 'CONNECTING' && Date.now() - startedAt > 14000) {
-        setCallNotice(
-          hasTurnRelayRef.current
-            ? 'Audio/video is taking longer than expected — retrying ICE relay path...'
-            : 'Hotspot / symmetric NAT blocked direct P2P media — configure free Metered/Cloudflare TURN keys on Render or switch off hotspot.'
-        );
+      const relayAfterMs = hasTurnRelayRef.current ? 16000 : 10000;
+      if (
+        cur.status === 'CONNECTING' &&
+        !relayActiveRef.current &&
+        Date.now() - startedAt > relayAfterMs &&
+        cur.recipientId
+      ) {
+        void activateMobileMediaRelayRef.current(cur.callId, cur.recipientId, true);
       }
     }, 2000);
     return () => clearInterval(interval);
@@ -1965,6 +2082,30 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       }
     );
 
+    const unMediaRelay = socketManager.on(SOCKET_EVENTS.CALL_MEDIA_RELAY, (msg: any) => {
+      const cur = activeCallRef.current;
+      if (!cur || msg?.callId !== cur.callId || !msg?.payload) return;
+      const peerId = msg.senderId || cur.recipientId;
+      if (!relayActiveRef.current && peerId) {
+        void activateMobileMediaRelayRef.current(cur.callId, peerId, false);
+      }
+      const decrypted = decryptCallRelayChunk(
+        currentCallKeyRef.current,
+        cur.callId,
+        msg.payload,
+        msg.iv,
+        msg.enc
+      );
+      if (!decrypted) return;
+      if (msg.kind === 'audio' && Platform.OS === 'android' && NativeModules?.CallAudioBridge?.feedRelayAudioChunk) {
+        void NativeModules.CallAudioBridge.feedRelayAudioChunk(decrypted).catch(() => {});
+      } else if (msg.kind === 'video' && peerId) {
+        setRelayVideoFrames((prev) =>
+          prev[peerId] === decrypted ? prev : { ...prev, [peerId]: decrypted }
+        );
+      }
+    });
+
     return () => {
       unConnect();
       unDisconnect();
@@ -1988,6 +2129,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       unKeyRotated();
       unMediaState();
       unUpgradeVideo();
+      unMediaRelay();
     };
   }, [
     user?.id,
@@ -2455,6 +2597,9 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         t.enabled = !next;
       });
     }
+    if (Platform.OS === 'android' && relayActiveRef.current && NativeModules?.CallAudioBridge?.setRelayAudioMuted) {
+      void NativeModules.CallAudioBridge.setRelayAudioMuted(next).catch(() => {});
+    }
     const cur = activeCallRef.current;
     if (cur) {
       if (cur.recipientId && cur.callMode === CallMode.P2P) {
@@ -2521,9 +2666,17 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
     if (!next) {
       localStreamRef.current?.getVideoTracks().forEach((t) => {
+        if (typeof (t as any)._setVideoEffects === 'function') {
+          try {
+            (t as any)._setVideoEffects([]);
+          } catch {}
+        }
         t.stop();
         localStreamRef.current?.removeTrack(t);
       });
+      if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.setRelayVideoCaptureEnabled) {
+        void NativeModules.CallAudioBridge.setRelayVideoCaptureEnabled(false).catch(() => {});
+      }
       await replaceMobileVideoTrack(null);
       setIsVideoEnabled(false);
       setLocalVideoStream(null);
@@ -2562,6 +2715,14 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         void apiClient.upgradeCallToVideo(cur.callId).catch(() => {});
       }
       await replaceMobileVideoTrack(vidTrack);
+      if (relayActiveRef.current && Platform.OS === 'android' && NativeModules?.CallAudioBridge) {
+        if (typeof (vidTrack as any)._setVideoEffects === 'function') {
+          try {
+            (vidTrack as any)._setVideoEffects(['zookd_relay']);
+          } catch {}
+        }
+        void NativeModules.CallAudioBridge.setRelayVideoCaptureEnabled?.(true).catch(() => {});
+      }
       socketManager.sendCallMediaState(cur.callId, {
         ...(cur.callMode === CallMode.P2P && cur.recipientId ? { targetUserId: cur.recipientId } : {}),
         callSessionId: cur.callId,
@@ -2724,6 +2885,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       isCameraFront,
       localVideoStream,
       remoteVideoStreams,
+      relayVideoFrames,
+      isRelayActive,
       sfuVideoTracks,
       localSfuVideoTrack,
       remoteMediaState,
@@ -2770,6 +2933,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       isCameraFront,
       localVideoStream,
       remoteVideoStreams,
+      relayVideoFrames,
+      isRelayActive,
       sfuVideoTracks,
       localSfuVideoTrack,
       remoteMediaState,

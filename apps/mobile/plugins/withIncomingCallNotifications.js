@@ -132,6 +132,7 @@ module.exports = function withIncomingCallNotifications(config) {
       fs.mkdirSync(sourceDir, { recursive: true });
       for (const fileName of [
         'ZookdRingtonePlayer.kt',
+        'ZookdMediaRelayEngine.kt',
         'ZookdCallNotificationHelper.kt',
         'ZookdCallActionReceiver.kt',
         'ZookdFirebaseMessagingService.kt',

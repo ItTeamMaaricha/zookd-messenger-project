@@ -112,6 +112,7 @@ export const SOCKET_EVENTS = {
   CALL_ICE_CANDIDATE: 'call:ice-candidate',
   CALL_MUTE: 'call:mute',
   CALL_MEDIA_STATE: 'call:media-state',
+  CALL_MEDIA_RELAY: 'call:media-relay',
   CALL_UPGRADE_VIDEO: 'call:upgrade-video',
   CALL_END: 'call:end',
   CALL_MISSED: 'call:missed',

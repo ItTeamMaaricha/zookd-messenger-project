@@ -259,6 +259,8 @@ export const ActiveCallModal: React.FC = () => {
     isCameraFront,
     localVideoStream,
     remoteVideoStreams,
+    relayVideoFrames,
+    isRelayActive,
     sfuVideoTracks,
     localSfuVideoTrack,
     remoteMediaState,
@@ -506,7 +508,21 @@ export const ActiveCallModal: React.FC = () => {
               </Text>
             </View>
 
-            {callQuality ? (
+            {isRelayActive ? (
+              <View
+                style={[
+                  styles.modePill,
+                  {
+                    backgroundColor: ctrl.pillBg,
+                    borderColor: accent,
+                  },
+                ]}
+              >
+                <Text style={[styles.modePillText, { color: ctrl.pillText }]}>
+                  E2EE Relay
+                </Text>
+              </View>
+            ) : callQuality ? (
               <View
                 style={[
                   styles.modePill,
@@ -554,11 +570,17 @@ export const ActiveCallModal: React.FC = () => {
             <View style={styles.videoStage}>
               {callMode === CallMode.P2P ? (
                 <View style={styles.p2pVideoWrap}>
-                  {peerRemoteStream && peerRemoteStream.getVideoTracks().length > 0 ? (
+                  {isConnected && !isRelayActive && peerRemoteStream && peerRemoteStream.getVideoTracks().length > 0 ? (
                     <MobileVideoSurface
                       stream={peerRemoteStream}
                       zOrder={0}
                       style={StyleSheet.absoluteFillObject}
+                    />
+                  ) : peerUserId && relayVideoFrames[peerUserId] ? (
+                    <Image
+                      source={{ uri: relayVideoFrames[peerUserId] }}
+                      style={StyleSheet.absoluteFillObject}
+                      resizeMode="cover"
                     />
                   ) : (
                     <View style={styles.videoPlaceholder}>

@@ -65,6 +65,8 @@ export const AudioCallModal: React.FC = () => {
     localVideoStream,
     remoteStreams,
     remoteScreenStreams,
+    relayVideoFrames,
+    isRelayActive,
     remoteMediaState,
     networkQuality,
     callTelemetry,
@@ -357,7 +359,13 @@ export const AudioCallModal: React.FC = () => {
                   }
                 >
                   <Wifi className="w-3.5 h-3.5" />
-                  {callTelemetry ? `${networkQuality} (${callTelemetry.rttMs}ms)` : networkQuality}
+                  {isRelayActive
+                    ? 'E2EE Relay'
+                    : callTelemetry
+                      ? `${networkQuality} (${callTelemetry.rttMs}ms)`
+                      : isConnected
+                        ? networkQuality
+                        : 'Connecting...'}
                 </span>
                 <button
                   onClick={() => setIsTheaterExpanded((v) => !v)}
@@ -394,10 +402,16 @@ export const AudioCallModal: React.FC = () => {
 
               {callMode === CallMode.P2P ? (
                 <div className="relative flex-1 min-h-0 rounded-2xl overflow-hidden bg-[#182229] flex items-center justify-center">
-                  {peerUserId && remoteStreams[peerUserId]?.getVideoTracks().length ? (
+                  {isConnected && !isRelayActive && peerUserId && remoteStreams[peerUserId]?.getVideoTracks().length ? (
                     <StreamVideo
                       stream={remoteStreams[peerUserId]}
                       muted
+                      className="w-full h-full object-cover"
+                    />
+                  ) : peerUserId && relayVideoFrames[peerUserId] ? (
+                    <img
+                      src={relayVideoFrames[peerUserId]}
+                      alt={peerName}
                       className="w-full h-full object-cover"
                     />
                   ) : (
@@ -674,7 +688,13 @@ export const AudioCallModal: React.FC = () => {
                 }
               >
                 <Wifi className="w-3.5 h-3.5" />
-                {callTelemetry ? `${networkQuality} (${callTelemetry.rttMs}ms)` : networkQuality}
+                {isRelayActive
+                    ? 'E2EE Relay'
+                    : callTelemetry
+                      ? `${networkQuality} (${callTelemetry.rttMs}ms)`
+                      : isConnected
+                        ? networkQuality
+                        : 'Connecting...'}
               </span>
               <button
                 onClick={minimizeCall}
