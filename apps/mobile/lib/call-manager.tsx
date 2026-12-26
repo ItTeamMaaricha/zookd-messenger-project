@@ -264,8 +264,12 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   const pendingIceRef = useRef<RTCIceCandidateInit[]>([]);
   const pendingOfferRef = useRef<{ callId: string; callerId: string; payload: any } | null>(null);
   const creatingOfferForCallRef = useRef<string | null>(null);
+  const creatingPcPromiseRef = useRef<Promise<RTCPeerConnection | null> | null>(null);
   const hasTurnRelayRef = useRef<boolean>(false);
   const relayActiveRef = useRef<boolean>(false);
+  const relayReadyRef = useRef<boolean>(false);
+  const relayAudioQueueRef = useRef<string[]>([]);
+  const lastRelayKeyRecoveryAtRef = useRef<number>(0);
   const relaySeqRef = useRef<number>(0);
   const activateMobileMediaRelayRef = useRef<
     (callId: string, peerId: string, notifyPeer?: boolean) => Promise<void>
@@ -571,6 +575,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.stopMediaRelay) {
         void NativeModules.CallAudioBridge.stopMediaRelay().catch(() => {});
       }
+      creatingPcPromiseRef.current = null;
+      relayReadyRef.current = false;
+      relayAudioQueueRef.current = [];
+      lastRelayKeyRecoveryAtRef.current = 0;
       if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.stopSpeechTranscription) {
         void NativeModules.CallAudioBridge.stopSpeechTranscription().catch(() => {});
       }
@@ -731,6 +739,10 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         connectedTimestamp: prev.connectedTimestamp ?? Date.now(),
       };
       void syncForegroundService(updated);
+      const lkNative = getLiveKitNative();
+      if (Platform.OS === 'android' && !relayActiveRef.current && NativeModules?.CallAudioBridge?.resetAudioForCall) {
+        void NativeModules.CallAudioBridge.resetAudioForCall().catch(() => {});
+      }
       if (
         updated.callType === CallType.VIDEO &&
         audioRouteRef.current === 'EARPIECE'
@@ -738,19 +750,24 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         speakerRef.current = true;
         setSpeaker(true);
         setAudioRoute('SPEAKER');
-        if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.setAudioRoute) {
-          void NativeModules.CallAudioBridge.setAudioRoute('SPEAKER').catch(() => {});
-        }
-        const lkNative = getLiveKitNative();
         if (lkNative) {
           void lkNative.AudioSession.selectAudioOutput('speaker').catch(() => {});
         }
-      } else if (
-        updated.callType === CallType.AUDIO &&
-        Platform.OS === 'android' &&
-        NativeModules?.CallAudioBridge?.setAudioRoute
-      ) {
-        void NativeModules.CallAudioBridge.setAudioRoute(audioRouteRef.current || 'EARPIECE').catch(() => {});
+        if (Platform.OS === 'android' && relayActiveRef.current && NativeModules?.CallAudioBridge?.setAudioRoute) {
+          void NativeModules.CallAudioBridge.setAudioRoute('SPEAKER').catch(() => {});
+        }
+      } else if (Platform.OS === 'android') {
+        if (relayActiveRef.current && NativeModules?.CallAudioBridge?.setAudioRoute) {
+          void NativeModules.CallAudioBridge.setAudioRoute(audioRouteRef.current || 'EARPIECE').catch(() => {});
+        } else if (lkNative && audioRouteRef.current && audioRouteRef.current !== 'EARPIECE') {
+          const outKey =
+            audioRouteRef.current === 'SPEAKER'
+              ? 'speaker'
+              : audioRouteRef.current === 'BLUETOOTH'
+                ? 'bluetooth'
+                : 'headset';
+          void lkNative.AudioSession.selectAudioOutput(outKey).catch(() => {});
+        }
       }
       return updated;
     });
@@ -760,10 +777,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
     async (callId: string, peerId: string, notifyPeer = true) => {
       if (relayActiveRef.current) return;
       relayActiveRef.current = true;
+      relayReadyRef.current = false;
       setIsRelayActive(true);
       setCallNotice(null);
 
-      // Stop P2P WebRTC socket & audio track cleanly so native AudioRecord gets exclusive clean mic access
+      // Stop P2P WebRTC socket & audio track AND release LiveKit AudioSession before opening AudioRecord
       if (pcRef.current) {
         try {
           pcRef.current.close();
@@ -779,6 +797,16 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         });
       }
 
+      const lkNative = getLiveKitNative();
+      if (lkNative && audioSessionStartedRef.current) {
+        try {
+          await lkNative.AudioSession.stopAudioSession();
+        } catch {}
+        audioSessionStartedRef.current = false;
+        // Brief pause so Android AudioFlinger releases WebRTC's native VOICE_COMMUNICATION input lock
+        await new Promise((r) => setTimeout(r, 150));
+      }
+
       if (Platform.OS === 'android' && NativeModules?.CallAudioBridge) {
         const wantSpeaker =
           activeCallRef.current?.callType === CallType.VIDEO || isVideoEnabledRef.current;
@@ -791,6 +819,11 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         if (NativeModules.CallAudioBridge.setAudioRoute) {
           await NativeModules.CallAudioBridge.setAudioRoute(targetRoute).catch(() => {});
         }
+        relayReadyRef.current = true;
+        const buffered = relayAudioQueueRef.current.splice(0);
+        for (const chunk of buffered) {
+          void NativeModules.CallAudioBridge.feedRelayAudioChunk?.(chunk).catch(() => {});
+        }
         if (isVideoEnabledRef.current) {
           const vidTrack = localStreamRef.current?.getVideoTracks()[0] as any;
           if (vidTrack && typeof vidTrack._setVideoEffects === 'function') {
@@ -802,6 +835,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
             await NativeModules.CallAudioBridge.setRelayVideoCaptureEnabled(true).catch(() => {});
           }
         }
+      } else {
+        relayReadyRef.current = true;
       }
 
       if (notifyPeer && peerId) {
@@ -833,165 +868,188 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       if (pcRef.current && (pcRef.current as any).signalingState !== 'closed') {
         return pcRef.current;
       }
+      if (creatingPcPromiseRef.current) {
+        return creatingPcPromiseRef.current;
+      }
 
-      let iceServers: RTCIceServer[] = [
-        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-      ];
-      let hasTurn = false;
-      try {
-        const res = await apiClient.getIceServers();
-        if (res.success && res.data?.iceServers?.length) {
-          iceServers = res.data.iceServers;
-          hasTurn =
-            Boolean(res.data.hasTurnRelay) ||
-            iceServers.some((s) =>
-              (Array.isArray(s.urls) ? s.urls : [s.urls]).some(
-                (u) => typeof u === 'string' && /^turns?:/i.test(u.trim())
-              )
-            );
-        }
-      } catch {}
-      hasTurnRelayRef.current = hasTurn;
+      const promise = (async (): Promise<RTCPeerConnection | null> => {
+        let iceServers: RTCIceServer[] = [
+          { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+        ];
+        let hasTurn = false;
+        try {
+          const res = await apiClient.getIceServers();
+          if (res.success && res.data?.iceServers?.length) {
+            iceServers = res.data.iceServers;
+            hasTurn =
+              Boolean(res.data.hasTurnRelay) ||
+              iceServers.some((s) =>
+                (Array.isArray(s.urls) ? s.urls : [s.urls]).some(
+                  (u) => typeof u === 'string' && /^turns?:/i.test(u.trim())
+                )
+              );
+          }
+        } catch {}
+        hasTurnRelayRef.current = hasTurn;
 
-      const pc = new RTCPeerConnection({
-        iceServers,
-        iceCandidatePoolSize: 4,
-        bundlePolicy: 'max-bundle',
-        rtcpMuxPolicy: 'require',
-      } as any);
-      pcRef.current = pc;
-      let lastIceRestartAt = 0;
-      const attemptCallerIceRestart = () => {
-        const now = Date.now();
-        if (now - lastIceRestartAt < 5000) return;
-        if (activeCallRef.current?.direction !== 'outgoing' || !targetUserId) return;
-        lastIceRestartAt = now;
-        void (async () => {
-          try {
-            const offer = await pc.createOffer({ iceRestart: true });
-            await pc.setLocalDescription(offer);
-            socketManager.sendCallOffer(callId, targetUserId, offer);
-          } catch {}
-        })();
-      };
+        const pc = new RTCPeerConnection({
+          iceServers,
+          iceCandidatePoolSize: 4,
+          bundlePolicy: 'max-bundle',
+          rtcpMuxPolicy: 'require',
+        } as any);
+        pcRef.current = pc;
+        let lastIceRestartAt = 0;
+        const attemptCallerIceRestart = () => {
+          const now = Date.now();
+          if (now - lastIceRestartAt < 5000) return;
+          if (activeCallRef.current?.direction !== 'outgoing' || !targetUserId) return;
+          lastIceRestartAt = now;
+          void (async () => {
+            try {
+              const offer = await pc.createOffer({ iceRestart: true });
+              await pc.setLocalDescription(offer);
+              socketManager.sendCallOffer(callId, targetUserId, offer);
+            } catch {}
+          })();
+        };
 
-      try {
-        const stream = await acquireMobileMedia(wantVideo);
-        if (stream) {
-          stream.getTracks().forEach((track) => {
-            const sender = pc.addTrack(track, stream);
-            if (
-              track.kind === 'audio' &&
-              lowDataModeRef.current &&
-              sender &&
-              typeof (sender as any).getParameters === 'function'
-            ) {
-              try {
-                const p = (sender as any).getParameters();
-                if (p?.encodings?.[0]) {
-                  p.encodings[0].maxBitrate = 24000;
-                  void (sender as any).setParameters(p).catch(() => {});
-                }
-              } catch {}
-            }
-          });
-        } else {
+        try {
+          const stream = await acquireMobileMedia(wantVideo);
+          if (stream && stream.getTracks().length > 0) {
+            stream.getAudioTracks().forEach((t) => {
+              t.enabled = !mutedRef.current;
+            });
+            stream.getTracks().forEach((track) => {
+              const sender = pc.addTrack(track, stream);
+              if (
+                track.kind === 'audio' &&
+                lowDataModeRef.current &&
+                sender &&
+                typeof (sender as any).getParameters === 'function'
+              ) {
+                try {
+                  const p = (sender as any).getParameters();
+                  if (p?.encodings?.[0]) {
+                    p.encodings[0].maxBitrate = 24000;
+                    void (sender as any).setParameters(p).catch(() => {});
+                  }
+                } catch {}
+              }
+            });
+          } else {
+            try {
+              (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
+              if (wantVideo) (pc as any).addTransceiver?.('video', { direction: 'recvonly' });
+            } catch {}
+          }
+        } catch (err: any) {
+          setCallNotice(err?.message || 'Microphone access unavailable; listen-only mode enabled.');
           try {
             (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
             if (wantVideo) (pc as any).addTransceiver?.('video', { direction: 'recvonly' });
           } catch {}
         }
-      } catch (err: any) {
-        setCallNotice(err?.message || 'Microphone access unavailable; listen-only mode enabled.');
-        try {
-          (pc as any).addTransceiver?.('audio', { direction: 'recvonly' });
-          if (wantVideo) (pc as any).addTransceiver?.('video', { direction: 'recvonly' });
-        } catch {}
-      }
 
-      pc.onicecandidate = (evt) => {
-        if (evt.candidate && targetUserId) {
-          const payload =
-            typeof evt.candidate.toJSON === 'function' ? evt.candidate.toJSON() : evt.candidate;
-          socketManager.sendIceCandidate(callId, targetUserId, payload);
-        }
-      };
+        pc.onicecandidate = (evt) => {
+          if (evt.candidate && targetUserId) {
+            const payload =
+              typeof evt.candidate.toJSON === 'function' ? evt.candidate.toJSON() : evt.candidate;
+            socketManager.sendIceCandidate(callId, targetUserId, payload);
+          }
+        };
 
-      pc.ontrack = (evt) => {
-        const remoteStream =
-          evt.streams && evt.streams[0]
-            ? evt.streams[0]
-            : typeof MediaStream !== 'undefined' && evt.track
-              ? new MediaStream([evt.track])
-              : null;
-        if (remoteStream && Platform.OS === 'web' && typeof Audio !== 'undefined') {
-          const audio = remoteAudioRef.current || new Audio();
-          audio.autoplay = true;
-          audio.srcObject = remoteStream;
-          remoteAudioRef.current = audio;
-          audio.play().catch(() => {});
-        }
-        if (
-          remoteStream &&
-          (evt.track?.kind === 'video' || remoteStream.getVideoTracks().length > 0)
-        ) {
-          setRemoteVideoStreams((prev) => {
-            const existing = prev[targetUserId];
-            if (existing && (existing === remoteStream || existing.id === remoteStream.id)) {
-              return prev;
-            }
-            return { ...prev, [targetUserId]: remoteStream };
-          });
-          setRemoteMediaState((prev) => ({
-            ...prev,
-            [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
-          }));
-        }
-        const curIce = (pc as any).iceConnectionState;
-        if (pc.connectionState === 'connected' || curIce === 'connected' || curIce === 'completed') {
-          markConnected();
-        }
-      };
+        pc.ontrack = (evt) => {
+          const remoteStream =
+            evt.streams && evt.streams[0]
+              ? evt.streams[0]
+              : typeof MediaStream !== 'undefined' && evt.track
+                ? new MediaStream([evt.track])
+                : null;
+          if (evt.track) {
+            evt.track.enabled = true;
+          }
+          if (remoteStream) {
+            remoteStream.getAudioTracks().forEach((t) => {
+              t.enabled = true;
+            });
+          }
+          if (remoteStream && Platform.OS === 'web' && typeof Audio !== 'undefined') {
+            const audio = remoteAudioRef.current || new Audio();
+            audio.autoplay = true;
+            audio.muted = false;
+            audio.volume = 1.0;
+            audio.srcObject = remoteStream;
+            remoteAudioRef.current = audio;
+            audio.play().catch(() => {});
+          }
+          if (
+            remoteStream &&
+            (evt.track?.kind === 'video' || remoteStream.getVideoTracks().length > 0)
+          ) {
+            setRemoteVideoStreams((prev) => {
+              const existing = prev[targetUserId];
+              if (existing && (existing === remoteStream || existing.id === remoteStream.id)) {
+                return prev;
+              }
+              return { ...prev, [targetUserId]: remoteStream };
+            });
+            setRemoteMediaState((prev) => ({
+              ...prev,
+              [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
+            }));
+          }
+          const curIce = (pc as any).iceConnectionState;
+          if (pc.connectionState === 'connected' || curIce === 'connected' || curIce === 'completed') {
+            markConnected();
+          }
+        };
 
-      pc.onconnectionstatechange = () => {
-        const state = pc.connectionState || 'unknown';
-        setWebrtcState(state);
-        if (state === 'connected') {
-          markConnected();
-        } else if (state === 'connecting' || state === 'new') {
-          setMediaState('connecting');
-        } else if (state === 'disconnected') {
-          setMediaState('reconnecting');
-          setNetworkStatus('reconnecting');
-          setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
-          attemptCallerIceRestart();
-          void reconcileWithServerRef.current();
-        } else if (state === 'closed') {
-          void reconcileWithServerRef.current();
-        } else if (state === 'failed') {
-          setMediaState('reconnecting');
-          setNetworkStatus('reconnecting');
-          setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
-          setCallNotice(
-            hasTurnRelayRef.current
-              ? 'Media path interrupted — retrying connection...'
-              : 'Hotspot / symmetric NAT blocked direct P2P media — configure TURN relay on Render or switch Wi-Fi.'
-          );
-          attemptCallerIceRestart();
-        }
-      };
+        pc.onconnectionstatechange = () => {
+          const state = pc.connectionState || 'unknown';
+          setWebrtcState(state);
+          if (state === 'connected') {
+            markConnected();
+          } else if (state === 'connecting' || state === 'new') {
+            setMediaState('connecting');
+          } else if (state === 'disconnected') {
+            setMediaState('reconnecting');
+            setNetworkStatus('reconnecting');
+            setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
+            attemptCallerIceRestart();
+            void reconcileWithServerRef.current();
+          } else if (state === 'closed') {
+            void reconcileWithServerRef.current();
+          } else if (state === 'failed') {
+            setMediaState('reconnecting');
+            setNetworkStatus('reconnecting');
+            setActiveCall((prev) => (prev ? { ...prev, status: 'RECONNECTING' } : prev));
+            setCallNotice(
+              hasTurnRelayRef.current
+                ? 'Media path interrupted — retrying connection...'
+                : 'Direct P2P blocked on this network — switching to encrypted relay...'
+            );
+            attemptCallerIceRestart();
+          }
+        };
 
-      (pc as any).oniceconnectionstatechange = () => {
-        const iceState = (pc as any).iceConnectionState || 'unknown';
-        if (iceState === 'connected' || iceState === 'completed') {
-          markConnected();
-        } else if (iceState === 'failed' || iceState === 'disconnected') {
-          setNetworkStatus('reconnecting');
-          attemptCallerIceRestart();
-        }
-      };
+        (pc as any).oniceconnectionstatechange = () => {
+          const iceState = (pc as any).iceConnectionState || 'unknown';
+          if (iceState === 'connected' || iceState === 'completed') {
+            markConnected();
+          } else if (iceState === 'failed' || iceState === 'disconnected') {
+            setNetworkStatus('reconnecting');
+            attemptCallerIceRestart();
+          }
+        };
 
-      return pc;
+        return pc;
+      })().finally(() => {
+        creatingPcPromiseRef.current = null;
+      });
+
+      creatingPcPromiseRef.current = promise;
+      return promise;
     },
     [acquireMobileMedia, ensureNativeGlobalsAndPermission, markConnected]
   );
@@ -1886,11 +1944,20 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
 
     const unAccept = socketManager.on(
       SOCKET_EVENTS.CALL_ACCEPT,
-      async ({ callId, userId: responderId }: any) => {
+      async ({ callId, userId: responderId, deviceId }: any) => {
         const cur = activeCallRef.current;
         if (!cur || cur.callId !== callId) return;
         setActiveCall((prev) => (prev ? { ...prev, status: 'CONNECTING' } : prev));
         const targetId = responderId || cur.recipientId;
+        if (targetId && (deviceId || !currentCallKeyRef.current)) {
+          void prepareCallMediaKey(
+            callId,
+            cur.keyEpoch || 1,
+            [targetId],
+            true,
+            'CALL_ACCEPT_SYNC'
+          );
+        }
         if (!targetId) return;
         await startOfferAsCaller(callId, targetId);
       }
@@ -2112,7 +2179,8 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       async (payload: any) => {
         const cur = activeCallRef.current;
         if (!cur || (payload?.callId !== cur.callId && payload?.callSessionId !== cur.callId)) return;
-        const nextEpoch = Number(payload?.keyEpoch || cur.keyEpoch + 1);
+        const nextEpoch = Number(payload?.epoch ?? payload?.keyEpoch ?? cur.keyEpoch ?? 1);
+        if (currentCallKeyRef.current && nextEpoch < cur.keyEpoch) return;
         setActiveCall((prev) => (prev ? { ...prev, keyEpoch: nextEpoch } : prev));
         const myId = userRef.current?.id;
         if (!myId) return;
@@ -2181,6 +2249,7 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       if (!relayActiveRef.current && peerId) {
         void activateMobileMediaRelayRef.current(cur.callId, peerId, false);
       }
+      if (msg.kind === 'control') return;
       const decrypted = decryptCallRelayChunk(
         currentCallKeyRef.current,
         cur.callId,
@@ -2188,8 +2257,27 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
         msg.iv,
         msg.enc
       );
-      if (!decrypted) return;
+      if (!decrypted) {
+        const now = Date.now();
+        if (now - lastRelayKeyRecoveryAtRef.current > 2000) {
+          lastRelayKeyRecoveryAtRef.current = now;
+          void prepareCallMediaKey(
+            cur.callId,
+            cur.keyEpoch || 1,
+            [],
+            false,
+            'RELAY_KEY_RECOVERY'
+          );
+        }
+        return;
+      }
       if (msg.kind === 'audio' && Platform.OS === 'android' && NativeModules?.CallAudioBridge?.feedRelayAudioChunk) {
+        if (!relayReadyRef.current) {
+          if (relayAudioQueueRef.current.length < 16) {
+            relayAudioQueueRef.current.push(decrypted);
+          }
+          return;
+        }
         void NativeModules.CallAudioBridge.feedRelayAudioChunk(decrypted).catch(() => {});
       } else if (msg.kind === 'video' && peerId) {
         setRelayVideoFrames((prev) =>

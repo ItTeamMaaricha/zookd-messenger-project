@@ -79,6 +79,7 @@ export const AudioCallModal: React.FC = () => {
     selectedVideoDeviceId,
     callNotice,
     isCallMinimized,
+    audioPlaybackBlocked,
     subtitlesEnabled,
     subtitleStatus,
     activeSubtitles,
@@ -94,6 +95,7 @@ export const AudioCallModal: React.FC = () => {
     toggleVideo,
     toggleScreenShare,
     toggleSubtitles,
+    unlockCallAudio,
     escalateCallToGroup,
     removeCallParticipant,
     selectAudioOutput,
@@ -188,6 +190,16 @@ export const AudioCallModal: React.FC = () => {
 
   return (
     <>
+      {audioPlaybackBlocked && activeCall && (
+        <button
+          onClick={unlockCallAudio}
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[65] bg-amber-500 hover:bg-amber-400 text-black font-semibold px-4 py-2 rounded-full shadow-xl flex items-center gap-2 text-xs animate-pulse"
+        >
+          <Volume2 className="w-4 h-4" />
+          <span>Browser paused call audio — Click here to enable speaker</span>
+        </button>
+      )}
+
       {callNotice && (
         <div className="fixed top-4 right-4 z-[60] bg-wa-bg-header border border-wa-green/40 text-wa-text-primary px-4 py-2.5 rounded-xl flex items-center gap-3 text-xs shadow-lg">
           <span>{callNotice}</span>

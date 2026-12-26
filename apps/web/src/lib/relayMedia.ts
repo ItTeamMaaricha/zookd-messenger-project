@@ -53,6 +53,35 @@ function base64ToUint8(b64: string): Uint8Array {
   return out;
 }
 
+let sharedRelayAudioCtx: AudioContext | null = null;
+
+function getOrCreateSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor = (window.AudioContext || (window as any).webkitAudioContext) as typeof AudioContext | undefined;
+  if (!Ctor) return null;
+  if (!sharedRelayAudioCtx || sharedRelayAudioCtx.state === 'closed') {
+    sharedRelayAudioCtx = new Ctor();
+  }
+  return sharedRelayAudioCtx;
+}
+
+/**
+ * Call synchronously inside user click / tap handlers (initiateCall, acceptCall, unmute)
+ * so Chrome/Edge/Safari keep Web Audio unlocked for incoming/outbound relay & WebRTC audio.
+ */
+export async function unlockSharedWebAudioContext(): Promise<boolean> {
+  const ctx = getOrCreateSharedAudioContext();
+  if (!ctx) return true;
+  try {
+    if (ctx.state === 'suspended') {
+      await ctx.resume();
+    }
+    return ctx.state === 'running';
+  } catch {
+    return ctx.state === 'running';
+  }
+}
+
 export class WebRelayMediaSession {
   private audioCtx: AudioContext | null = null;
   private sourceNode: MediaStreamAudioSourceNode | null = null;
@@ -65,62 +94,84 @@ export class WebRelayMediaSession {
   private videoTimer: ReturnType<typeof setInterval> | null = null;
   private videoEl: HTMLVideoElement | null = null;
   private canvasEl: HTMLCanvasElement | null = null;
+  private onPlaybackBlockedCb: ((blocked: boolean) => void) | null = null;
 
   startAudio(
     micStream: MediaStream | null,
     mutedInitially: boolean,
     onAudioChunk: (base64Mulaw: string) => void,
-    sinkId?: string
+    sinkId?: string,
+    onPlaybackBlocked?: (blocked: boolean) => void
   ): void {
     this.stopAudio();
     this.muted = mutedInitially;
     this.active = true;
+    this.onPlaybackBlockedCb = onPlaybackBlocked || null;
 
-    const Ctor = (window.AudioContext || (window as any).webkitAudioContext) as typeof AudioContext | undefined;
-    if (!Ctor) return;
+    const ctx = getOrCreateSharedAudioContext();
+    if (!ctx) return;
 
-    const ctx = new Ctor();
     this.audioCtx = ctx;
     if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+      this.onPlaybackBlockedCb?.(true);
+      void ctx
+        .resume()
+        .then(() => {
+          this.onPlaybackBlockedCb?.(ctx.state !== 'running');
+        })
+        .catch(() => {});
+    } else {
+      this.onPlaybackBlockedCb?.(false);
     }
     if (sinkId && sinkId !== 'default' && typeof (ctx as any).setSinkId === 'function') {
       void (ctx as any).setSinkId(sinkId).catch(() => {});
     }
 
     if (micStream && micStream.getAudioTracks().length > 0) {
-      try {
-        const src = ctx.createMediaStreamSource(micStream);
-        const proc = ctx.createScriptProcessor(2048, 1, 1);
-        const gain = ctx.createGain();
-        gain.gain.value = 0;
-
-        const ratio = ctx.sampleRate / SAMPLE_RATE;
-        proc.onaudioprocess = (ev) => {
-          if (!this.active || this.muted) return;
-          const input = ev.inputBuffer.getChannelData(0);
-          for (let i = 0; i < input.length; i += ratio) {
-            const idx = Math.floor(i);
-            if (idx < input.length) this.sampleAccum.push(input[idx]);
-          }
-          while (this.sampleAccum.length >= CHUNK_SAMPLES) {
-            const chunk = this.sampleAccum.splice(0, CHUNK_SAMPLES);
-            const mulaw = new Uint8Array(chunk.length);
-            for (let j = 0; j < chunk.length; j++) {
-              mulaw[j] = linearToMulaw(chunk[j]);
-            }
-            onAudioChunk(uint8ToBase64(mulaw));
-          }
-        };
-
-        src.connect(proc);
-        proc.connect(gain);
-        gain.connect(ctx.destination);
-        this.sourceNode = src;
-        this.procNode = proc;
-        this.silentGain = gain;
-      } catch {}
+      this.attachMicStream(micStream, onAudioChunk);
     }
+  }
+
+  attachMicStream(micStream: MediaStream, onAudioChunk: (base64Mulaw: string) => void): void {
+    const ctx = this.audioCtx || getOrCreateSharedAudioContext();
+    if (!ctx || !this.active || micStream.getAudioTracks().length === 0) return;
+    this.audioCtx = ctx;
+    try {
+      this.procNode?.disconnect();
+      this.sourceNode?.disconnect();
+      this.silentGain?.disconnect();
+    } catch {}
+    try {
+      const src = ctx.createMediaStreamSource(micStream);
+      const proc = ctx.createScriptProcessor(2048, 1, 1);
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+
+      const ratio = ctx.sampleRate / SAMPLE_RATE;
+      proc.onaudioprocess = (ev) => {
+        if (!this.active || this.muted) return;
+        const input = ev.inputBuffer.getChannelData(0);
+        for (let i = 0; i < input.length; i += ratio) {
+          const idx = Math.floor(i);
+          if (idx < input.length) this.sampleAccum.push(input[idx]);
+        }
+        while (this.sampleAccum.length >= CHUNK_SAMPLES) {
+          const chunk = this.sampleAccum.splice(0, CHUNK_SAMPLES);
+          const mulaw = new Uint8Array(chunk.length);
+          for (let j = 0; j < chunk.length; j++) {
+            mulaw[j] = linearToMulaw(chunk[j]);
+          }
+          onAudioChunk(uint8ToBase64(mulaw));
+        }
+      };
+
+      src.connect(proc);
+      proc.connect(gain);
+      gain.connect(ctx.destination);
+      this.sourceNode = src;
+      this.procNode = proc;
+      this.silentGain = gain;
+    } catch {}
   }
 
   setMuted(muted: boolean): void {
@@ -137,7 +188,14 @@ export class WebRelayMediaSession {
     if (!this.active || !this.audioCtx || !base64Mulaw) return;
     const ctx = this.audioCtx;
     if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
+      this.onPlaybackBlockedCb?.(true);
+      void ctx
+        .resume()
+        .then(() => {
+          this.onPlaybackBlockedCb?.(ctx.state !== 'running');
+        })
+        .catch(() => {});
+      return;
     }
     try {
       const mulaw = base64ToUint8(base64Mulaw);
@@ -152,7 +210,7 @@ export class WebRelayMediaSession {
       src.connect(ctx.destination);
 
       const now = ctx.currentTime;
-      if (this.nextPlayTime < now || this.nextPlayTime - now > 0.35) {
+      if (this.nextPlayTime < now || this.nextPlayTime - now > 0.45) {
         this.nextPlayTime = now + 0.03;
       }
       src.start(this.nextPlayTime);
@@ -222,10 +280,8 @@ export class WebRelayMediaSession {
     this.procNode = null;
     this.sourceNode = null;
     this.silentGain = null;
-    if (this.audioCtx) {
-      void this.audioCtx.close().catch(() => {});
-      this.audioCtx = null;
-    }
+    this.audioCtx = null;
+    this.onPlaybackBlockedCb = null;
   }
 
   stop(): void {
