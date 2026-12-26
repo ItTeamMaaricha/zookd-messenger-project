@@ -51,7 +51,7 @@ function parseCliArgs(argv) {
       continue;
     }
     const key = token.slice(2);
-    if (key === 'mandatory' || key === 'no-notify') {
+    if (key === 'mandatory' || key === 'no-notify' || key === 'skip-upload') {
       args[key] = true;
       continue;
     }
@@ -106,6 +106,7 @@ const releaseNotes =
   `Android release v${versionName} (Build ${versionCode}) hosted on Neon DB & Neon Object Storage.`;
 const isMandatory = Boolean(cli.mandatory || process.env.APK_MANDATORY === 'true');
 const shouldNotify = !cli['no-notify'];
+const skipUpload = Boolean(cli['skip-upload']);
 
 if (!fs.existsSync(apkPath)) {
   console.error(`❌ APK not found at: ${apkPath}`);
@@ -245,28 +246,32 @@ async function main() {
     credentials: { accessKeyId, secretAccessKey },
   });
 
-  console.log(`☁️ Uploading versioned APK to Neon bucket="${bucket}" key="${versionedKey}"...`);
-  await uploadMultipartToKey(s3, versionedKey, apkPath, stat.size, sha256);
+  if (!skipUpload) {
+    console.log(`☁️ Uploading versioned APK to Neon bucket="${bucket}" key="${versionedKey}"...`);
+    await uploadMultipartToKey(s3, versionedKey, apkPath, stat.size, sha256);
 
-  console.log(`☁️ Mirroring latest APK alias to key="${latestKey}" via server-side CopyObject...`);
-  try {
-    await s3.send(
-      new CopyObjectCommand({
-        Bucket: bucket,
-        Key: latestKey,
-        CopySource: `${bucket}/${versionedKey}`,
-        ContentType: 'application/vnd.android.package-archive',
-        MetadataDirective: 'REPLACE',
-        Metadata: {
-          version: versionName,
-          versioncode: String(versionCode),
-          sha256,
-        },
-      })
-    );
-  } catch {
-    console.log('   ↳ CopyObject unsupported, uploading alias directly...');
-    await uploadMultipartToKey(s3, latestKey, apkPath, stat.size, sha256);
+    console.log(`☁️ Mirroring latest APK alias to key="${latestKey}" via server-side CopyObject...`);
+    try {
+      await s3.send(
+        new CopyObjectCommand({
+          Bucket: bucket,
+          Key: latestKey,
+          CopySource: `${bucket}/${versionedKey}`,
+          ContentType: 'application/vnd.android.package-archive',
+          MetadataDirective: 'REPLACE',
+          Metadata: {
+            version: versionName,
+            versioncode: String(versionCode),
+            sha256,
+          },
+        })
+      );
+    } catch {
+      console.log('   ↳ CopyObject unsupported, uploading alias directly...');
+      await uploadMultipartToKey(s3, latestKey, apkPath, stat.size, sha256);
+    }
+  } else {
+    console.log(`⏭️  Skipping binary upload (--skip-upload); verifying existing Neon object "${versionedKey}"...`);
   }
 
   const head = await s3.send(new HeadObjectCommand({ Bucket: bucket, Key: versionedKey }));
@@ -275,7 +280,42 @@ async function main() {
   );
 
   if (process.env.DATABASE_URL) {
+    const upsertNotificationsForRelease = async (releaseId) => {
+      if (!shouldNotify) return;
+      const summary = features[0] || fixes[0] || releaseNotes;
+      const notifTitle = `Update Available: Zookd v${versionName}`;
+      const notifBody = `${releaseTitle} — ${summary}`.slice(0, 200);
+      const dataJson = JSON.stringify({
+        type: 'APP_UPDATE',
+        releaseId,
+        versionName,
+        versionCode,
+        isMandatory,
+        url: '/(tabs)/settings?page=updates',
+      });
+      return { notifTitle, notifBody, dataJson };
+    };
+
+    const neonHttpQuery = async (query, params = []) => {
+      const parsed = new URL(process.env.DATABASE_URL);
+      const sqlUrl = `https://${parsed.hostname}/sql`;
+      const resp = await fetch(sqlUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Neon-Connection-String': process.env.DATABASE_URL,
+        },
+        body: JSON.stringify({ query, params }),
+      });
+      if (!resp.ok) {
+        const txt = await resp.text().catch(() => '');
+        throw new Error(`Neon HTTP SQL ${resp.status}: ${txt}`);
+      }
+      return resp.json();
+    };
+
     const prisma = new PrismaClient();
+    let syncedViaHttp = false;
     try {
       const release = await prisma.appRelease.upsert({
         where: {
@@ -322,9 +362,7 @@ async function main() {
           where: { isSuspended: false },
           select: { id: true },
         });
-        const summary = features[0] || fixes[0] || releaseNotes;
-        const notifTitle = `Update Available: Zookd v${versionName}`;
-        const notifBody = `${releaseTitle} — ${summary}`.slice(0, 200);
+        const meta = await upsertNotificationsForRelease(release.id);
 
         let inserted = 0;
         for (const u of users) {
@@ -342,8 +380,8 @@ async function main() {
                 recipientId: u.id,
                 category: 'SYSTEM',
                 type: 'APP_UPDATE',
-                title: notifTitle,
-                body: notifBody,
+                title: meta.notifTitle,
+                body: meta.notifBody,
                 referenceId: release.id,
                 dedupeKey,
                 data: {
@@ -363,8 +401,69 @@ async function main() {
         }
         console.log(`🔔 Synced APP_UPDATE notifications for ${inserted}/${users.length} users in Neon DB.`);
       }
+    } catch (prismaErr) {
+      console.warn('⚠️ Direct Postgres (5432) unreachable, syncing via Neon HTTPS /sql API...');
+      const releaseId = crypto.randomUUID();
+      const res = await neonHttpQuery(
+        `INSERT INTO "AppRelease" ("id","platform","versionName","versionCode","storageKey","fileName","fileSize","sha256","releaseTitle","features","fixes","releaseNotes","isMandatory","isPublished","publishedAt","createdAt","updatedAt")
+         VALUES ($1::uuid,'ANDROID',$2,$3,$4,$5,$6,$7,$8,$9::text[],$10::text[],$11,$12,true,NOW(),NOW(),NOW())
+         ON CONFLICT ("platform","versionCode") DO UPDATE SET
+           "versionName"=EXCLUDED."versionName",
+           "storageKey"=EXCLUDED."storageKey",
+           "fileName"=EXCLUDED."fileName",
+           "fileSize"=EXCLUDED."fileSize",
+           "sha256"=EXCLUDED."sha256",
+           "releaseTitle"=EXCLUDED."releaseTitle",
+           "features"=EXCLUDED."features",
+           "fixes"=EXCLUDED."fixes",
+           "releaseNotes"=EXCLUDED."releaseNotes",
+           "isMandatory"=EXCLUDED."isMandatory",
+           "isPublished"=true,
+           "publishedAt"=NOW(),
+           "updatedAt"=NOW()
+         RETURNING "id";`,
+        [
+          releaseId,
+          versionName,
+          versionCode,
+          versionedKey,
+          fileName,
+          Number(stat.size),
+          sha256,
+          releaseTitle,
+          features,
+          fixes,
+          releaseNotes,
+          isMandatory,
+        ]
+      );
+      const savedId = res?.rows?.[0]?.id || releaseId;
+      console.log(`🗄️  Neon Postgres AppRelease synced via HTTPS: id=${savedId} v${versionName} (code ${versionCode})`);
+
+      if (shouldNotify) {
+        const usersRes = await neonHttpQuery(`SELECT "id" FROM "User" WHERE "isSuspended" = false;`);
+        const userRows = usersRes?.rows || [];
+        const meta = await upsertNotificationsForRelease(savedId);
+        let inserted = 0;
+        for (const u of userRows) {
+          const dedupeKey = `app-update-${savedId}-v${versionCode}-${u.id}`;
+          await neonHttpQuery(
+            `INSERT INTO "Notification" ("id","recipientId","category","type","title","body","data","referenceId","dedupeKey","isRead","createdAt")
+             VALUES ($1::uuid,$2::uuid,'SYSTEM','APP_UPDATE',$3,$4,$5::jsonb,$6,$7,false,NOW())
+             ON CONFLICT ("recipientId","dedupeKey") DO NOTHING;`,
+            [crypto.randomUUID(), u.id, meta.notifTitle, meta.notifBody, meta.dataJson, savedId, dedupeKey]
+          )
+            .then(() => {
+              inserted++;
+            })
+            .catch(() => {});
+        }
+        console.log(`🔔 Synced APP_UPDATE notifications for ${inserted}/${userRows.length} users via Neon HTTPS.`);
+      }
+      syncedViaHttp = true;
+      if (!syncedViaHttp) throw prismaErr;
     } finally {
-      await prisma.$disconnect();
+      await prisma.$disconnect().catch(() => {});
     }
   } else {
     console.warn('⚠️ DATABASE_URL missing — skipped Neon Postgres AppRelease upsert.');
