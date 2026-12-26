@@ -9,7 +9,9 @@ const {
 
 const SERVICE_NAME = 'com.zookd.messenger.ZookdFirebaseMessagingService';
 const ONGOING_SERVICE_NAME = 'com.zookd.messenger.ZookdCallForegroundService';
+const BG_SERVICE_NAME = 'com.zookd.messenger.ZookdBackgroundCallService';
 const RECEIVER_NAME = 'com.zookd.messenger.ZookdCallActionReceiver';
+const BOOT_RECEIVER_NAME = 'com.zookd.messenger.ZookdBootReceiver';
 
 function readLiveKotlin(filename) {
   const filePath = path.join(
@@ -35,6 +37,8 @@ module.exports = function withIncomingCallNotifications(config) {
       'android.permission.WAKE_LOCK',
       'android.permission.FOREGROUND_SERVICE',
       'android.permission.FOREGROUND_SERVICE_MICROPHONE',
+      'android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING',
+      'android.permission.RECEIVE_BOOT_COMPLETED',
     ]) {
       if (!permissions.some((item) => item.$?.['android:name'] === permission)) {
         permissions.push({ $: { 'android:name': permission } });
@@ -75,6 +79,22 @@ module.exports = function withIncomingCallNotifications(config) {
       }
       if (
         !services.some(
+          (item) =>
+            item.$?.['android:name'] === BG_SERVICE_NAME ||
+            item.$?.['android:name'] === '.ZookdBackgroundCallService'
+        )
+      ) {
+        services.push({
+          $: {
+            'android:name': BG_SERVICE_NAME,
+            'android:exported': 'false',
+            'android:stopWithTask': 'false',
+            'android:foregroundServiceType': 'remoteMessaging',
+          },
+        });
+      }
+      if (
+        !services.some(
           (item) => item.$?.['android:name'] === 'expo.modules.notifications.service.ExpoFirebaseMessagingService'
         )
       ) {
@@ -93,6 +113,23 @@ module.exports = function withIncomingCallNotifications(config) {
             'android:name': RECEIVER_NAME,
             'android:exported': 'false',
           },
+        });
+      }
+      if (!receivers.some((item) => item.$?.['android:name'] === BOOT_RECEIVER_NAME)) {
+        receivers.push({
+          $: {
+            'android:name': BOOT_RECEIVER_NAME,
+            'android:exported': 'true',
+          },
+          'intent-filter': [
+            {
+              action: [
+                { $: { 'android:name': 'android.intent.action.BOOT_COMPLETED' } },
+                { $: { 'android:name': 'android.intent.action.MY_PACKAGE_REPLACED' } },
+                { $: { 'android:name': 'android.intent.action.QUICKBOOT_POWERON' } },
+              ],
+            },
+          ],
         });
       }
     }
@@ -135,6 +172,8 @@ module.exports = function withIncomingCallNotifications(config) {
         'ZookdMediaRelayEngine.kt',
         'ZookdCallNotificationHelper.kt',
         'ZookdCallActionReceiver.kt',
+        'ZookdBackgroundCallService.kt',
+        'ZookdBootReceiver.kt',
         'ZookdFirebaseMessagingService.kt',
         'ZookdCallForegroundService.kt',
         'CallAudioBridgeModule.kt',

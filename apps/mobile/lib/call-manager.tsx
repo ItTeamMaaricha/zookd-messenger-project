@@ -862,10 +862,13 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
           remoteStream &&
           (evt.track?.kind === 'video' || remoteStream.getVideoTracks().length > 0)
         ) {
-          setRemoteVideoStreams((prev) => ({
-            ...prev,
-            [targetUserId]: remoteStream,
-          }));
+          setRemoteVideoStreams((prev) => {
+            const existing = prev[targetUserId];
+            if (existing && (existing === remoteStream || existing.id === remoteStream.id)) {
+              return prev;
+            }
+            return { ...prev, [targetUserId]: remoteStream };
+          });
           setRemoteMediaState((prev) => ({
             ...prev,
             [targetUserId]: { ...prev[targetUserId], isVideoEnabled: true },
@@ -1517,10 +1520,14 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     if (user?.id && NativeModules?.CallAudioBridge?.setAuthContext) {
-      Promise.resolve(apiClient.getAccessToken())
-        .then((tok) => {
+      Promise.all([apiClient.getAccessToken(), apiClient.getRefreshToken()])
+        .then(([tok, rtok]) => {
           if (tok) {
-            return NativeModules.CallAudioBridge.setAuthContext(RESOLVED_API_URL, tok);
+            return NativeModules.CallAudioBridge.setAuthContext(
+              RESOLVED_API_URL,
+              tok,
+              rtok || ''
+            );
           }
         })
         .catch(() => {});
@@ -1596,6 +1603,18 @@ export const MobileCallProvider: React.FC<{ user: User | null; children: React.R
       void reconcileWithServer();
     }, 6000);
     return () => clearInterval(heartbeat);
+  }, [user?.id, activeCall?.callId, reconcileWithServer]);
+
+  // Immediate cold-start + foreground idle active-call recovery so opening the app while someone calls always shows incoming UI
+  useEffect(() => {
+    if (!user?.id || activeCall?.callId) return;
+    void reconcileWithServer();
+    const idlePoller = setInterval(() => {
+      if (AppState.currentState === 'active') {
+        void reconcileWithServer();
+      }
+    }, 4000);
+    return () => clearInterval(idlePoller);
   }, [user?.id, activeCall?.callId, reconcileWithServer]);
 
   // AppState listener to reconcile active call state & safely pause/resume camera on background

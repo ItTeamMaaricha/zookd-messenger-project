@@ -156,13 +156,13 @@ class CallUiErrorBoundary extends React.Component<
   }
 }
 
-const MobileVideoSurface: React.FC<{
+const MobileVideoSurface = React.memo<{
   stream?: MediaStream | null;
   lkTrack?: any;
   mirror?: boolean;
   zOrder?: number;
   style?: any;
-}> = ({ stream, lkTrack, mirror = false, zOrder = 0, style }) => {
+}>(({ stream, lkTrack, mirror = false, zOrder = 0, style }) => {
   const webVideoRef = useRef<any>(null);
 
   useEffect(() => {
@@ -235,7 +235,58 @@ const MobileVideoSurface: React.FC<{
   }
 
   return null;
-};
+}, (prev, next) => {
+  const prevUrl =
+    prev.stream && typeof (prev.stream as any).toURL === 'function'
+      ? (prev.stream as any).toURL()
+      : prev.stream;
+  const nextUrl =
+    next.stream && typeof (next.stream as any).toURL === 'function'
+      ? (next.stream as any).toURL()
+      : next.stream;
+  return (
+    prevUrl === nextUrl &&
+    prev.lkTrack === next.lkTrack &&
+    prev.mirror === next.mirror &&
+    prev.zOrder === next.zOrder
+  );
+});
+
+const DoubleBufferedRelayImage: React.FC<{ uri: string }> = React.memo(({ uri }) => {
+  const [frontUri, setFrontUri] = useState(uri);
+  const [pendingUri, setPendingUri] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!uri || uri === frontUri || uri === pendingUri) return;
+    setPendingUri(uri);
+  }, [uri, frontUri, pendingUri]);
+
+  return (
+    <View style={StyleSheet.absoluteFillObject} collapsable={false}>
+      <Image
+        source={{ uri: frontUri }}
+        fadeDuration={0}
+        resizeMode="cover"
+        style={StyleSheet.absoluteFillObject}
+      />
+      {pendingUri ? (
+        <Image
+          source={{ uri: pendingUri }}
+          fadeDuration={0}
+          resizeMode="cover"
+          style={[StyleSheet.absoluteFillObject, { opacity: 0.01 }]}
+          onLoadEnd={() => {
+            setFrontUri(pendingUri);
+            setPendingUri(null);
+          }}
+          onError={() => {
+            setPendingUri(null);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+});
 
 function resolveAvatar(avatarUrl?: string | null): string | null {
   if (!avatarUrl) return null;
@@ -577,11 +628,7 @@ export const ActiveCallModal: React.FC = () => {
                       style={StyleSheet.absoluteFillObject}
                     />
                   ) : peerUserId && relayVideoFrames[peerUserId] ? (
-                    <Image
-                      source={{ uri: relayVideoFrames[peerUserId] }}
-                      style={StyleSheet.absoluteFillObject}
-                      resizeMode="cover"
-                    />
+                    <DoubleBufferedRelayImage uri={relayVideoFrames[peerUserId]} />
                   ) : (
                     <View style={styles.videoPlaceholder}>
                       <View style={styles.avatarContainer}>

@@ -1,6 +1,6 @@
 import '../lib/webrtc-polyfills';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Platform, View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Platform, View, Text, TouchableOpacity, StyleSheet, NativeModules } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { Stack, useRouter, useSegments, useRootNavigationState } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -246,6 +246,9 @@ export default function RootLayout() {
     try {
       await PushNotificationService.unregisterOnLogout();
     } catch {}
+    if (Platform.OS === 'android' && NativeModules?.CallAudioBridge?.clearAuthContext) {
+      await NativeModules.CallAudioBridge.clearAuthContext().catch(() => {});
+    }
     try {
       await apiClient.logout();
     } catch {}
